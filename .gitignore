@@ -1,0 +1,17 @@
+node_modules/
+dist/
+release/
+release-notices/
+native/*.node
+native/ai/
+native/translation-core/
+crates/**/target/
+.playwright/
+test-results/
+*.tsbuildinfo
+.env
+.env.*
+*.gguf
+*.safetensors
+*.pfx
+*.p12

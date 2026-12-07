@@ -1,0 +1,915 @@
+diff --git a/docs/api/structures/window-open-handler-response.md b/docs/api/structures/window-open-handler-response.md
+index 6ea1c99628156..795c0466be855 100644
+--- a/docs/api/structures/window-open-handler-response.md
++++ b/docs/api/structures/window-open-handler-response.md
+@@ -5,3 +5,11 @@
+ * `outlivesOpener` boolean (optional) - By default, child windows are closed when their opener is closed. This can be
+   changed by specifying `outlivesOpener: true`, in which case the opened window will not be closed when its opener is closed.
+ * `createWindow` (options: BrowserWindowConstructorOptions) => WebContents (optional) - If specified, will be called instead of `new BrowserWindow` to create the new child window and event [`did-create-window`](../web-contents.md#event-did-create-window) will not be emitted. Constructed child window should use passed `options` object. This can be used for example to have the new window open as a BrowserView instead of in a separate window.
++
++For a `new-picture-in-picture` request, `action: 'allow'` requires a `createWindow`
++callback. Use the supplied options to host the original native child in a
++`BrowserWindow` or `WebContentsView`; returning replacement contents is invalid.
++The native PiP document always closes with its opener document, even when
++`outlivesOpener` is `true`. The application supplies the host's presentation and
++controls. See [`setWindowOpenHandler`](../web-contents.md#contentssetwindowopenhandlerhandler)
++for the hosting requirements.
+diff --git a/docs/api/web-contents.md b/docs/api/web-contents.md
+index 8340ccfd74000..1a67a33fa3ba6 100644
+--- a/docs/api/web-contents.md
++++ b/docs/api/web-contents.md
+@@ -1473,7 +1473,7 @@ Ignore application menu shortcuts while this web contents is focused.
+     * `frameName` string - Name of the window provided in `window.open()`
+     * `features` string - Comma separated list of window features provided to `window.open()`.
+     * `disposition` string - Can be `default`, `foreground-tab`,
+-      `background-tab`, `new-window` or `other`. Corresponds to the manner
++      `background-tab`, `new-window`, `new-picture-in-picture` or `other`. Corresponds to the manner
+       an associated link was clicked. See Chromium's
+       [WindowOpenDisposition](https://source.chromium.org/chromium/chromium/src/+/main:ui/base/window_open_disposition.h).
+       * `default` - Indicates Chromium deems in-window navigation valid
+@@ -1481,6 +1481,8 @@ Ignore application menu shortcuts while this web contents is focused.
+       * `foreground-tab` - Corresponds to a left click or shift + middle click.
+       * `background-tab` - Corresponds to a middle click or ctrl/cmd + click.
+       * `new-window` - Corresponds to a shift + left click.
++      * `new-picture-in-picture` - A native `documentPictureInPicture.requestWindow()` request.
++        Hosting this child requires a `createWindow` callback.
+       * `other` - A catch-all for the remaining Chromium dispositions not
+         handled by Electron.
+     * `referrer` [Referrer](structures/referrer.md) - The referrer that will be
+@@ -1503,6 +1505,28 @@ submitting a form with `<form target="_blank">`. See
+ [`window.open()`](window-open.md) for more details and how to use this in
+ conjunction with `did-create-window`.
+ 
++For `new-picture-in-picture` requests, the handler must return `action: 'allow'`
++and a `createWindow` callback. Without a custom host, the request is denied.
++Host and show the child inside this callback. Earlier `web-contents-created`
++notifications may configure the child, but must not present it.
++The callback must use the supplied options to adopt the original native child;
++replacing its `webContents` does not preserve the native PiP identity. The options
++contain the requested content `width` and `height` (defaulting to 320 by 180) and
++`useContentSize: true`, subject to `overrideBrowserWindowOptions`.
++
++Electron connects the child to Chromium's native PiP controller before calling
++`createWindow`. This preserves the live opener relationship, PiP display mode,
++and native document lifecycle. The child closes when its opener document closes
++or navigates, regardless of `outlivesOpener`. Same-document navigations do not
++close it. Opening another PiP window replaces the current one, including video
++PiP. This does not allow ordinary popups to be converted into native PiP windows.
++
++The application owns the host's presentation: keep it always on top, display the
++opener's origin in trusted chrome, constrain its size, and disable fullscreen.
++For a `WebContentsView` host, remove or close the application's host when the
++child is destroyed and close the child when the host is closed. Electron supplies
++neither a default PiP window nor title-bar controls for this path.
++
+ An example showing how to customize the process of new `BrowserWindow` creation to be `BrowserView` attached to main window instead:
+ 
+ ```js
+diff --git a/lib/browser/api/web-contents.ts b/lib/browser/api/web-contents.ts
+index 18f3bbcd368fa..daac513d00643 100644
+--- a/lib/browser/api/web-contents.ts
++++ b/lib/browser/api/web-contents.ts
+@@ -278,6 +278,13 @@ WebContents.prototype._init = function () {
+         throw err;
+       }
+ 
++      // Native PiP needs an application-owned host. Do not fall back to an
++      // ordinary BrowserWindow without its required presentation and controls.
++      if (disposition === 'new-picture-in-picture' && !result.createWindow) {
++        event.preventDefault();
++        return;
++      }
++
+       windowOpenOutlivesOpenerOption = result.outlivesOpener;
+       windowOpenOverriddenOptions = result.browserWindowConstructorOptions;
+       createWindow = result.createWindow;
+@@ -317,8 +324,8 @@ WebContents.prototype._init = function () {
+         _userGesture,
+         _left,
+         _top,
+-        _width,
+-        _height,
++        width,
++        height,
+         url,
+         frameName,
+         referrer,
+@@ -338,27 +345,40 @@ WebContents.prototype._init = function () {
+           disposition !== 'foreground-tab' &&
+           disposition !== 'new-window' &&
+           disposition !== 'background-tab' &&
+-          disposition !== 'save-to-disk'
++          disposition !== 'save-to-disk' &&
++          disposition !== 'new-picture-in-picture'
+         ) {
+           event.preventDefault();
+           return;
+         }
+ 
+-        openGuestWindow({
+-          embedder: this,
+-          guest: webContents,
+-          overrideBrowserWindowOptions: overriddenOptions,
+-          disposition,
+-          referrer,
+-          postData,
+-          windowOpenArgs: {
+-            url,
+-            frameName,
+-            features: rawFeatures
+-          },
+-          outlivesOpener,
+-          createWindow: windowOpenFunction
+-        });
++        const documentPip = disposition === 'new-picture-in-picture';
++        if (documentPip && !windowOpenFunction) {
++          event.preventDefault();
++          return;
++        }
++        try {
++          openGuestWindow({
++            embedder: this,
++            guest: webContents,
++            overrideBrowserWindowOptions: documentPip
++              ? { width: width || 320, height: height || 180, useContentSize: true, ...overriddenOptions }
++              : overriddenOptions,
++            disposition,
++            referrer,
++            postData,
++            windowOpenArgs: {
++              url,
++              frameName,
++              features: rawFeatures
++            },
++            outlivesOpener: documentPip ? false : outlivesOpener,
++            createWindow: windowOpenFunction
++          });
++        } catch (error) {
++          if (documentPip) event.preventDefault();
++          throw error;
++        }
+       }
+     );
+   }
+diff --git a/shell/browser/api/electron_api_web_contents.cc b/shell/browser/api/electron_api_web_contents.cc
+index 695c5e579d7b6..8d1909d12f068 100644
+--- a/shell/browser/api/electron_api_web_contents.cc
++++ b/shell/browser/api/electron_api_web_contents.cc
+@@ -84,6 +84,7 @@
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/visibility.h"
++#include "content/public/browser/weak_document_ptr.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/child_process_id.h"
+ #include "content/public/common/page_visibility_state.h"
+@@ -307,6 +308,9 @@ struct Converter<WindowOpenDisposition> {
+       case WindowOpenDisposition::kNewWindow:
+         disposition = "new-window";
+         break;
++      case WindowOpenDisposition::kNewPictureInPicture:
++        disposition = "new-picture-in-picture";
++        break;
+       case WindowOpenDisposition::kSaveToDisk:
+         disposition = "save-to-disk";
+         break;
+@@ -1224,6 +1228,12 @@ class WebContents::NativeLifecycle final
+       return contents->TakeFocus(source, reverse);
+     return false;
+   }
++  blink::mojom::DisplayMode GetDisplayMode(
++      const content::WebContents* source) override {
++    if (auto* contents = contents_.Get())
++      return contents->GetDisplayMode(source);
++    return content::WebContentsDelegate::GetDisplayMode(source);
++  }
+   content::PictureInPictureResult EnterPictureInPicture(
+       content::WebContents* source) override {
+     if (auto* contents = contents_.Get())
+@@ -2253,6 +2263,10 @@ bool WebContents::OnWillCreateWindow(
+ 
+   pending_child_web_preferences_.Reset();
+ 
++  content::WeakDocumentPtr pip_opener_document;
++  if (disposition == WindowOpenDisposition::kNewPictureInPicture)
++    pip_opener_document = opener->GetWeakDocumentPtr();
++
+   // If the app prevents the default the window open is denied and
+   // window.open() will return null in the renderer.
+   if (Emit("-will-add-new-contents", target_url, frame_name, raw_features,
+@@ -2261,6 +2275,15 @@ bool WebContents::OnWillCreateWindow(
+     return false;
+   }
+ 
++  if (disposition == WindowOpenDisposition::kNewPictureInPicture) {
++    auto* requesting_frame = pip_opener_document.AsRenderFrameHostIfValid();
++    // The policy callback may run a nested loop and replace the document.
++    if (!requesting_frame || !requesting_frame->IsActive()) {
++      pending_child_web_preferences_.Reset();
++      return false;
++    }
++  }
++
+   // A suppressed opener (e.g. noopener) already puts the child in its own
+   // BrowsingInstance and process, so its sandbox state is honoured either way.
+   if (opener_suppressed)
+@@ -2350,18 +2373,68 @@ content::WebContents* WebContents::AddNewContents(
+   auto* tracker = ChildWebContentsTracker::FromWebContents(new_contents.get());
+   DCHECK(tracker);
+ 
++  const bool document_pip =
++      disposition == WindowOpenDisposition::kNewPictureInPicture;
++  const auto& pip_options = new_contents->GetPictureInPictureOptions();
++  // PiP identity belongs to Chromium's original child, not window features or
++  // application-supplied constructor options.
++  if (document_pip != pip_options.has_value() ||
++      (document_pip &&
++       (!source || source != web_contents() ||
++        source->GetPictureInPictureOptions().has_value() ||
++        new_contents->GetBrowserContext() != source->GetBrowserContext() ||
++        new_contents->GetOpener() != source->GetPrimaryMainFrame()))) {
++    if (was_blocked)
++      *was_blocked = true;
++    return nullptr;
++  }
++
+   v8::Isolate* isolate = JavascriptEnvironment::GetIsolate();
+ 
+   Type type = Type::kBrowserWindow;
+   auto* web_preferences = WebContentsPreferences::From(new_contents.get());
+-  if (web_preferences && web_preferences->IsOffscreen())
++  if (web_preferences && web_preferences->IsOffscreen()) {
++    if (document_pip) {
++      if (was_blocked)
++        *was_blocked = true;
++      return nullptr;
++    }
+     type = Type::kOffScreen;
++  }
+ 
+   v8::HandleScope handle_scope(isolate);
++  // Preserve the requested content size through the existing hosting callback.
++  const double width = document_pip ? static_cast<double>(pip_options->width)
++                                    : window_features.bounds.width();
++  const double height = document_pip ? static_cast<double>(pip_options->height)
++                                     : window_features.bounds.height();
++  base::WeakPtr<content::WebContents> weak_source;
++  std::optional<blink::DocumentToken> opener_document;
++  if (document_pip) {
++    weak_source = source->GetWeakPtr();
++    opener_document = source->GetPrimaryMainFrame()->GetDocumentToken();
++  }
++  const auto same_opener_document = [&] {
++    if (!weak_source)
++      return false;
++    auto* frame = weak_source->GetPrimaryMainFrame();
++    return frame->IsRenderFrameLive() &&
++           frame->GetDocumentToken() == *opener_document;
++  };
+   // The '-add-new-contents' handlers below give the child its BrowserWindow,
+   // but 'web-contents-created' fires first, so tell it an owner is coming.
+   auto* api_web_contents = CreateAndTake(isolate, std::move(new_contents), type,
+                                          /*expects_owner_window=*/true);
++  auto weak_child = api_web_contents->WeakRef();
++  // Creation notifies the application, which may destroy either participant.
++  if (document_pip &&
++      (!same_opener_document() || api_web_contents->IsDestroyed())) {
++    if (was_blocked)
++      *was_blocked = true;
++    if (!api_web_contents->IsDestroyed())
++      api_web_contents->Destroy();
++    return nullptr;
++  }
+ 
+   // Rebind the paint callback to the child WebContents. The
+   // OffScreenWebContentsView was initially created with the parent's OnPaint
+@@ -2388,15 +2461,38 @@ content::WebContents* WebContents::AddNewContents(
+     api_web_contents->Destroy();
+     return nullptr;
+   }
+-  auto weak_child = api_web_contents->WeakRef();
++  if (document_pip) {
++    if (!same_opener_document() || api_web_contents->IsDestroyed()) {
++      if (was_blocked)
++        *was_blocked = true;
++      if (!api_web_contents->IsDestroyed())
++        api_web_contents->Destroy();
++      return nullptr;
++    }
++    auto* manager = PictureInPictureWindowManager::GetInstance();
++    // Register before the hosting callback can show the child, so its native
++    // document observers and capture coordinator precede presentation.
++    manager->EnterDocumentPictureInPicture(source,
++                                           api_web_contents->web_contents());
++    auto* child = weak_child->Get();
++    if (!same_opener_document() || !child || child->IsDestroyed() ||
++        manager->GetWebContents() != source ||
++        manager->GetChildWebContents() != child->web_contents()) {
++      if (was_blocked)
++        *was_blocked = true;
++      if (child && !child->IsDestroyed())
++        child->Destroy();
++      return nullptr;
++    }
++  }
+   if (Emit("-add-new-contents", wrapper, disposition, user_gesture,
+-           window_features.bounds.x(), window_features.bounds.y(),
+-           window_features.bounds.width(), window_features.bounds.height(),
+-           tracker->url, tracker->frame_name, tracker->referrer,
++           window_features.bounds.x(), window_features.bounds.y(), width,
++           height, tracker->url, tracker->frame_name, tracker->referrer,
+            tracker->raw_features, tracker->body)) {
+     if (was_blocked)
+       *was_blocked = true;
+-    api_web_contents->Destroy();
++    if (auto* child = weak_child->Get(); child && !child->IsDestroyed())
++      child->Destroy();
+   } else if (auto* child = weak_child->Get(); child && !child->IsDestroyed()) {
+     // The span in which an owner was promised ends here. If the handlers gave
+     // the child a window, a deferred openDevTools() has already run. If not —
+@@ -2562,8 +2658,27 @@ void WebContents::SetContentsBounds(content::WebContents* source,
+ }
+ 
+ void WebContents::CloseContents(content::WebContents* source) {
++  if (source && source->GetPictureInPictureOptions().has_value()) {
++    if (document_pip_close_pending_)
++      return;
++    document_pip_close_pending_ = true;
++    // Chromium's document controller continues using itself after ClosePage().
++    // Let it finish before an application close listener can destroy its opener
++    // or request a replacement. Ordinary window close notifications stay
++    // inline.
++    content::GetUIThreadTaskRunner({})->PostTask(
++        FROM_HERE, base::BindOnce(
++                       [](WebContents* contents) {
++                         if (contents && !contents->IsDestroyed())
++                           contents->CloseContents(nullptr);
++                       },
++                       WeakRef()));
++    return;
++  }
+   {
+     Emit("close");
++    if (document_pip_close_pending_ && (disposing_ || destroyed_))
++      return;
+ 
+     auto* autofill_driver_factory =
+         AutofillDriverFactory::FromWebContents(web_contents());
+@@ -6245,6 +6360,15 @@ bool WebContents::TakeFocus(content::WebContents* source, bool reverse) {
+   return false;
+ }
+ 
++blink::mojom::DisplayMode WebContents::GetDisplayMode(
++    const content::WebContents* source) {
++  if (source && source == web_contents() &&
++      source->GetPictureInPictureOptions().has_value()) {
++    return blink::mojom::DisplayMode::kPictureInPicture;
++  }
++  return content::WebContentsDelegate::GetDisplayMode(source);
++}
++
+ content::PictureInPictureResult WebContents::EnterPictureInPicture(
+     content::WebContents* web_contents) {
+   return PictureInPictureWindowManager::GetInstance()
+diff --git a/shell/browser/api/electron_api_web_contents.h b/shell/browser/api/electron_api_web_contents.h
+index eb7372c813fd4..0ac0d2cd3002c 100644
+--- a/shell/browser/api/electron_api_web_contents.h
++++ b/shell/browser/api/electron_api_web_contents.h
+@@ -833,6 +833,8 @@ class WebContents final : public gin::Wrappable<WebContents>,
+   content::FullscreenState GetFullscreenState(
+       const content::WebContents* web_contents) const override;
+   bool TakeFocus(content::WebContents* source, bool reverse) override;
++  blink::mojom::DisplayMode GetDisplayMode(
++      const content::WebContents* source) override;
+   content::PictureInPictureResult EnterPictureInPicture(
+       content::WebContents* web_contents) override;
+   void ExitPictureInPicture() override;
+@@ -1002,6 +1004,7 @@ class WebContents final : public gin::Wrappable<WebContents>,
+ 
+   bool destroyed_ = false;
+   bool disposing_ = false;
++  bool document_pip_close_pending_ = false;
+   gin_helper::SelfKeepAlive<WebContents> keep_alive_{nullptr};
+   gin::WeakCellFactory<WebContents> weak_factory_{this};
+ };
+diff --git a/spec/api-document-picture-in-picture.spec.ts b/spec/api-document-picture-in-picture.spec.ts
+new file mode 100644
+index 0000000000000..28e2bac589d96
+--- /dev/null
++++ b/spec/api-document-picture-in-picture.spec.ts
+@@ -0,0 +1,515 @@
++import {
++  app,
++  BaseWindow,
++  BrowserWindow,
++  webContents,
++  WebContentsView,
++  type BrowserWindowConstructorOptions,
++  type WebContents
++} from 'electron/main';
++
++import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
++
++import { once, type EventEmitter } from 'node:events';
++import { readFileSync } from 'node:fs';
++import * as http from 'node:http';
++import * as path from 'node:path';
++
++import { listen, waitUntil } from './lib/spec-helpers.ts';
++import { closeAllWindows } from './lib/window-helpers.ts';
++
++const requestScript = `documentPictureInPicture.requestWindow({ width: 360, height: 240 }).then(child => {
++  window.pip = child;
++  return true;
++}, () => false)`;
++
++describe('Document Picture-in-Picture hosting', () => {
++  const server = http.createServer((request, response) => {
++    response.setHeader('Content-Type', 'text/html');
++    response.end(
++      request.url === '/video'
++        ? readFileSync(path.join(import.meta.dirname, 'fixtures/api/picture-in-picture.html'))
++        : '<!doctype html><title>opener</title><button id="content">content</button>'
++    );
++  });
++  let url: string;
++  let opener: BrowserWindow;
++  let children: WebContents[];
++  let hosts: BaseWindow[];
++  let dispositions: string[];
++  let hostOptions: Pick<BrowserWindowConstructorOptions, 'width' | 'height' | 'useContentSize'>[];
++
++  beforeAll(async () => {
++    url = (await listen(server)).url;
++  });
++  afterAll(() => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))));
++  beforeEach(async () => {
++    children = [];
++    hosts = [];
++    dispositions = [];
++    hostOptions = [];
++    opener = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
++    await opener.loadURL(`${url}/opener`);
++  });
++  afterEach(async () => {
++    await closeAllWindows();
++    for (const child of children) {
++      if (!child.isDestroyed()) child.close({ waitForBeforeUnload: false });
++    }
++    await waitUntil(() => children.every((child) => child.isDestroyed()));
++    for (const options of hostOptions) {
++      expect(options).toEqual({ width: 360, height: 240, useContentSize: true });
++    }
++  });
++
++  function host(options: BrowserWindowConstructorOptions, owner = opener, useView = false): WebContents {
++    const child = (options as BrowserWindowConstructorOptions & { webContents: WebContents }).webContents;
++    hostOptions.push({ width: options.width, height: options.height, useContentSize: options.useContentSize });
++    if (!children.includes(child)) children.push(child);
++    const presentation = {
++      ...options,
++      show: false,
++      alwaysOnTop: true,
++      fullscreenable: false,
++      title: owner.webContents.mainFrame.origin
++    };
++    let window: BaseWindow;
++    if (useView) {
++      window = new BaseWindow(presentation);
++      const view = new WebContentsView({ webContents: child });
++      window.contentView.addChildView(view);
++      view.setBounds({ x: 0, y: 0, width: 360, height: 240 });
++    } else {
++      window = new BrowserWindow(presentation);
++    }
++    window.setAlwaysOnTop(true, process.platform === 'win32' ? 'normal' : 'floating');
++    hosts.push(window);
++    window.once('closed', () => {
++      if (!child.isDestroyed()) child.close({ waitForBeforeUnload: false });
++    });
++    child.once('destroyed', () => {
++      if (!window.isDestroyed()) window.destroy();
++    });
++    window.showInactive();
++    return child;
++  }
++
++  function installHost(owner = opener, useView = false) {
++    owner.webContents.setWindowOpenHandler((details) => {
++      dispositions.push(details.disposition);
++      return { action: 'allow', createWindow: (options) => host(options, owner, useView) };
++    });
++  }
++
++  async function request(owner = opener, userGesture = true) {
++    return owner.webContents.executeJavaScript(requestScript, userGesture);
++  }
++
++  async function open(useView = false) {
++    installHost(opener, useView);
++    expect(await request()).toBe(true);
++    await waitUntil(() => children.length === 1);
++    expect(dispositions).toEqual(['new-picture-in-picture']);
++    expect(children).toHaveLength(1);
++    return children[0];
++  }
++
++  it.each([false, true])(
++    'preserves the real child Window and native PiP state (WebContentsView: %s)',
++    async (useView) => {
++      await opener.webContents.executeJavaScript(`window.entered = new Promise(resolve => {
++      documentPictureInPicture.addEventListener('enter', event => resolve(event.window === documentPictureInPicture.window), { once: true });
++    }); undefined`);
++      const child = await open(useView);
++      expect(hosts[0].isVisible()).toBe(true);
++      await waitUntil(() => child.executeJavaScript('document.visibilityState === "visible"'));
++      expect(
++        await opener.webContents.executeJavaScript(`(async () => {
++      const child = window.pip;
++      const node = document.getElementById('content');
++      window.clicks = 0;
++      node.addEventListener('click', () => window.clicks++);
++      child.document.body.append(node);
++      node.click();
++      return {
++        identity: child === documentPictureInPicture.window,
++        opener: child.opener === window,
++        node: child.document.getElementById('content') === node,
++        listener: window.clicks === 1,
++        enter: await window.entered,
++        mode: child.matchMedia('(display-mode: picture-in-picture)').matches,
++        size: [child.innerWidth, child.innerHeight],
++        nodeIntegration: typeof child.require
++      };
++    })()`)
++      ).toEqual({
++        identity: true,
++        opener: true,
++        node: true,
++        listener: true,
++        enter: true,
++        mode: true,
++        size: [360, 240],
++        nodeIntegration: 'undefined'
++      });
++      expect(child.session).toBe(opener.webContents.session);
++      expect(child.getLastWebPreferences()).toMatchObject({
++        sandbox: true,
++        contextIsolation: true,
++        nodeIntegration: false
++      });
++      expect(hosts[0].isAlwaysOnTop()).toBe(true);
++      expect(hosts[0].isFullScreenable()).toBe(false);
++    }
++  );
++
++  it('fires pagehide and restores live content when the host closes', async () => {
++    const child = await open();
++    await opener.webContents.executeJavaScript(`window.restored = new Promise(resolve => {
++      const node = document.getElementById('content');
++      window.pip.document.body.append(node);
++      window.pip.onbeforeunload = event => { event.preventDefault(); event.returnValue = "stay"; };
++      window.pip.addEventListener('pagehide', () => {
++        document.body.append(node);
++        resolve(node === document.getElementById('content'));
++      }, { once: true });
++    }); undefined`);
++    hosts[0].close();
++    expect(await opener.webContents.executeJavaScript('window.restored')).toBe(true);
++    await waitUntil(() => child.isDestroyed());
++    expect(await opener.webContents.executeJavaScript('documentPictureInPicture.window === null')).toBe(true);
++  });
++
++  it('clears the native getter when the child closes and permits reopening', async () => {
++    const first = await open();
++    await opener.webContents.executeJavaScript('window.pip.close()');
++    await waitUntil(() => first.isDestroyed());
++    expect(await opener.webContents.executeJavaScript('documentPictureInPicture.window === null')).toBe(true);
++    expect(await request()).toBe(true);
++    await waitUntil(() => children.length === 2);
++    expect(children).toHaveLength(2);
++    expect(children[1].isDestroyed()).toBe(false);
++  });
++
++  it('replaces the previous document PiP without losing the new child', async () => {
++    const first = await open();
++    await opener.webContents.executeJavaScript('window.previous = window.pip; undefined');
++    expect(await request()).toBe(true);
++    await waitUntil(() => first.isDestroyed());
++    expect(
++      await opener.webContents.executeJavaScript(
++        'window.previous.closed && window.pip !== window.previous && documentPictureInPicture.window === window.pip'
++      )
++    ).toBe(true);
++    await waitUntil(() => children.length === 2);
++    expect(children).toHaveLength(2);
++    expect(children[1].isDestroyed()).toBe(false);
++  });
++
++  it('replaces PiP from a distinct opener without closing the new child', async () => {
++    const first = await open();
++    const other = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
++    await other.loadURL(`${url}/other`);
++    installHost(other);
++    expect(await request(other)).toBe(true);
++    await waitUntil(() => first.isDestroyed() && children.length === 2);
++    expect(await opener.webContents.executeJavaScript('documentPictureInPicture.window === null')).toBe(true);
++    const second = children[1];
++    expect(second.isDestroyed()).toBe(false);
++    expect(await second.executeJavaScript('window.opener.documentPictureInPicture.window === window')).toBe(true);
++    expect(
++      await other.webContents.executeJavaScript('documentPictureInPicture.window === window.pip && !window.pip.closed')
++    ).toBe(true);
++  });
++
++  it('survives same-document navigation', async () => {
++    const child = await open();
++    const navigated = once(opener.webContents, 'did-navigate-in-page');
++    await opener.webContents.executeJavaScript('location.hash = "same-document"');
++    await navigated;
++    expect(child.isDestroyed()).toBe(false);
++    expect(
++      await opener.webContents.executeJavaScript('documentPictureInPicture.window === window.pip && !window.pip.closed')
++    ).toBe(true);
++  });
++
++  it.each(['navigate', 'destroy'] as const)('closes when the opener is replaced (%s)', async (action) => {
++    const child = await open();
++    if (action === 'navigate') await opener.loadURL(`${url}/replacement`);
++    else opener.destroy();
++    await waitUntil(() => child.isDestroyed());
++    expect(hosts[0].isDestroyed()).toBe(true);
++  });
++
++  it.each(['opener', 'child'] as const)(
++    'cleans up after a renderer crash and permits reopening (%s)',
++    async (target) => {
++      const child = await open();
++      const unrelated = new BrowserWindow({
++        show: false,
++        webPreferences: { sandbox: true, contextIsolation: true, partition: `document-pip-crash-${target}` }
++      });
++      await unrelated.loadURL('data:text/html,<title>unrelated</title>');
++      const contents = target === 'opener' ? opener.webContents : child;
++      expect(unrelated.webContents.getOSProcessId()).not.toBe(contents.getOSProcessId());
++      const gone = once(contents, 'render-process-gone');
++      contents.forcefullyCrashRenderer();
++      const [, details] = await gone;
++      // Windows/macOS can report killed after Shutdown(RESULT_CODE_HUNG).
++      expect(['crashed', 'killed']).toContain(details.reason);
++      await waitUntil(() => child.isDestroyed() && hosts[0].isDestroyed());
++      expect(unrelated.isDestroyed()).toBe(false);
++      expect(unrelated.webContents.isCrashed()).toBe(false);
++      expect(await unrelated.webContents.executeJavaScript('document.title')).toBe('unrelated');
++      expect(opener.isDestroyed()).toBe(false);
++      // The child normally shares its renderer with the opener, so reload the
++      // surviving opener WebContents for either crash target before reopening.
++      const reloaded = once(opener.webContents, 'did-finish-load');
++      opener.webContents.reload();
++      await reloaded;
++      expect(opener.webContents.isCrashed()).toBe(false);
++      expect(await request()).toBe(true);
++      await waitUntil(() => children.length === 2);
++      expect(children[1].isDestroyed()).toBe(false);
++      expect(
++        await children[1].executeJavaScript(
++          'window.opener.documentPictureInPicture.window === window && matchMedia("(display-mode: picture-in-picture)").matches'
++        )
++      ).toBe(true);
++      expect(await unrelated.webContents.executeJavaScript('document.title')).toBe('unrelated');
++    }
++  );
++
++  it('closes when the child starts a cross-document navigation', async () => {
++    const child = await open();
++    await opener.webContents.executeJavaScript(
++      `window.pip.location.href = ${JSON.stringify(`${url}/child-navigation`)}`
++    );
++    await waitUntil(() => child.isDestroyed());
++    expect(await opener.webContents.executeJavaScript('documentPictureInPicture.window === null')).toBe(true);
++  });
++
++  it.each(['no handler', 'deny', 'no host callback'])('rejects without an application host (%s)', async (policy) => {
++    const before = webContents
++      .getAllWebContents()
++      .map((contents) => contents.id)
++      .sort();
++    if (policy !== 'no handler') {
++      opener.webContents.setWindowOpenHandler(() => ({ action: policy === 'deny' ? 'deny' : 'allow' }));
++    }
++    expect(await request()).toBe(false);
++    await waitUntil(
++      () =>
++        webContents
++          .getAllWebContents()
++          .map((contents) => contents.id)
++          .sort()
++          .join() === before.join()
++    );
++    expect(BaseWindow.getAllWindows()).toEqual([opener]);
++  });
++
++  it('requires transient user activation before calling the host', async () => {
++    installHost();
++    expect(await request(opener, false)).toBe(false);
++    expect(dispositions).toEqual([]);
++    expect(children).toEqual([]);
++  });
++
++  it.each(['child', 'opener'] as const)('tolerates destruction from the host callback (%s)', async (target) => {
++    opener.webContents.setWindowOpenHandler(() => ({
++      action: 'allow',
++      createWindow(options) {
++        const child = (options as BrowserWindowConstructorOptions & { webContents: WebContents }).webContents;
++        children.push(child);
++        if (target === 'child') child.close({ waitForBeforeUnload: false });
++        else opener.destroy();
++        return child;
++      }
++    }));
++    // Destroying the opener may reject execution itself rather than the DOM promise.
++    await request().catch(() => false);
++    await waitUntil(() => children.length === 1 && children[0].isDestroyed());
++    expect(hosts).toEqual([]);
++    if (!opener.isDestroyed()) {
++      await waitUntil(() => opener.webContents.executeJavaScript('documentPictureInPicture.window === null'));
++      expect(await opener.webContents.executeJavaScript('documentPictureInPicture.window === null')).toBe(true);
++    }
++  });
++
++  it.each(['throw', 'wrong child'] as const)('cleans up a failed host and permits reopening (%s)', async (failure) => {
++    const before = webContents
++      .getAllWebContents()
++      .map((contents) => contents.id)
++      .sort();
++    const failureError = new Error('PiP host failed');
++    let wrongWindow: BrowserWindow | undefined;
++    opener.webContents.setWindowOpenHandler(() => ({
++      action: 'allow',
++      createWindow(options) {
++        children.push((options as BrowserWindowConstructorOptions & { webContents: WebContents }).webContents);
++        if (failure === 'throw') throw failureError;
++        wrongWindow = new BrowserWindow({ show: false });
++        return wrongWindow.webContents;
++      }
++    }));
++    const listeners = process.listeners('uncaughtException');
++    process.removeAllListeners('uncaughtException');
++    let thrown: Error | undefined;
++    process.on('uncaughtException', (error) => {
++      thrown = error;
++    });
++    try {
++      const requested = request().catch(() => false);
++      await waitUntil(() => thrown !== undefined);
++      if (failure === 'throw') expect(thrown).toBe(failureError);
++      else {
++        expect(thrown?.message).toBe(
++          'Invalid webContents. Created window should be connected to webContents passed with options object.'
++        );
++      }
++      await requested;
++    } finally {
++      process.removeAllListeners('uncaughtException');
++      listeners.forEach((listener) => process.on('uncaughtException', listener));
++    }
++    await waitUntil(() => children.length === 1 && children[0].isDestroyed());
++    if (wrongWindow) {
++      // Failure cleanup owns the original guest, not the unrelated returned contents.
++      expect(wrongWindow.isDestroyed()).toBe(false);
++      wrongWindow.destroy();
++    }
++    await waitUntil(
++      () =>
++        webContents
++          .getAllWebContents()
++          .map((contents) => contents.id)
++          .sort()
++          .join() === before.join()
++    );
++    await waitUntil(() => opener.webContents.executeJavaScript('documentPictureInPicture.window === null'));
++    expect(await opener.webContents.executeJavaScript('documentPictureInPicture.window === null')).toBe(true);
++    installHost();
++    expect(await request()).toBe(true);
++    await waitUntil(() => children.length === 2);
++    expect(children[1].isDestroyed()).toBe(false);
++    expect(
++      await children[1].executeJavaScript(
++        'window.opener.documentPictureInPicture.window === window && matchMedia("(display-mode: picture-in-picture)").matches'
++      )
++    ).toBe(true);
++  });
++
++  it.each(['destroy', 'navigate'] as const)(
++    'cleans up after an opener change from web-contents-created (%s)',
++    async (action) => {
++      installHost();
++      const frame = opener.webContents.mainFrame;
++      let navigation: Promise<void> | undefined;
++      const onCreated = (_event: unknown, child: WebContents) => {
++        if (child.opener !== frame) return;
++        children.push(child);
++        if (action === 'destroy') opener.destroy();
++        else navigation = opener.loadURL(`${url}/creation-navigation`);
++      };
++      app.on('web-contents-created', onCreated);
++      try {
++        await request().catch(() => false);
++        if (action === 'navigate') {
++          expect(navigation).toBeDefined();
++          // This asynchronous navigation tests normal creation-callback cleanup,
++          // not a navigation commit from a nested native event loop.
++          await navigation;
++        }
++        await waitUntil(() => children.length === 1 && children[0].isDestroyed());
++        if (action === 'destroy') {
++          expect(opener.isDestroyed()).toBe(true);
++          expect(hosts).toEqual([]);
++        } else {
++          await waitUntil(() => hosts.every((window) => window.isDestroyed()));
++        }
++      } finally {
++        app.removeListener('web-contents-created', onCreated);
++      }
++      if (action === 'navigate') {
++        installHost();
++        expect(await request()).toBe(true);
++        await waitUntil(() => children.length === 2);
++        expect(children[1].isDestroyed()).toBe(false);
++        expect(await children[1].executeJavaScript('window.opener.documentPictureInPicture.window === window')).toBe(
++          true
++        );
++      }
++    }
++  );
++
++  it('tolerates destroying the opener from the native child close callback', async () => {
++    const child = await open();
++    let closed = false;
++    (child as unknown as EventEmitter).once('close', () => {
++      closed = true;
++      opener.destroy();
++    });
++    await child.executeJavaScript('window.close()').catch(() => {});
++    await waitUntil(() => closed && opener.isDestroyed() && child.isDestroyed());
++  });
++
++  it('permits a replacement request from the native child close callback', async () => {
++    const child = await open();
++    const other = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
++    await other.loadURL(`${url}/other`);
++    installHost(other);
++    let replacement: Promise<boolean> | undefined;
++    (child as unknown as EventEmitter).once('close', () => {
++      replacement = request(other);
++    });
++    await child.executeJavaScript('window.close()').catch(() => {});
++    await waitUntil(() => replacement !== undefined);
++    expect(await replacement).toBe(true);
++    await waitUntil(() => child.isDestroyed());
++    await waitUntil(() => children.length === 2);
++    expect(children).toHaveLength(2);
++    expect(children[1].isDestroyed()).toBe(false);
++    expect(await other.webContents.executeJavaScript('documentPictureInPicture.window === window.pip')).toBe(true);
++  });
++
++  it('preserves native fullscreen and nested-request restrictions', async () => {
++    const child = await open();
++    expect(
++      await child.executeJavaScript(
++        `(async () => {
++      const rejected = async operation => { try { await operation(); return false; } catch { return true; } };
++      return [await rejected(() => documentPictureInPicture.requestWindow()), await rejected(() => document.body.requestFullscreen())];
++    })()`,
++        true
++      )
++    ).toEqual([true, true]);
++    expect(children).toHaveLength(1);
++  });
++
++  it('replaces video PiP with document PiP and document PiP with video PiP', async () => {
++    await opener.loadURL(`${url}/video`);
++    await opener.webContents.executeJavaScript(`new Promise((resolve, reject) => {
++      if (video.readyState >= 2) return resolve();
++      video.addEventListener('loadeddata', () => resolve(), { once: true });
++      video.addEventListener('error', () => reject(new Error('Video fixture failed to load')), { once: true });
++    })`);
++    expect(
++      await opener.webContents.executeJavaScript(
++        'video.requestPictureInPicture().then(() => document.pictureInPictureElement === video)',
++        true
++      )
++    ).toBe(true);
++    const child = await open();
++    expect(await opener.webContents.executeJavaScript('document.pictureInPictureElement === null')).toBe(true);
++    expect(
++      await opener.webContents.executeJavaScript(
++        'video.requestPictureInPicture().then(() => document.pictureInPictureElement === video)',
++        true
++      )
++    ).toBe(true);
++    await waitUntil(() => child.isDestroyed());
++    expect(await opener.webContents.executeJavaScript('documentPictureInPicture.window === null')).toBe(true);
++    await opener.webContents.executeJavaScript('document.exitPictureInPicture()');
++  });
++});

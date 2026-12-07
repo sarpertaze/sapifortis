@@ -1,0 +1,32 @@
+! Sapifortis Network Rules
+! Version: 2026.12.05.1
+! SPDX-License-Identifier: CC0-1.0
+! Maintainer-authored ABP network rules for selected ad and measurement endpoints.
+! Domain-wide rules below apply to third-party requests only.
+||doubleclick.net^$third-party
+||googlesyndication.com^$third-party
+||googleadservices.com^$third-party
+||adform.net^$third-party
+||adnxs.com^$third-party
+||adsrvr.org^$third-party
+||amazon-adsystem.com^$third-party
+||bidswitch.net^$third-party
+||casalemedia.com^$third-party
+||criteo.com^$third-party
+||criteo.net^$third-party
+||openx.net^$third-party
+||pubmatic.com^$third-party
+||rubiconproject.com^$third-party
+||smartadserver.com^$third-party
+||taboola.com^$third-party
+||agkn.com^$third-party
+||scorecardresearch.com^$third-party
+||hotjar.com^$third-party
+||fullstory.com^$third-party
+||google-analytics.com^$third-party
+||clarity.ms/collect^$third-party
+||connect.facebook.net/en_US/fbevents.js$third-party,script
+||facebook.com/tr^$third-party
+||linkedin.com/collect^$third-party
+||analytics.tiktok.com/i18n/pixel/$third-party
+||analytics.twitter.com/i/adsct^$third-party

@@ -1,0 +1,15 @@
+# Signing optional interface language packs
+
+Sapifortis Core and Smart include English, Turkish and Swedish. Full also contains the seven optional interface dictionaries as verified offline resources. Managed packs are `.sapilang` files and are separate from spellcheck, website language, AI response language and offline translation components.
+
+The Windows build accepts a distributor's Ed25519 SPKI public key in PEM format through `SAPIFORTIS_LANGUAGE_PUBLIC_KEY_FILE`. It embeds the key in the application bundle at build time. Releasing a different trust key requires a new application bundle. An ordinary launch cannot add a trusted key. A build with no configured key keeps the signed-pack installation control disabled and can still use its bundled dictionaries.
+
+Prepare signed packs for the checked-in product version and language inventory in this order.
+
+1. Run `node --import tsx scripts/language-release.ts prepare <new-records-directory>` from the project root. This produces one `<locale>.manifest` file per optional dictionary. Each file consists of the exact canonical UTF-8 bytes to sign. The records bind the locale, product version, shell schema, inventory revision, byte count and SHA-256 of the authored dictionary.
+2. Give the records to the authorized release signer. The signer returns one raw Ed25519 detached signature `<locale>.sig` per manifest. Private keys stay with the signer. Obtain the signer’s public SPKI PEM through the established release channel and verify its fingerprint independently.
+3. Run `node --import tsx scripts/language-release.ts assemble <new-pack-directory> <public.pem> <signatures-directory>`. It verifies all seven signatures and their payloads with the same verifier used by Sapifortis before creating the output directory. `language-release.json` lists the distributor’s public SPKI digest and the size and SHA-256 of each verified envelope.
+4. Run `node --import tsx scripts/language-release.ts verify <pack-directory> <public.pem>` on the delivery copy. Build the candidate with `SAPIFORTIS_LANGUAGE_PUBLIC_KEY_FILE` pointing to the matching public PEM. Share the `.sapilang` files through the authorized release channel after approval. The release index is an inventory. Activation always verifies the signed envelope itself.
+5. Select **Settings → Languages → Install signed language pack** in the pinned build. Select the `.sapilang` file with the Windows picker. The same control accepts a verified higher revision as an update. A failed update preserves the active dictionary. **Verify** checks the installed envelope again. Removal preserves the revision watermark and returns the active locale to a bundled fallback where available.
+
+The toolchain prepares, assembles and verifies release files locally. Public hosting and a production trust key are supplied by the release operator. Test-created signatures and keys are for isolated fixtures. Keep optional Chromium locale resources in the applicable Windows distribution and the interface dictionary signature independent of those resources.

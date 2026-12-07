@@ -1,0 +1,11 @@
+diff --git a/shell/common/node_bindings.cc b/shell/common/node_bindings.cc
+--- a/shell/common/node_bindings.cc
++++ b/shell/common/node_bindings.cc
+@@ -1231,6 +1231,7 @@ void OnNodePreload(node::Environment* env,
+     versions.SetReadOnly(ELECTRON_PROJECT_NAME, ELECTRON_VERSION_STRING);
+     versions.SetReadOnly("chrome", CHROME_VERSION_STRING);
+     versions.SetReadOnly("sapifortisSade", "1");
++    versions.SetReadOnly("sapifortisDocumentPiP", "1");
+ #if BUILDFLAG(HAS_VENDOR_VERSION)
+     versions.SetReadOnly(BUILDFLAG(VENDOR_VERSION_NAME),
+                          BUILDFLAG(VENDOR_VERSION_VALUE));

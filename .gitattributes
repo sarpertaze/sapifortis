@@ -1,0 +1,3 @@
+# The build fingerprints these inputs as raw bytes.
+assets/languages/*.json -text
+native/sade/*.patch -text diff

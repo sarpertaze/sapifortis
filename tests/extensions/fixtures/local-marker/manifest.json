@@ -1,0 +1,14 @@
+{
+  "name": "Sapifortis Local Marker",
+  "version": "1.0.0",
+  "manifest_version": 3,
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*"],
+      "js": ["marker.js"],
+      "css": ["marker.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

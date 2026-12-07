@@ -1,0 +1,16 @@
+{
+  "archive": "llama-b12977-bin-win-vulkan-x64.zip",
+  "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+  "bytes": 38599391,
+  "sha256": "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f",
+  "files": {
+    "ggml-base.dll": { "bytes": 856064, "sha256": "1197154fccbceb288ef002e27b5901b034c9c3cb2ce488e125ba26599aae6636" },
+    "ggml-cpu-sse42.dll": { "bytes": 977408, "sha256": "6f5af0fe89ab331889f13ff89a42edc254fe7ac5f9d06d26b9a53c205bc87549" },
+    "ggml-vulkan.dll": { "bytes": 43320832, "sha256": "398af643eab9cb68af95963c3f35852cd36f1a2f78ab6f05f9f0055029ded7cd" },
+    "ggml.dll": { "bytes": 78848, "sha256": "8d9e6adfdc1487c62e729402cf6f4647f2a6adf323f7fd96aaf77ff3a2b2112e" },
+    "llama.dll": { "bytes": 4300800, "sha256": "cb05b45b711db2a108badc576c64f27252e4ad8d570c5f83487c6728f3a18a8d" },
+    "mtmd.dll": { "bytes": 3053568, "sha256": "49594a8cffb786df783f0a563cadc372ce015c12bdfd649567c9b39744cd1473" },
+    "libomp.dll": { "bytes": 856064, "sha256": "1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40" },
+    "LICENSE-LLVM-OpenMP": { "bytes": 19741, "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4" }
+  }
+}

@@ -1,0 +1,21 @@
+# Security model
+
+Sapifortis accepts arbitrary web content inside Chromium. Use the local browser fixtures and the checks in the [Windows build instructions](docs/BUILD-WINDOWS.md) to validate these controls against the built package.
+
+| Boundary | Controls |
+| --- | --- |
+| Website → browser UI | Sandboxed per-profile `WebContentsView` without preload, Node access or remote DevTools. The shell is on a separately registered local scheme in its own session with a strict CSP. |
+| Browser UI → main | IPC accepts the exact shell top frame by WebContents identity, frame IDs, and URL. Actions and geometry are validated and bounded. The bridge exposes explicit browser methods. |
+| Certificate and origin | Chromium validates TLS. The main process denies certificate exceptions. Committed HTTP and HTTPS states and navigation errors appear in trusted chrome. Split panes display both origins. |
+| Remote navigation and popups | Top-level URL parsing admits HTTP(S) without embedded credentials. Subframes admit selected inert or web schemes. Unexpected popups are denied. A user gesture may open a validated URL as a separate tab without an opener. Native context menus offer explicit open and copy actions. |
+| Site permissions | Both Chromium permission handlers are installed. Supported top-frame origin grants require an app prompt. Sensitive device and screen sharing permissions are denied. Tab-scoped grants expire on navigation or close. |
+| Filtering and extensions | Bounded Rust network filtering, scoped exceptions, managed local unpacked extension copies, declared-access consent, and integrity validation before loading. [Privacy and extension scope](docs/privacy-extensions.md) |
+| Local files and productivity | Native file dialogs choose paths. Reader Mode emits bounded structured text. PDF Studio uses local input and a separate PDF.js worker with document scripting disabled. Downloads never run automatically. |
+| AI → local browser data | Local inference is opt-in. Browser-data tools require explicit context selection. Main checks the window, profile and request and validates time-limited proposals again before applying them. Private windows cannot run AI. |
+| AI → network | Research defaults to Offline. A profile-scoped mode and live request authorization govern queries, sources and fallback. The dedicated client uses credential-free HTTPS, a checked public IPv4 address pinned for the connection, certificate validation and bounded responses. It declines redirects. Model acquisition uses its own Chromium session and verifies publisher hashes before activation. |
+| Model and locale resources | The local CPU worker uses bounded anonymous pipes and a Windows job memory limit where admission succeeds. It runs as the Windows desktop user. The app verifies official and linked model metadata before use. Optional bundled locale files use the checked package inventory. Managed packs require an Ed25519 signature and compatible revision before activation. |
+| Restore and local profile | The vault validates versioned JSON, bounded inputs, and the payload digest. Restore uses a database transaction and recovery snapshot. Portable backup is plaintext and excludes credentials, private browsing, Chromium cookies, and executable content. |
+| Sensitive data transfer | Windows Hello or an explicitly accepted lock and sign-in gates history and password import/export. The fallback verifies an observed lock and unlock of the original Windows session. The shell receives no Windows credentials. Password CSV input is chosen by the user and encrypted for the local Windows account before any credential record is stored. Password exports are encrypted Sapifortis archives. The app keeps active sessions in their Chromium partition. |
+| Packaged application | Embedded ASAR integrity, app-from-ASAR enforcement and cookie encryption are requested in the packaging configuration. Node execution, Node inspector, and Node options environment entry points are disabled in the packaged executable. Verify fuses after building. |
+
+Keep Windows and the app's pinned Electron runtime current. Report suspected vulnerabilities privately with the app version, behavior, and a description using a disposable profile. Keep credentials, browsing history, and sensitive page content out of troubleshooting records.
