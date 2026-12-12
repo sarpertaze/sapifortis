@@ -1,0 +1,42 @@
+.browser-profiles { display: grid; gap: 12px; min-inline-size: 0; }
+.profiles-quick {
+  pointer-events: auto;
+  inline-size: min(380px, 100%);
+  max-block-size: calc((100dvh - 220px) / var(--shell-zoom, 1));
+  overflow: auto;
+  background: var(--panel);
+  border: var(--hairline);
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 16px 36px var(--shadow);
+}
+.profile-heading { display: flex; align-items: center; gap: 10px; min-inline-size: 0; padding: 4px 0 12px; border-block-end: var(--hairline); }
+.profile-heading > div, .profile-switch > span:last-child { flex: 1; min-inline-size: 0; }
+.profile-heading strong, .profile-switch strong { display: block; overflow-wrap: anywhere; }
+.profile-heading div > span, .profile-switch small { display: block; color: var(--muted); font-size: .81rem; }
+.profile-heading > button { flex-shrink: 0; }
+.profile-list { display: grid; gap: 5px; list-style: none; padding: 0; margin: 0; }
+.profile-list > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; min-inline-size: 0; gap: 6px; padding: 2px 0; }
+.profile-switch {
+  display: flex; align-items: center; gap: 9px; flex: 1 1 140px; width: 100%;
+  min-inline-size: 0; text-align: start; background: transparent; border-color: transparent; justify-content: start;
+}
+.profile-avatar {
+  --profile-color: #81cfff;
+  flex: none; display: inline-grid; place-items: center; min-inline-size: 32px; min-block-size: 32px;
+  border-radius: 50%; background: color-mix(in srgb, var(--profile-color) 18%, var(--inset));
+  border: 1px solid color-mix(in srgb, var(--profile-color) 48%, var(--line));
+  color: var(--text); font-weight: 700;
+}
+.profile-avatar[data-color="violet"] { --profile-color: #cbb2ff; }
+.profile-avatar[data-color="green"] { --profile-color: #82e3b5; }
+.profile-avatar[data-color="amber"] { --profile-color: #ffd58c; }
+.profile-avatar[data-color="rose"] { --profile-color: #ffaccc; }
+.nav-row .profile-toolbar { flex-shrink: 0; padding: 0; }
+.profile-toolbar .profile-avatar { min-inline-size: 24px; min-block-size: 24px; }
+.profile-editor { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; padding-block: 8px; }
+.profile-editor .field, .profile-editor input, .profile-editor select { min-inline-size: 0; inline-size: 100%; }
+.profile-editor-actions { grid-column: 1 / -1; justify-content: flex-end; }
+.profile-footer { border-block-start: var(--hairline); padding-block-start: 9px; }
+.profile-archive { border-block-start: var(--hairline); padding-block-start: 10px; }
+.profile-archive p { color: var(--muted); }

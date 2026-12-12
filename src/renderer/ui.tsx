@@ -1,60 +1,62 @@
-import type { ComponentPropsWithRef, ReactNode } from 'react';
-import type { Action, ActionResult, Panel } from '../shared/contracts';
-import { useI18n } from './i18n';
-import { Icon } from './visuals';
+import { createContext, useContext, useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { call } from "./api";
+import type { Translate } from "./logic";
 
-export type Dispatch = (action: Action, quiet?: boolean) => Promise<ActionResult>;
+export const LocaleContext = createContext<{ locale: string; t: Translate }>({ locale: "en-US", t: (key) => key });
+export const useLocale = () => useContext(LocaleContext);
+export const WindowVisibleContext = createContext(true);
+export const useWindowVisible = () => useContext(WindowVisibleContext);
 
-export const panelNames: Record<Panel, [string, string]> = {
-  browse: ['Home', 'globe'],
-  settings: ['Settings', 'settings'],
-  ai: ['Sapifortis AI', 'ai-core'],
-  'ai-models': ['Model Hub', 'model-hub'],
-  languages: ['Language Manager', 'languages'],
-  workspaces: ['Workspaces', 'workspace'],
-  tabs: ['Tabs', 'tabs'],
-  privacy: ['Privacy Shield', 'shield'],
-  extensions: ['Extension Hub', 'extensions'],
-  resources: ['Resource Monitor', 'memory'],
-  reader: ['Reader Mode', 'reader'],
-  pdf: ['PDF Studio', 'pdf'],
-  help: ['Help Center', 'terminal'],
-  bookmarks: ['Bookmarks', 'bookmark'],
-  history: ['History', 'history'],
-  downloads: ['Download Center', 'download'],
-};
+export type IconName = "ai-core" | "back" | "bookmark" | "close" | "devtools" | "download" |
+  "extensions" | "forward" | "history" | "languages" | "memory" | "model-hub" | "molecule" |
+  "more" | "new-tab" | "new-window" | "orbital" | "pdf" | "plus" | "private" | "reader" |
+  "reload" | "search" | "settings" | "shield" | "sidebar" | "tabs" | "terminal" | "theme" | "workspace";
 
-export const themeNames = {
-  midnight: 'Midnight Intelligence',
-  matrix: 'Matrix Classic',
-  nordic: 'Nordic Light',
-  silicon: 'Silicon Black',
-  adaptive: 'Adaptive System',
-} as const;
-
-export const permissionCategory = { media: 'Camera or microphone', geolocation: 'Location', notifications: 'Notifications' };
-
-export function Button({ icon, children, className = '', ...props }: ComponentPropsWithRef<'button'> & { icon?: string }) {
-  return <button type="button" {...props} className={`button ${className}`}>{icon && <Icon name={icon} size={16} />}{children}</button>;
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return <span className="icon" aria-hidden="true" style={{
+    "--icon": `url(/assets/icons/${name}.svg)`, "--icon-size": `${size}px`,
+  } as CSSProperties} />;
 }
 
-export function GoTo({ panel, dispatch, className = '' }: { panel: Panel; dispatch: Dispatch; className?: string }) {
-  const { t } = useI18n();
-  const [label, icon] = panelNames[panel];
-  return <Button className={className} icon={icon} onClick={() => void dispatch({ type: 'panel', panel })}>{t(label)}</Button>;
+export function IconButton({ icon, label, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
+  icon: IconName; label: string;
+}) {
+  return <button type="button" {...props} className={`icon-button ${props.className ?? ""}`} aria-label={label} title={label}>
+    <Icon name={icon} />{children}
+  </button>;
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="field"><span>{label}</span>{children}</label>;
 }
 
-export function readableDate(timestamp: number, language: string, includeTime = true) {
-  return new Intl.DateTimeFormat(language, { dateStyle: 'medium', ...(includeTime ? { timeStyle: 'short' as const } : {}) }).format(timestamp);
+export function ErrorLine({ error }: { error: string | null | undefined }) {
+  return error ? <p className="notice error" role="alert">{error}</p> : null;
 }
 
-export function readableSize(bytes: number, language: string) {
-  const value = Math.max(0, bytes);
-  const unit = value >= 1024 ** 3 ? 'gigabyte' : value >= 1024 ** 2 ? 'megabyte' : value >= 1024 ? 'kilobyte' : 'byte';
-  const divisor = { byte: 1, kilobyte: 1024, megabyte: 1024 ** 2, gigabyte: 1024 ** 3 }[unit];
-  return new Intl.NumberFormat(language, { style: 'unit', unit, maximumFractionDigits: 1 }).format(value / divisor);
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : String(error);
+}
+
+export function useData<T>(action: string, initial: T, refreshMs?: number) {
+  const visible = useWindowVisible();
+  const [data, setData] = useState(initial);
+  const [error, setError] = useState("");
+  async function refresh() {
+    setData(await call<T>(action));
+    setError("");
+  }
+  useEffect(() => {
+    let current = true;
+    const update = () => {
+      void call<T>(action).then(
+        (value) => { if (current) { setData(value); setError(""); } },
+        (failure: unknown) => { if (current) setError(errorText(failure)); },
+      );
+    };
+    update();
+    const timer = refreshMs && visible ? window.setInterval(update, refreshMs) : undefined;
+    return () => { current = false; window.clearInterval(timer); };
+  }, [action, refreshMs, visible]);
+  return { data, refresh, error, setData, setError };
 }

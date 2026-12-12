@@ -1,0 +1,85 @@
+.transfer-heading,
+.transfer-destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.transfer-heading {
+  justify-content: space-between;
+}
+
+.transfer-heading p {
+  margin-block-start: 4px;
+}
+
+.transfer-destination {
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.transfer-destination strong {
+  display: block;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.transfer-destination .profile-avatar {
+  min-inline-size: 28px;
+  min-block-size: 28px;
+}
+
+.transfer-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 10px;
+}
+
+.transfer-option,
+.transfer-review {
+  padding: 12px;
+  border: var(--hairline);
+  border-radius: var(--radius);
+  background: var(--inset);
+  align-content: start;
+}
+
+.transfer-option h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1rem;
+}
+
+.transfer-review h4 {
+  font-size: .92rem;
+}
+
+.transfer-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.transfer-conflicts {
+  display: grid;
+  gap: 6px;
+  max-block-size: 230px;
+  overflow: auto;
+}
+
+.transfer-conflicts label {
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+
+.transfer-conflicts small {
+  display: block;
+  color: var(--muted);
+}

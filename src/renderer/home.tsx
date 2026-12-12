@@ -1,181 +1,300 @@
-import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
-import type { SearchEngine, Snapshot } from '../shared/contracts';
-import { mainHomeWidgets } from '../shared/contracts';
-import { AiComposer, AiOnboarding, useAiSession } from './ai';
-import { useI18n } from './i18n';
-import { connectionHint } from './memory';
-import { memoryProfiles } from '../shared/memory-profiles';
-import { HomeWidgetCard } from './home-widgets';
-import { type Dispatch } from './ui';
-import { BrandMark, Icon } from './visuals';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { call, DEFAULT_LAYOUT, perform, type HomeLayout, type HomeMode, type Panel, type Preferences, type SearchEngine, type Theme, type Widget, type WorkspaceList } from "./api";
+import { arithmetic, engineLabels, localeLabels, localizedSearch, terminalCommand, themeLabels } from "./logic";
+import { NanoTool } from "./ai";
+import { ErrorLine, errorText, Field, Icon, useLocale, useWindowVisible, type IconName } from "./ui";
+import { FlightWallpaper } from "./flight-wallpaper";
 
-const knownShortcutIcons: Record<string, string> = { 'github.com': 'molecule', 'chatgpt.com': 'orbital', 'pubmed.ncbi.nlm.nih.gov': 'reader', 'arxiv.org': 'pdf' };
+const marks: Record<Exclude<Theme, "adaptive">, string> = {
+  midnight: "sapifortis-symbol.svg", matrix: "sapifortis-symbol-matrix.svg",
+  nordic: "sapifortis-symbol-light.svg", silicon: "sapifortis-symbol-silicon.svg",
+};
 
-function shortcutIcon(url: string) {
-  try { return knownShortcutIcons[new URL(url).hostname] ?? 'globe'; }
-  catch { return 'globe'; }
+export function BrandMark({ theme, className }: { theme: Theme; className?: string }) {
+  const fallback = <img className={className} src={`/assets/branding/${marks[theme === "adaptive" ? "midnight" : theme]}`} alt="" draggable="false" />;
+  if (theme !== "adaptive") return fallback;
+  return <picture>
+    <source media="(prefers-color-scheme: light)" srcSet={`/assets/branding/${marks.nordic}`} />
+    {fallback}
+  </picture>;
 }
 
-const engines = { duckduckgo: 'DuckDuckGo', google: 'Google', bing: 'Bing', brave: 'Brave Search' } satisfies Record<SearchEngine, string>;
-const matrixStreams = ['01Σ0Λ1Δ0', 'Λ101ΔΣ01', 'ΣΔ10Λ011', '10Δ01ΣΛ0', 'Δ0Σ01Λ10', '011Λ0Δ1Σ'];
+const widgetLabels: Record<Widget, string> = {
+  calculator: "Calculator", translator: "Offline translator", clock: "Clock and date", add: "Add Widget",
+};
 
-export function SearchEngineOptions() {
-  return <>{Object.entries(engines).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</>;
+export function WidgetArrangement({ layout, change, disabled = false }: {
+  layout: HomeLayout; change: (layout: HomeLayout) => void; disabled?: boolean;
+}) {
+  const { t } = useLocale();
+  const order = [...new Set(layout.order.filter((id) => Object.hasOwn(widgetLabels, id)))];
+  return <div className="stack">
+    {order.map((id, index) => <div className="form-row arrangement" key={id}>
+      <label className="check"><input type="checkbox" disabled={disabled} checked={!layout.hidden.includes(id)} onChange={(event) =>
+        change({ ...layout, hidden: event.currentTarget.checked ? layout.hidden.filter((entry) => entry !== id) : [...layout.hidden, id] })} />
+        {t(widgetLabels[id])}</label>
+      <label className="check"><input type="checkbox" disabled={disabled} checked={layout.wide.includes(id)} onChange={(event) =>
+        change({ ...layout, wide: event.currentTarget.checked ? [...layout.wide, id] : layout.wide.filter((entry) => entry !== id) })} />
+        {t("Two columns wide")}</label>
+      <button type="button" disabled={disabled || index === 0} onClick={() => {
+        const reordered = [...order];
+        [reordered[index - 1], reordered[index]] = [id, reordered[index - 1]!];
+        change({ ...layout, order: reordered });
+      }}>{t("Move earlier")}</button>
+    </div>)}
+  </div>;
 }
 
-function Terminal({ dispatch, close }: { dispatch: Dispatch; close: () => void }) {
-  const { t } = useI18n();
-  const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [output, setOutput] = useState<{ text: string; error: boolean } | null>(null);
-  const previous = useRef<string[]>([]);
-  const historyIndex = useRef(0);
-  const draft = useRef('');
-  const active = useRef(true);
-  const field = useRef<HTMLInputElement>(null);
+const shortcuts = [
+  ["GitHub", "https://github.com/"],
+  ["ChatGPT", "https://chatgpt.com/"],
+  ["PubMed", "https://pubmed.ncbi.nlm.nih.gov/"],
+  ["arXiv", "https://arxiv.org/"],
+] as const;
 
-  useEffect(() => {
-    active.current = true;
-    return () => { active.current = false; };
-  }, []);
+const modes: Array<{ id: HomeMode; name: string; icon: IconName }> = [
+  { id: "terminal", name: "Terminal OS", icon: "terminal" },
+  { id: "search", name: "Web Search", icon: "search" },
+  { id: "ai", name: "Sapifortis AI", icon: "orbital" },
+];
 
-  async function submit(event: FormEvent) {
+type Update = (values: Partial<Preferences>) => Promise<void>;
+
+export function Home({
+  prefs, theme, update, openPanel, ai, onSearch, showError,
+}: {
+  prefs: Preferences; theme: Theme; update: Update; openPanel: (panel: Panel) => void;
+  ai: ReactNode; onSearch: (query: string, newTab: boolean) => Promise<void>; showError: (error: string) => void;
+}) {
+  const { t, locale } = useLocale();
+  const [query, setQuery] = useState("");
+  const [message, setMessage] = useState("");
+  const [customizing, setCustomizing] = useState(false);
+  const history = useRef<string[]>([]);
+  const position = useRef(0);
+  const draft = useRef("");
+  const mode = prefs.minimalHome ? "search" : prefs.homeMode;
+  const layout = prefs.homeLayout ?? DEFAULT_LAYOUT;
+  const order = [...new Set(layout.order.filter((id) => Object.hasOwn(widgetLabels, id)))];
+  const visible = order.filter((id) => !layout.hidden.includes(id));
+  const activeColumns = visible.length <= 4 ? Math.min(layout.columns, 2) : layout.columns;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = input.trim();
-    if (!value || busy) return;
-    setBusy(true);
-    previous.current = [...previous.current.slice(-29), value];
-    historyIndex.current = previous.current.length;
-    draft.current = '';
-    const result = await dispatch({ type: 'terminal', input: value }, true);
-    if (!active.current) return;
-    setBusy(false);
-    setOutput(result.message ? { text: result.message, error: !result.ok } : null);
-    if (result.ok) setInput('');
+    const input = query.trim();
+    if (!input) return;
+    setMessage("");
+    if (mode === "terminal") {
+      if (history.current.at(-1) !== input) history.current = history.current.concat(input).slice(-30);
+      position.current = history.current.length;
+      draft.current = "";
+      setQuery("");
+      const command = terminalCommand(input);
+      switch (command.kind) {
+        case "panel":
+          openPanel(command.panel);
+          return;
+        case "unknown":
+          setMessage(t("Unknown command. Open Browser commands for available actions."));
+          return;
+        case "theme": {
+          const requested = localizedSearch(command.value, locale);
+          const themeEntry = Object.entries(themeLabels).find(([id, label]) =>
+            id === requested || localizedSearch(label, locale) === requested || localizedSearch(t(label), locale) === requested);
+          if (!themeEntry) setMessage(t("Choose a theme name."));
+          else await update({ theme: themeEntry[0] as Theme });
+          return;
+        }
+        case "workspace": {
+          if (!command.value) { openPanel("workspaces"); return; }
+          const { workspaces } = await call("browser.workspaces.list") as WorkspaceList;
+          const match = workspaces.find(({ label }) => localizedSearch(label, locale) === localizedSearch(command.value, locale));
+          if (!match) setMessage(t("No matching workspace."));
+          else await perform("browser.workspaces.switch", { id: match.id });
+          return;
+        }
+        case "search":
+          break;
+      }
+    }
+    await onSearch(input, !prefs.sameTabSearch);
   }
 
-  function recall(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-    if (previous.current.length === 0) return;
-    event.preventDefault();
-    if (historyIndex.current === previous.current.length) draft.current = input;
-    const index = historyIndex.current + (event.key === 'ArrowUp' ? -1 : 1);
-    historyIndex.current = Math.max(0, Math.min(previous.current.length, index));
-    setInput(previous.current[historyIndex.current] ?? draft.current);
-  }
+  function change(values: Partial<Preferences>) { void update(values).catch((error: unknown) => showError(errorText(error))); }
 
-  return <form className="terminal" onSubmit={submit}>
-    <div className="terminal-bar">
-      <span className="terminal-lights" aria-hidden="true"><i className="terminal-light" /><i className="terminal-light" /><i className="terminal-light" /></span>
-      <span className="terminal-heading">{t('Terminal OS')}</span>
-      <button className="terminal-mode" type="button" onClick={close}><Icon name="search" size={13} />{t('Web Search')}</button>
+  return <div className={`home ${prefs.minimalHome ? "minimal-home" : ""}`}>
+    {prefs.wallpaper && !prefs.minimalHome && prefs.wallpaperOpacity > 0 && <FlightWallpaper />}
+    <div className="home-flow">
+      <section className="hero">
+        <BrandMark theme={theme} className="hero-mark" />
+        <h1>Sapifortis</h1>
+        {!prefs.minimalHome && <p className="motto" lang="la">Sapientia <span>·</span> Vis <span>·</span> Libertas</p>}
+        {!prefs.minimalHome && <div className="home-modes" role="group" aria-label={t("Home")}>
+          {modes.map(({ id, name, icon }) => <button key={id} type="button" data-active={mode === id}
+            aria-pressed={mode === id} onClick={() => change({ homeMode: id })}><Icon name={icon} />{t(name)}</button>)}
+        </div>}
+        {mode === "ai" ? ai : <div className={`home-composer ${mode}`}>
+          {mode === "terminal" && <div className="terminal-caption"><Icon name="terminal" />{t("Terminal OS")}</div>}
+          <form onSubmit={(event) => { void submit(event).catch((error: unknown) => setMessage(t(errorText(error)))); }}>
+            <div className="home-input-row">
+              {mode === "terminal" ? <span dir="ltr" className="prompt" aria-hidden="true">user@sapifortis:~$</span> : <Icon name="search" />}
+              <input aria-label={t(mode === "terminal" ? "Search the web or type a browser command" : "Search the web")}
+                dir="auto" value={query} onChange={(event) => setQuery(event.currentTarget.value)}
+                placeholder={t(mode === "terminal" ? "Search or type a command" : "Search the web")} maxLength={4096}
+                onKeyDown={(event) => {
+                  if (mode !== "terminal" || !history.current.length || event.nativeEvent.isComposing) return;
+                  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  if (position.current === history.current.length) draft.current = query;
+                  position.current = Math.max(0, Math.min(history.current.length, position.current + (event.key === "ArrowUp" ? -1 : 1)));
+                  setQuery(history.current[position.current] ?? draft.current);
+                }} />
+              <button className="submit-arrow" type="submit" disabled={!query.trim()} aria-label={t("Search")} title={t("Search")}>↵</button>
+            </div>
+            {!prefs.minimalHome && <div className="terminal-tools">
+              {mode === "terminal" ? <button className="link-button" type="button" onClick={() => openPanel("help")}>{t("Browser commands")}</button> : <span />}
+              <label><span>{t("Search engine")}</span>
+                <select value={prefs.searchEngine} onChange={(event) => change({ searchEngine: event.currentTarget.value as SearchEngine })}>
+                  {Object.entries(engineLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+            </div>}
+          </form>
+          <ErrorLine error={message} />
+        </div>}
+        {mode === "terminal" && <NanoTool openPanel={openPanel} />}
+      </section>
+      {!prefs.minimalHome && <>
+        <div className={`widgets align-${layout.align}`} style={{ "--columns": activeColumns } as CSSProperties}>
+          {visible.map((id) => <section key={id} className={`widget ${layout.wide.includes(id) ? "wide" : ""}`}>
+            <h2><span className="widget-icon" aria-hidden="true">
+              {id === "calculator" ? "Σ" : id === "clock" ? "◷" : <Icon name={id === "translator" ? "languages" : "plus"} />}
+            </span>{t(widgetLabels[id])}</h2>
+            {id === "calculator" && <Calculator />}
+            {id === "translator" && <Translator />}
+            {id === "clock" && <Clock />}
+            {id === "add" && <button type="button" onClick={() => {
+              void perform("extensions.store").catch((error: unknown) => showError(errorText(error)));
+            }}>{t("Browse the Chrome Web Store")}</button>}
+          </section>)}
+        </div>
+        <div className="shortcuts">
+          {shortcuts.map(([name, url]) => <button key={url} type="button" onClick={() => {
+            void onSearch(url, true).catch((error: unknown) => showError(errorText(error)));
+          }}>{name}</button>)}
+        </div>
+        <div className="home-customize">
+          <button className="link-button" type="button" aria-expanded={customizing}
+            onClick={() => setCustomizing(!customizing)}><Icon name="settings" />{t("Customize Home")}</button>
+        </div>
+        {customizing && <section className="widget layout-controls">
+          <div className="form-row">
+            <Field label={t("Layout columns")}><select value={layout.columns} onChange={(event) =>
+              change({ homeLayout: { ...layout, columns: Number(event.currentTarget.value) } })}>
+              {[1, 2, 3].map((count) => <option key={count}>{count}</option>)}
+            </select></Field>
+            <Field label={t("Alignment")}><select value={layout.align} onChange={(event) =>
+              change({ homeLayout: { ...layout, align: event.currentTarget.value as "center" | "start" } })}>
+              <option value="center">{t("Align at center")}</option><option value="start">{t("Align at start")}</option>
+            </select></Field>
+            <button type="button" onClick={() => change({ homeLayout: DEFAULT_LAYOUT })}>{t("Reset layout")}</button>
+          </div>
+          <WidgetArrangement layout={layout} change={(homeLayout) => change({ homeLayout })} />
+        </section>}
+      </>}
     </div>
-    <div className="terminal-content">
-      <div className="terminal-line">
-        <span className="terminal-prompt" aria-hidden="true">user@sapifortis:~$</span>
-        <input ref={field} aria-label={t('Browser command or search')} placeholder={t('Search or type a command')} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={recall} autoComplete="off" spellCheck={false} maxLength={2048} />
-        <button type="submit" className="icon-button" disabled={busy || !input.trim()} title={t('Run browser command')} aria-label={t('Run browser command')}><Icon name={busy ? 'orbital' : 'enter'} className={busy ? 'orbital' : ''} size={17} /></button>
-      </div>
-      <p className="terminal-hint"><button type="button" onClick={() => void dispatch({ type: 'help:open', topic: 'browser-commands' })}>{t('Browser commands')}</button></p>
-      {output && <p className={`terminal-output ${output.error ? 'is-error' : ''}`} role="status">{output.text}</p>}
+  </div>;
+}
+
+function Calculator() {
+  const { t, locale } = useLocale();
+  const expressionId = useId();
+  const [value, setValue] = useState("");
+  const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  return <form onSubmit={(event) => {
+    event.preventDefault();
+    try { setResult(new Intl.NumberFormat(locale, { maximumSignificantDigits: 12 }).format(arithmetic(value))); setError(""); }
+    catch (failure) { setResult(null); setError(t(errorText(failure))); }
+  }}>
+    <div className="field">
+      <label htmlFor={expressionId}>{t("Arithmetic expression")}</label>
+      <div className="input-action"><input id={expressionId} dir="ltr" placeholder="(12 + 6) / 3" maxLength={128} value={value}
+        onChange={(event) => {
+          setValue(event.currentTarget.value);
+          setResult(null);
+          setError("");
+        }} /><button type="submit" disabled={!value.trim()}>{t("Calculate")}</button></div>
     </div>
+    <output className="calculation" aria-live="polite">{result === null ? null : `= ${result}`}</output>
+    <ErrorLine error={error} />
   </form>;
 }
 
-function WebSearch({ state, dispatch, minimal, openTerminal, input, setInput }: {
-  state: Snapshot;
-  dispatch: Dispatch;
-  minimal: boolean;
-  openTerminal: () => void;
-  input: string;
-  setInput: (value: string) => void;
-}) {
-  const { t } = useI18n();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy || !input.trim()) return;
-    setBusy(true);
-    const result = await dispatch({ type: 'home:search', input: input.trim(), newTab: !state.private && state.settings.homeSearchNewTab }, true);
-    setError(result.ok ? '' : result.message ?? t('The browser could not complete this action.'));
-    if (result.ok) setInput('');
-    setBusy(false);
+export function Translator() {
+  const { t } = useLocale();
+  const [source, setSource] = useState("en");
+  const [target, setTarget] = useState("tr");
+  const [input, setInput] = useState("");
+  const [result, setResult] = useState("");
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
+  const request = useRef(0);
+  const [availability, setAvailability] = useState<Record<string, unknown> | null>(null);
+  useEffect(() => {
+    let latest = true;
+    void call<Record<string, unknown>>("translation.status").then((state) => { if (latest) setAvailability(state); }, () => {});
+    return () => { latest = false; ++request.current; };
+  }, []);
+  function invalidate() {
+    // An older worker reply can arrive after the text or language pair changed.
+    ++request.current;
+    setWorking(false);
+    setError("");
+    setResult("");
   }
-
-  return <>
-    <form className="home-search" onSubmit={submit}>
-      <Icon name="search" />
-      <input aria-label={t('Search the web or enter a URL')} placeholder={t('Search the web or enter a URL')} value={input} onChange={(event) => setInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={2048} />
-      <button type="submit" className="icon-button" disabled={busy || !input.trim()} title={t('Go')} aria-label={t('Go')}><Icon name="arrow" /></button>
-    </form>
-    {error && <p className="terminal-output is-error" role="alert">{error}</p>}
-    {!minimal && <div className="home-search-options">
-      {!state.private && state.settings.homeShowProvider && <label className="home-provider"><span>{t('Search engine')}</span><select value={state.settings.searchEngine} onChange={(event) => void dispatch({ type: 'settings', patch: { searchEngine: event.target.value as SearchEngine } })}><SearchEngineOptions /></select></label>}
-      <button className="text-button" type="button" onClick={openTerminal}><Icon name="terminal" size={15} />{t('Terminal OS')}</button>
-    </div>}
-  </>;
+  async function translate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const current = ++request.current;
+    setError(""); setResult(""); setWorking(true);
+    try {
+      const response = await call("translation.translate", { source, target, text: input });
+      if (current !== request.current) return;
+      const output = typeof response === "string" ? response : response.translation ?? response.text;
+      if (!output) throw new Error("This translation pair is unavailable.");
+      setResult(output);
+    } catch (failure) { if (current === request.current) setError(t(errorText(failure))); }
+    finally { if (current === request.current) setWorking(false); }
+  }
+  const languageOptions = ["en", "tr", "sv", "de"].map((id) => <option value={id} key={id}>{localeLabels[id === "en" ? "en-US" : id]}</option>);
+  return <form onSubmit={(event) => { void translate(event); }}>
+    <div className="paired">
+      <Field label={t("Translate from")}><select value={source} onChange={(event) => { invalidate(); setSource(event.currentTarget.value); }}>{languageOptions}</select></Field>
+      <Field label={t("Translate into")}><select value={target} onChange={(event) => { invalidate(); setTarget(event.currentTarget.value); }}>{languageOptions}</select></Field>
+    </div>
+    <Field label={t("Text to translate")}><textarea rows={2} value={input} dir="auto" maxLength={4000}
+      onChange={(event) => { invalidate(); setInput(event.currentTarget.value); }} /></Field>
+    <div className="form-row">
+      <button type="submit" disabled={working || source === target || !input.trim() || availability?.available === false}>{t(working ? "Translating…" : "Translate")}</button>
+      {availability?.available === false && <span className="muted">{t("Offline translation unavailable")}</span>}
+    </div>
+    {result && <output className="translation-result" dir="auto">{result}</output>}
+    <ErrorLine error={error} />
+  </form>;
 }
 
-export function Home({ state, dispatch, customize, openAiSettings, openAiSidebar }: {
-  state: Snapshot;
-  dispatch: Dispatch;
-  customize: () => void;
-  openAiSettings: () => void;
-  openAiSidebar: () => void;
-}) {
-  const { t } = useI18n();
-  const aiSession = useAiSession();
-  const { background, animateBackground } = state.settings;
-  const minimalHome = state.settings.minimalHome;
-  const showAi = !minimalHome && !state.private && state.settings.showAiHome;
-  const [mode, setMode] = useState<'web' | 'ai' | 'terminal'>(showAi && state.settings.homeMode === 'ai' ? 'ai' : 'web');
-  const [webDraft, setWebDraft] = useState('');
-  const webMode = mode === 'web' || (mode === 'ai' && !showAi) || minimalHome;
-  const aiMode = mode === 'ai' && showAi;
-  const moving = animateBackground && state.windowVisible && !state.mediaPriority;
-  const widgetZone = !minimalHome && !state.private;
-  const showOtherWidgets = widgetZone && state.settings.homeShowWidgets;
-  const widgets = widgetZone ? state.widgets.filter((widget) => widget.visible &&
-    (mainHomeWidgets.has(widget.id) || showOtherWidgets && widget.id !== 'shortcuts' && (state.memory?.pressure !== 'low' || widget.id !== 'performance'))) : [];
-  const showShortcuts = showOtherWidgets && state.widgets.some((widget) => widget.id === 'shortcuts' && widget.visible);
-
-  function switchMode(next: 'web' | 'ai' | 'terminal') {
-    if (next !== 'ai' && aiMode) aiSession.cancel('home');
-    setMode(next);
-  }
-
-  return <main className="home" aria-label={t('Sapifortis Home')}>
-    {background && !minimalHome && <div aria-hidden="true" className="home-wallpaper">
-      {moving && <div className="matrix-rain">
-        {matrixStreams.map((stream) => <span key={stream} className="matrix-stream" data-glyphs={[...stream].join('\n')} />)}
-      </div>}
-    </div>}
-    <div className="home-inner">
-      <section className="hero">
-        <header className="hero-identity"><BrandMark className="hero-owl" /><h1>Sapifortis</h1><p className="hero-tagline" lang="la">Sapientia · Vis · Libertas</p></header>
-        {showAi && <div className="home-modes" role="group" aria-label={t('Homepage mode')}>
-          <button type="button" aria-pressed={webMode} onClick={() => switchMode('web')}><Icon name="search" size={15} />{t('Web Search')}</button>
-          <button type="button" aria-pressed={aiMode} onClick={() => switchMode('ai')}><Icon name="orbital" size={15} />{t('Sapifortis AI')}</button>
-        </div>}
-        {webMode && <WebSearch state={state} dispatch={dispatch} minimal={minimalHome} openTerminal={() => switchMode('terminal')} input={webDraft} setInput={setWebDraft} />}
-        {aiMode && !aiSession.sidebarOpen && <AiComposer state={state} dispatch={dispatch} surface="home" openAiSettings={openAiSettings} onContinue={openAiSidebar} onUseWeb={() => switchMode('web')} />}
-        {aiMode && aiSession.sidebarOpen && <button type="button" className="text-button" onClick={openAiSidebar}>{t('Continue in AI sidebar')}</button>}
-        {mode === 'terminal' && !minimalHome && <Terminal dispatch={dispatch} close={() => switchMode('web')} />}
-        {showShortcuts && <div className="shortcuts" aria-label={t('Shortcuts')}>
-          {state.shortcuts.map((shortcut) => <button key={shortcut.id} type="button" className="shortcut" title={`${shortcut.name} · ${shortcut.url}`}
-            {...connectionHint(dispatch, 'shortcut', shortcut.id, !state.private && memoryProfiles[state.settings.memoryMode].hints > 0)}
-            onClick={() => void dispatch({ type: 'navigate', input: shortcut.url })}><Icon name={shortcutIcon(shortcut.url)} className="shortcut-symbol" size={16} /><span>{shortcut.name}</span></button>)}
-          {!state.shortcuts.length && !state.private && <button className="shortcut" type="button" onClick={customize}><Icon name="plus" size={15} /><span>{t('Add shortcuts')}</span></button>}
-        </div>}
-      </section>
-      <div className="home-widget-zone">
-        {widgets.length > 0 && <div className="home-widgets" data-columns={showOtherWidgets ? state.settings.homeWidgetColumns : Math.min(widgets.length, state.settings.homeWidgetColumns, 2)} data-alignment={state.settings.homeWidgetAlignment}>{widgets.map((widget) => <HomeWidgetCard key={widget.id} widget={widget} state={state} dispatch={dispatch} openAiSettings={openAiSettings} openAiSidebar={openAiSidebar} />)}</div>}
-        {!minimalHome && !state.private && !state.ai?.enabled && <AiOnboarding state={state} dispatch={dispatch} />}
-        {!state.private && <div className="home-actions"><button className="text-button" type="button" onClick={customize}><Icon name="settings" size={15} />{t('Customize Home')}</button></div>}
-      </div>
-    </div>
-  </main>;
+function Clock() {
+  const { locale } = useLocale();
+  const visible = useWindowVisible();
+  const [time, setTime] = useState(() => new Date());
+  useEffect(() => {
+    if (!visible) return;
+    setTime(new Date());
+    const timer = window.setInterval(() => setTime(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, [visible]);
+  return <time dateTime={time.toISOString()} className="clock">
+    <strong>{new Intl.DateTimeFormat(locale, { timeStyle: "medium" }).format(time)}</strong>
+    <span>{new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(time)}</span>
+  </time>;
 }

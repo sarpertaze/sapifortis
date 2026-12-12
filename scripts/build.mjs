@@ -1,35 +1,43 @@
-import { build as bundle } from 'esbuild';
-import { build as buildShell } from 'vite';
-import { createPublicKey } from 'node:crypto';
-import { lstat, readFile } from 'node:fs/promises';
+import { build as compile } from 'esbuild';
+import { build as viteBuild } from 'vite';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
-const languageKeyFile = process.env.SAPIFORTIS_LANGUAGE_PUBLIC_KEY_FILE;
-let languageKey = '';
-if (languageKeyFile) {
-  const metadata = await lstat(languageKeyFile);
-  if (!metadata.isFile() || metadata.size > 1024) throw new Error('Invalid language distributor public key file.');
-  const pem = await readFile(languageKeyFile, 'utf8');
-  if (!/^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\s*$/u.test(pem)) {
-    throw new Error('Language distributor input must be an Ed25519 SPKI public key in PEM format.');
-  }
-  const key = createPublicKey(pem);
-  if (key.asymmetricKeyType !== 'ed25519') throw new Error('Language distributor trust requires an Ed25519 public key.');
-  languageKey = key.export({ type: 'spki', format: 'der' }).toString('base64');
+const root = fileURLToPath(new URL('..', import.meta.url));
+const dist = path.join(root, 'dist');
+
+await mkdir(dist, { recursive: true });
+const version = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+const inventory = JSON.parse(await readFile(path.join(root, 'assets', 'languages', 'optional', 'inventory.json'), 'utf8'));
+let origin = null;
+if (process.env.SAPIFORTIS_LOCALE_ORIGIN) {
+  const url = new URL(process.env.SAPIFORTIS_LOCALE_ORIGIN);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Locale origin must be a credential-free HTTPS URL');
+  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  origin = url.href;
 }
-
+await writeFile(path.join(dist, 'locale-catalog.json'), JSON.stringify({ version, origin, packs: inventory.packs }));
 await Promise.all([
-  bundle({
-    entryPoints: ['src/main/index.ts', 'src/preload/index.ts'],
-    outdir: 'dist',
-    outbase: 'src',
-    entryNames: '[dir]/[name]',
-    outExtension: { '.js': '.cjs' },
+  compile({
+    absWorkingDir: root,
+    entryPoints: { main: 'src/main/index.ts', preload: 'src/preload/index.ts', 'translation-worker': 'src/main/translation-worker.ts' },
+    bundle: true,
     platform: 'node',
     target: 'node24',
     format: 'cjs',
-    bundle: true,
-    define: { __SAPIFORTIS_LANGUAGE_PUBLIC_KEY__: JSON.stringify(languageKey) },
-    external: ['electron', '@mozilla/readability', 'linkedom'],
+    outdir: dist,
+    outExtension: { '.js': '.cjs' },
+    external: ['electron'],
+    logLevel: 'info',
   }),
-  buildShell(),
+  viteBuild({
+    configFile: false,
+    root: path.join(root, 'src', 'renderer'),
+    base: '/',
+    publicDir: false,
+    build: { outDir: path.join(dist, 'renderer'), emptyOutDir: true, target: 'chrome156' },
+  }),
 ]);
+await cp(path.join(root, 'assets', 'import-manifest.json'), path.join(dist, 'asset-import-manifest.json'));
+await cp(path.join(root, 'src', 'preload', 'extension-context-menu.cjs'), path.join(dist, 'extension-context-menu.cjs'));

@@ -1,83 +1,267 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { app, ipcMain, protocol, session, shell, webContents, type Session, type WebContents } from 'electron';
+import { readFile, rm } from 'node:fs/promises';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, dialog, Menu } from 'electron';
-import { registerChromeScheme } from './chrome-protocol';
-import { Desktop } from './desktop';
-import { webUrl } from './policy';
+import { isBridgeAction, isBridgeChannel } from '../shared/bridge';
+import { checkBrowserUpdates, releasePage } from './browser-updates';
+import { openPdf, savePdf, setPdfDirty } from './documents';
+import { createPlatform } from './platform';
+import { setWindowCaptionTheme } from './platform/window-caption';
+import { coreLocales, createPreferences, type Preferences } from './preferences';
+import { createServices } from './services';
+import type { ResearchBrowserSnapshot } from '../shared/research-workspace';
+import { registerShell, shellUrl } from './shell-protocol';
+import { createTranslation } from './translation';
+import { createPasswordExportConsent } from './windows-consent';
 
-app.setName('Sapifortis Browser');
-registerChromeScheme();
+const applicationId = 'com.sapifortis.browser';
+const temporary = process.argv.includes('--temporary-profile');
+const hiddenTestWindow = temporary && process.argv.includes('--hidden-test-window');
+const tempParent = realpathSync.native(os.tmpdir());
+const localAppData = process.env.LOCALAPPDATA && path.isAbsolute(process.env.LOCALAPPDATA)
+  ? process.env.LOCALAPPDATA : path.join(app.getPath('home'), 'AppData', 'Local');
+const productRoot = temporary ? mkdtempSync(path.join(tempParent, 'sapifortis-run-'))
+  : path.join(localAppData, app.isPackaged ? 'Sapifortis Browser' : 'Sapifortis Browser Dev');
+mkdirSync(path.join(productRoot, 'Chromium'), { recursive: true });
+app.setPath('userData', productRoot);
+app.setPath('sessionData', path.join(productRoot, 'Chromium'));
+app.setAppUserModelId(applicationId);
+app.enableSandbox();
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'sapifortis',
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+}]);
 
-if (process.platform === 'win32') {
-  const features = app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean);
-  // Bound reusable decoded resources and let idle background renderers reclaim their caches sooner.
-  const memoryFeatures = {
-    MemoryCacheStrongReference: 'memory_cache_strong_ref_total_size_threshold/6291456/memory_cache_strong_ref_resource_size_threshold/1048576',
-    MemoryPurgeInBackground: 'memory_purge_background_min_delay/15s/memory_purge_background_max_delay/30s',
-  };
-  for (const [feature, parameters] of Object.entries(memoryFeatures)) {
-    if (!features.some((configured) => configured.split(/[:<]/, 1)[0] === feature)) features.push(`${feature}:${parameters}`);
+function parseOpen(args: string[]) {
+  const value = args.find(arg => arg.startsWith('--open='))?.slice('--open='.length);
+  if (!value || value.length > 8192 || /\p{Cc}/u.test(value)) return undefined;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
   }
-  app.commandLine.appendSwitch('enable-features', features.join(','));
 }
 
-const generatedProfile = process.argv.includes('--temporary-profile');
-const temp = path.resolve(os.tmpdir());
-const testValue = !app.isPackaged ? process.env.SAPIFORTIS_TEST_PROFILE : undefined;
-const testPath = testValue ? path.resolve(testValue) : undefined;
-const ownedTestPath = testPath && path.dirname(testPath).toLowerCase() === temp.toLowerCase() &&
-  /^sapifortis-(test|benchmark)-[a-zA-Z0-9-]+$/.test(path.basename(testPath)) ? testPath : undefined;
-const directory = ownedTestPath ?? (generatedProfile ? mkdtempSync(path.join(temp, 'sapifortis-temporary-')) :
-  path.join(process.env.LOCALAPPDATA || app.getPath('appData'), app.isPackaged ? 'Sapifortis' : 'Sapifortis Dev'));
-const chromium = path.join(directory, 'Chromium');
-mkdirSync(chromium, { recursive: true });
-app.setPath('userData', directory);
-app.setPath('sessionData', chromium);
-
-function startupUrl(args: string[]): string | null {
-  const argument = args.find((entry) => entry.startsWith('--open='));
-  return argument ? webUrl(argument.slice('--open='.length)) : null;
+function payloadObject(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 32) throw new Error('Invalid action payload');
+  return value as Record<string, unknown>;
 }
 
-let desktop: Desktop | undefined;
+function syncSession(ses: Session, prefs: Preferences) {
+  const localeDefault = prefs.websiteLocale;
+  ses.setUserAgent(ses.getUserAgent(), [localeDefault, 'en-US'].filter((item, index, list) => list.indexOf(item) === index).join(','));
+  const available = ses.availableSpellCheckerLanguages;
+  ses.setSpellCheckerLanguages(prefs.spellcheck.filter(lang => available.includes(lang)));
+  ses.setSpellCheckerEnabled(prefs.spellcheck.length > 0);
+}
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.on('second-instance', (_event, argv) => {
-    if (!desktop) return;
-    const window = desktop.primary ?? desktop.createWindow();
-    if (window.win.isMinimized()) window.win.restore();
-    window.win.focus();
-    const target = startupUrl(argv);
-    if (target) window.open(target);
+let queuedUrl = parseOpen(process.argv);
+let openLink: ((url: string) => Promise<unknown>) | null = null;
+
+app.on('second-instance', (_event, args) => {
+  const url = parseOpen(args);
+  if (url && openLink) void openLink(url).catch(error => console.error('Open URL failed:', error.message));
+  else if (url) queuedUrl = url;
+});
+
+if (!app.requestSingleInstanceLock()) app.exit(0);
+else void start().catch(error => {
+  console.error(`Sapifortis startup failed: ${(error as Error).message}`);
+  app.exit(1);
+});
+
+async function start() {
+  await app.whenReady();
+  const root = app.getAppPath();
+  const assets = path.join(root, 'assets');
+  const native = app.isPackaged ? process.resourcesPath : path.join(root, '.cache', 'native');
+  const translationRoot = app.isPackaged ? path.join(process.resourcesPath, 'translation') : path.join(root, '.cache', 'translation');
+  const rendererDir = path.join(__dirname, 'renderer');
+  const catalog = JSON.parse(await readFile(path.join(__dirname, 'locale-catalog.json'), 'utf8'));
+  const installerLocale = app.isPackaged
+    ? await readFile(path.join(process.resourcesPath, 'initial-locale.txt'), 'utf8').then(value => value.trim()).catch(() => '') : '';
+  const requestedLocale = process.argv.find(arg => arg.startsWith('--locale='))?.slice('--locale='.length) ?? installerLocale;
+  const initialLocale = coreLocales.includes(requestedLocale as typeof coreLocales[number]) ? requestedLocale : undefined;
+  const bundledLocaleRoot = app.isPackaged ? path.join(process.resourcesPath, 'locale-packs') : undefined;
+  const preferences = createPreferences(productRoot, assets, catalog, bundledLocaleRoot);
+  const translation = createTranslation(translationRoot, productRoot, path.join(assets, 'languages', 'bergamot-artifacts.reference.json'));
+  const notify = (sender: WebContents, channel: string, value: unknown) => {
+    if (!sender.isDestroyed() && isBridgeChannel(channel)) sender.send(`sapifortis:event:${channel}`, value);
+  };
+  let platform: ReturnType<typeof createPlatform>;
+  const services = createServices({
+    dataRoot: productRoot, assetRoot: native,
+    filterRulesPath: path.join(assets, 'reproducibility', 'sapifortis-network.reference.txt'),
+    credentialLocale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
+    credentialAuthorizeExport: createPasswordExportConsent(native),
+    async applyAiProposal(context, proposal) {
+      const sender = webContents.getAllWebContents().find(candidate => platform.owns(candidate) && platform.context(candidate).window.id === context.window.id);
+      if (!sender) throw new Error('The requesting window has closed');
+      const scope = platform.context(sender);
+      if (scope.profileId !== context.profileId || scope.activeContents?.id !== context.activeContents?.id) throw new Error('The requesting tab changed');
+      if (proposal.action === 'open-settings' || proposal.action === 'open-help') {
+        notify(sender, 'browser.command', { command: proposal.action });
+        return { applied: true };
+      }
+      if (proposal.action === 'bookmark-active') {
+        if (!scope.activeContents) throw new Error('Open the page you want to bookmark');
+        return services.handle(scope, 'library.addBookmark', { url: scope.activeContents.getURL(), title: scope.activeContents.getTitle() });
+      }
+      if (proposal.action === 'group-tabs' && typeof proposal.query === 'string' && proposal.query.trim()) {
+        const term = proposal.query.trim().slice(0, 60);
+        const state = await platform.handle(sender, 'browser.state', {}) as { tabs: { id: string; title: string; url: string }[] };
+        const chosen = state.tabs.filter(tab => `${tab.title} ${tab.url}`.toLocaleLowerCase().includes(term.toLocaleLowerCase()));
+        if (!chosen.length) throw new Error('No tabs matched the approved group');
+        for (const tab of chosen) await platform.handle(sender, 'browser.tabAction', { id: tab.id, action: 'group', group: term });
+        return { applied: true, count: chosen.length };
+      }
+      throw new Error('This browser action is unavailable');
+    },
+    notify(profile: string, channel: string, value: unknown, windowId?: number) {
+      if ((channel === 'ai.delta' || channel === 'ai.state') && windowId === undefined) return;
+      for (const contents of webContents.getAllWebContents()) {
+        if (!platform.owns(contents)) continue;
+        const context = platform.context(contents);
+        if (context.profileId === profile && (windowId === undefined || context.window.id === windowId)) notify(contents, channel, value);
+      }
+    },
   });
-  app.on('web-contents-created', (_event, contents) => {
-    contents.on('will-attach-webview', (attach) => attach.preventDefault());
+  registerShell(session.defaultSession, rendererDir, assets);
+  platform = createPlatform({
+    dataRoot: productRoot, preloadPath: path.join(__dirname, 'preload.cjs'),
+    extensionPreloadPath: path.join(__dirname, 'extension-context-menu.cjs'), shellUrl, notify, hiddenTestWindow,
+    locale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
+    onVisit: visit => services.recordVisit(visit),
+    async initializeProfile(profileId, sourceProfileId) {
+      const language = (await preferences.read(sourceProfileId)).locale;
+      if (language) await preferences.update(profileId, { locale: language }, false);
+    },
+    shouldBlockRequest: (details, context) => services.shouldBlockRequest(details, context),
+    configureSession(ses, context) {
+      services.configureSession(ses, context);
+      void preferences.read(context.profileId).then(prefs => syncSession(ses, prefs)).catch(error => console.error('Language setup:', error.message));
+    },
+    onDownload: (context, payload) => services.handle(context, 'downloads.add', payload),
+    extensionLibrary: (context, method, args) => services.extensionLibrary(context, method, args),
   });
-  app.on('certificate-error', (event, _contents, _url, _error, _certificate, callback) => {
-    event.preventDefault();
-    callback(false);
+
+  ipcMain.handle('sapifortis:invoke', async (event, action: unknown, raw: unknown = {}) => {
+    const sender = event.sender;
+    if (!event.senderFrame || event.senderFrame !== sender.mainFrame || event.senderFrame.url !== shellUrl || !platform.owns(sender)) {
+      throw new Error('This operation requires the active Sapifortis shell');
+    }
+    if (!isBridgeAction(action)) throw new Error('Unknown Sapifortis action');
+    const payload = payloadObject(raw);
+    const context = platform.context(sender);
+    const current = () => preferences.read(context.profileId);
+    switch (action) {
+      case 'runtime.info': return { versions: process.versions, arch: process.arch, platform: process.platform, version: app.getVersion() };
+      case 'runtime.checkUpdates': return checkBrowserUpdates(app.getVersion());
+      case 'runtime.openRelease': return shell.openExternal(releasePage);
+      case 'system.defaultApps': return shell.openExternal('ms-settings:defaultapps');
+      case 'prefs.read': {
+        const saved = await current();
+        setWindowCaptionTheme(context.window, saved.theme);
+        if (context.privateMode && !saved.locale && context.localeProfileId) {
+          const { locale } = await preferences.read(context.localeProfileId);
+          if (locale) {
+            const selected = await preferences.update(context.profileId, { locale }, true);
+            return { ...selected, initialLocale: locale };
+          }
+        }
+        // The NSIS selection is already an explicit first-run choice.
+        if (app.isPackaged && !saved.locale && initialLocale) {
+          const selected = await preferences.update(context.profileId, { locale: initialLocale }, context.privateMode);
+          return { ...selected, initialLocale };
+        }
+        return { ...saved, initialLocale };
+      }
+      case 'prefs.update': {
+        if (payload.profileId !== undefined && payload.profileId !== context.profileId) {
+          throw new Error('The browser profile changed. Try again in the active profile.');
+        }
+        const values = payloadObject(payload.values);
+        const prefs = await preferences.update(context.profileId, values, context.privateMode);
+        setWindowCaptionTheme(context.window, prefs.theme);
+        syncSession(context.session, prefs);
+        await platform.handle(sender, 'browser.sitePolicy', { search: prefs.searchEngine });
+        if (!context.privateMode && ['auto', 'en-US', 'tr', 'sv'].includes(prefs.aiLanguage) && Object.hasOwn(values, 'aiLanguage')) {
+          await services.handle(context, 'ai.settings', { language: prefs.aiLanguage });
+        }
+        for (const contents of webContents.getAllWebContents()) {
+          if (platform.owns(contents) && platform.context(contents).profileId === context.profileId) {
+            notify(contents, 'prefs.state', prefs);
+          }
+        }
+        return prefs;
+      }
+      case 'library.suggestions': {
+        if (context.privateMode || typeof payload.query !== 'string') return [];
+        const prefs = await current();
+        if (!platform.owns(sender) || platform.context(sender).profileId !== context.profileId || !prefs.addressSuggestions) return [];
+        return services.addressSuggestions(context, payload.query, prefs.locale ?? initialLocale ?? 'en-US',
+          prefs.suggestHistory, prefs.suggestBookmarks);
+      }
+      case 'ai.settings': {
+        const result = await services.handle(context, action, payload);
+        if (!context.privateMode && typeof payload.language === 'string' && ['auto', 'en-US', 'tr', 'sv'].includes(payload.language)) {
+          const prefs = await preferences.update(context.profileId, { aiLanguage: payload.language }, false);
+          notify(sender, 'prefs.state', prefs);
+        }
+        return result;
+      }
+      case 'locale.list': return preferences.list();
+      case 'locale.strings': return preferences.strings(payload.locale);
+      case 'locale.install':
+        if (context.privateMode) throw new Error('Open a regular window to install a display language');
+        return preferences.install(payload.locale);
+      case 'locale.remove':
+        if (context.privateMode) throw new Error('Open a regular window to remove a display language');
+        return preferences.remove(payload.locale, await current());
+      case 'documents.openPdf': return openPdf();
+      case 'documents.pdfDirty': return setPdfDirty(context.window, payload.dirty === true, payload.locale);
+      case 'documents.savePdf': return savePdf(payload);
+      case 'documents.reader': return platform.handle(sender, 'browser.reader', payload);
+      case 'research.workspace': {
+        const state = await platform.handle(sender, 'browser.state', {}) as ResearchBrowserSnapshot;
+        const current = platform.context(sender);
+        if (context.privateMode || current.privateMode || context.profileId !== current.profileId ||
+            context.session !== current.session || state.tabs.find(tab => tab.id === state.activeId)?.isolated) {
+          throw new Error('Open a regular tab to use the research workspace.');
+        }
+        return services.handle(context, action, payload, () => platform.context(sender), state);
+      }
+      case 'translation.status': return translation.status();
+      case 'translation.translate': return translation.translate(payload);
+      case 'translation.install':
+        if (context.privateMode) throw new Error('Open a regular window to install a translation pack');
+        return translation.install(payload);
+      case 'translation.remove':
+        if (context.privateMode) throw new Error('Open a regular window to remove a translation pack');
+        return translation.remove(payload);
+      default:
+        if (action.startsWith('browser.') || action.startsWith('extensions.')) return platform.handle(sender, action, payload);
+        if (action.startsWith('credentials.') || action.startsWith('library.')) {
+          return services.handle(context, action, payload, () => platform.context(sender));
+        }
+        return services.handle(context, action, payload);
+    }
   });
-  app.on('select-client-certificate', (event, _contents, _url, _certificates, callback) => {
-    event.preventDefault();
-    callback();
+
+  app.on('before-quit', () => {
+    ipcMain.removeHandler('sapifortis:invoke');
+    translation.dispose();
+    platform.dispose();
+    services.dispose();
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => {
-    desktop?.close();
-  });
-  void app.whenReady().then(() => {
-    Menu.setApplicationMenu(null);
-    desktop = new Desktop(directory, app.getAppPath());
-    const window = desktop.createWindow();
-    const target = startupUrl(process.argv);
-    if (target) window.open(target);
-    if (app.isPackaged && !generatedProfile) desktop.releases.start();
-  }).catch((error: unknown) => {
-    console.error('Sapifortis startup failed', error instanceof Error ? error.name : 'Error');
-    if (!ownedTestPath && !generatedProfile) dialog.showErrorBox('Sapifortis Browser', 'The local browser profile could not be opened.');
-    app.exit(1);
-  });
+  if (temporary && path.dirname(productRoot) === tempParent && path.basename(productRoot).startsWith('sapifortis-run-')) {
+    app.on('will-quit', () => { void rm(productRoot, { recursive: true, force: true, maxRetries: 2 }); });
+  }
+  const url = queuedUrl;
+  queuedUrl = undefined;
+  openLink = link => platform.openWindow({ url: link, reuse: true });
+  await platform.openWindow({ url });
 }

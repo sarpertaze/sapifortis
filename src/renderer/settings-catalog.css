@@ -1,0 +1,78 @@
+.settings-catalog {
+  display: grid;
+  grid-template-columns: minmax(150px, 205px) minmax(0, 1fr);
+  gap: clamp(12px, 2vi, 24px);
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.settings-catalog-sidebar {
+  position: sticky;
+  inset-block-start: 0;
+  display: grid;
+  gap: 12px;
+  max-block-size: calc((100dvb - 150px) / var(--shell-zoom, 1));
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--bg);
+  padding-block-end: 8px;
+}
+
+.settings-catalog-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: var(--hairline);
+  border-radius: var(--radius);
+  background: var(--inset);
+  padding-inline-start: 9px;
+}
+
+.settings-catalog-search input {
+  width: 100%;
+  min-inline-size: 0;
+  border: 0;
+  background: transparent;
+}
+
+.settings-catalog-sidebar nav {
+  display: grid;
+  gap: 3px;
+}
+
+.settings-catalog-sidebar nav button {
+  justify-content: flex-start;
+  min-inline-size: 0;
+  white-space: normal;
+  text-align: start;
+}
+
+.settings-catalog-reset {
+  font-weight: 650;
+}
+
+.settings-category {
+  display: grid;
+  min-inline-size: 0;
+  gap: 10px;
+  padding-block: 0 16px;
+  scroll-margin-block-start: 10px;
+}
+
+.settings-category[hidden] {
+  display: none;
+}
+
+.settings-category > h2 {
+  margin-block: 0 4px;
+}
+
+.settings-category .arrangement {
+  justify-content: space-between;
+}
+
+@media (max-width: 690px) {
+  .settings-catalog { grid-template-columns: minmax(0, 1fr); }
+  .settings-catalog-sidebar { position: static; max-block-size: none; }
+  .settings-catalog-sidebar nav { display: flex; flex-wrap: wrap; }
+}

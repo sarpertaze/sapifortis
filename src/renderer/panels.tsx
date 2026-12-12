@@ -1,402 +1,794 @@
-import { lazy, Suspense, useLayoutEffect, useState } from 'react';
-import type { CSSProperties, FormEvent, ReactNode } from 'react';
-import type { BookmarkFolder, CustomTheme, PdfDocument, Snapshot, TabState } from '../shared/contracts';
-import { memoryProfiles } from '../shared/memory-profiles';
-import { helpTargets } from '../shared/help';
-import { AiComponents, AiModels, AiSettings } from './ai';
-import { useI18n } from './i18n';
-import { connectionHint, lifecycleLabels, pressureLabels, protectionLabels } from './memory';
-import { Settings } from './settings';
-import { LanguageManager, ModelHub } from './revision-panels';
-import { Button, Empty, GoTo, panelNames, permissionCategory, readableDate, readableSize, type Dispatch } from './ui';
-import { Icon, IconButton } from './visuals';
-import { ContextHelp } from './help/context';
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Inspection, Security } from "./security";
+import { ModelHub, Research } from "./ai";
+import { BookmarkTransfer, BrowserDataTransfer } from "./browser-transfer";
+import { CredentialSettings } from "./credential-settings";
+import { WidgetArrangement } from "./home";
+import { History } from "./history";
+import { SettingsCatalog, settingsSections, type SettingsCategory } from "./settings-catalog";
+import type { ReleaseCheck } from "../shared/bridge";
+import { bookmarkAddress } from "../shared/bookmark-url";
+import {
+  call, DEFAULT_LAYOUT, perform, receive, type Bookmark, type BrowserProfile, type BrowserState, type Extension, type Pack, type Panel, type Preferences,
+  type PrivacyStatus, type SearchEngine, type Theme, type Transfer, type WorkspaceList,
+} from "./api";
+import { byteLabel, coreLocales, engineLabels, localeLabels, searchText, themeLabels, webUrl } from "./logic";
+import { ErrorLine, errorText, Field, Icon, useData, useLocale } from "./ui";
 
-const PdfViewer = lazy(() => import('./pdf'));
-const HelpCenter = lazy(() => import('./help/center').then(module => ({ default: module.HelpCenter })));
+type Do = (action: string, payload?: Record<string, unknown>) => Promise<void>;
+type Open = (url: string) => void;
+type Update = (values: Partial<Preferences>) => Promise<void>;
 
-function SearchField({ value, setValue, label }: { value: string; setValue: (value: string) => void; label: string }) {
-  const { t } = useI18n();
-  return <label className="field stretch"><span>{t(label)}</span><input type="search" value={value} onChange={(event) => setValue(event.target.value)} /></label>;
-}
-
-function History({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t, language } = useI18n();
-  const [query, setQuery] = useState('');
-  const term = query.trim().toLowerCase();
-  const history = state.history.filter((item) => `${item.title} ${item.url}`.toLowerCase().includes(term));
-  return <div className="stack">
-    <div className="form-row"><SearchField value={query} setValue={setQuery} label="Search history" /><Button className="danger" icon="trash" disabled={!state.history.length} onClick={() => void dispatch({ type: 'history:clear' })}>{t('Clear history')}</Button></div>
-    {!history.length && <Empty>{t(state.private ? 'Private browsing does not record history.' : term ? 'No matching history.' : 'No browsing history yet.')}</Empty>}
-    {history.map((item) => <article className="record" key={item.id}>
-      <button className="record-details" type="button" onClick={() => void dispatch({ type: 'navigate', input: item.url })}><strong>{item.title || item.url}</strong><span className="muted">{item.url}</span></button>
-      <time className="inline-date" dateTime={new Date(item.visitedAt).toISOString()}>{readableDate(item.visitedAt, language)}</time>
-    </article>)}
-  </div>;
-}
-
-function Bookmarks({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t } = useI18n();
-  const [query, setQuery] = useState('');
-  const [folder, setFolder] = useState('all');
-  const [folderName, setFolderName] = useState('');
-  const [page, setPage] = useState(0);
-  const pageSize = 50;
-  const keyFor = (id: string | undefined, name: string) => id ? 'id:' + id : name ? 'name:' + name : '';
-  const foldersById = new Map(state.bookmarkFolderTree.flatMap((entry) => entry.id ? [[entry.id, entry] as const] : []));
-  const folderLabel = (entry: BookmarkFolder): string => {
-    const label = entry.name || t('Untitled folder');
-    const parent = entry.parentId ? foldersById.get(entry.parentId) : undefined;
-    return parent ? `${folderLabel(parent)} / ${label}` : label;
-  };
-  const folders = state.bookmarkFolderTree.map((entry) => ({ entry, key: keyFor(entry.id, entry.name), path: folderLabel(entry) }));
-  const occurrences = new Map<string, number>();
-  const options = folders.map(({ key, path }) => {
-    const count = (occurrences.get(path) ?? 0) + 1;
-    occurrences.set(path, count);
-    return <option key={key} value={key}>{path}{count > 1 ? ` (${count})` : ''}</option>;
-  });
-  const term = query.trim().toLowerCase();
-  const entries = state.bookmarks.filter((item) => (folder === 'all' || folder === keyFor(item.folderId, item.folder)) &&
-    `${item.title} ${item.url}`.toLowerCase().includes(term)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  const lastPage = Math.max(0, Math.ceil(entries.length / pageSize) - 1);
-  const shownPage = Math.min(page, lastPage);
-  async function create(event: FormEvent) {
-    event.preventDefault();
-    if (folderName.trim() && (await dispatch({ type: 'bookmark:folder', name: folderName.trim() })).ok) setFolderName('');
-  }
-  return <div className="stack">
-    <div className="form-row">
-      <SearchField value={query} setValue={(value) => { setQuery(value); setPage(0); }} label="Search bookmarks" />
-      <label>{t('Folder')}<select aria-label={t('Folder')} value={folder} onChange={(event) => { setFolder(event.target.value); setPage(0); }}><option value="all">{t('All folders')}</option><option value="">{t('Unfiled')}</option>{options}</select></label>
-      {!state.private && <Button icon="download" onClick={() => void dispatch({ type: 'bookmark:import' })}>{t('Import HTML')}</Button>}
-      {!state.private && <Button icon="external" onClick={() => void dispatch({ type: 'bookmark:export' })}>{t('Export HTML')}</Button>}
-    </div>
-    <form className="form-row" onSubmit={create}><label>{t('New folder')}<input maxLength={70} required value={folderName} onChange={(event) => setFolderName(event.target.value)}/></label><Button icon="plus" type="submit" disabled={!folderName.trim()}>{t('Create folder')}</Button></form>
-    {!entries.length && <Empty>{t(term || folder !== 'all' ? 'No matching bookmarks.' : 'No bookmarks yet. Use the star in the toolbar to save a page.')}</Empty>}
-    {entries.slice(shownPage * pageSize, (shownPage + 1) * pageSize).map((item) => <article className="record" key={item.id}>
-      <button className="record-details" type="button" {...connectionHint(dispatch, 'bookmark', item.id,
-        !state.private && memoryProfiles[state.settings.memoryMode].hints > 1)}
-        onClick={() => void dispatch({ type: 'navigate', input: item.url })}><strong>{item.title || item.url}</strong><span className="muted">{item.url}</span></button>
-      <select className="field" value={keyFor(item.folderId, item.folder)} aria-label={t('Move bookmark to folder')} onChange={(event) => {
-        const selected = folders.find((option) => option.key === event.target.value)?.entry;
-        void dispatch({ type: 'bookmark:move', id: item.id, folder: selected?.name ?? '', folderId: selected?.id });
-      }}><option value="">{t('Unfiled')}</option>{options}</select>
-      <IconButton icon="trash" label="Remove bookmark" onClick={() => void dispatch({ type: 'bookmark:remove', id: item.id })} />
-    </article>)}
-    {lastPage > 0 && <div className="button-row">
-      <Button icon="back" disabled={shownPage === 0} onClick={() => setPage(shownPage - 1)}>{t('Previous page')}</Button>
-      <span>{t('Page {page} of {total}', { page: shownPage + 1, total: lastPage + 1 })}</span>
-      <Button icon="forward" disabled={shownPage === lastPage} onClick={() => setPage(shownPage + 1)}>{t('Next page')}</Button>
-    </div>}
-  </div>;
-}
-
-function Downloads({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t, language } = useI18n();
-  const [recoveryUrl, setRecoveryUrl] = useState('');
-  const [autoRecover, setAutoRecover] = useState(false);
-  const statuses = { progressing: 'Downloading', paused: 'Paused', completed: 'Complete', cancelled: 'Canceled', interrupted: 'Interrupted' };
-  const routes = { sade: 'Sapifortis Adaptive Download Engine (SADE)', 'chromium-fallback': 'Standard Chromium fallback', legacy: 'Legacy Download Engine',
-    'chromium-recovery': 'Chromium download with restart recovery' };
-  const formatLimit = new Intl.NumberFormat(language);
-  return <div className="stack">
-    <div className="button-row"><ContextHelp dispatch={dispatch} topic="download-center" /></div>
-    {state.private && <p className="muted">{t('Files you download in a private window stay on disk.')}</p>}
-    {!state.private && state.downloadCapabilities.restartRecovery && state.settings.downloadEngine === 'legacy' &&
-      <form className="stack" onSubmit={async event => {
-        event.preventDefault();
-        const result = await dispatch({ type: 'download:saveLink', url: recoveryUrl.trim(), automatic: autoRecover });
-        if (result.ok) { setRecoveryUrl(''); setAutoRecover(false); }
-      }}>
-        <div className="form-row">
-          <label className="field stretch"><span>{t('Public HTTPS file link')}</span><input type="url" maxLength={1024}
-            value={recoveryUrl} onChange={event => setRecoveryUrl(event.target.value)} /></label>
-          <Button icon="download" type="submit" disabled={!recoveryUrl.trim()}>{t('Save with restart recovery')}</Button>
-        </div>
-        <label><input type="checkbox" checked={autoRecover} onChange={event => setAutoRecover(event.target.checked)} />
-          {' '}{t('Resume automatically when Sapifortis reopens')}</label>
-        <span className="muted">{t('Resume a public file after restarting the browser. The server must support verified byte ranges.')}</span>
-      </form>}
-    {state.downloads.some((item) => item.status !== 'progressing' && item.status !== 'paused') && <div className="button-row"><Button icon="trash" onClick={() => void dispatch({ type: 'download:clear' })}>{t('Clear download history')}</Button></div>}
-    {!state.downloads.length && <Empty>{t('No downloads yet.')}</Empty>}
-    {state.downloads.map((item) => {
-      const live = item.status === 'progressing' || item.status === 'paused';
-      const operate = (operation: 'pause' | 'resume' | 'cancel' | 'reveal') => void dispatch({ type: 'download', id: item.id, operation });
-      return <article className="record" key={item.id}>
-        <div className="record-details"><strong>{item.filename}</strong>
-          <span className="muted">{t(statuses[item.status])} · {readableSize(item.received, language)}{item.total > 0 ? ` / ${readableSize(item.total, language)}` : ''}{item.speed ? ` · ${t('{speed}/s', { speed: readableSize(item.speed, language) })}` : ''}{item.eta !== null ? ` · ${t('{seconds} s remaining', { seconds: Math.round(item.eta) })}` : ''}</span>
-          {(item.route || !!item.limitKiB) && <span className="muted">
-            {item.route && t(routes[item.route])}
-            {!!item.limitKiB && <>{item.route && ' · '}{t('Average speed limit {limit} KiB/s', { limit: formatLimit.format(item.limitKiB) })}</>}
-          </span>}
-          {item.sade?.activeRequests != null && <span className="muted">{t(item.sade.activeRequests === 1
-            ? '1 active request' : '{count} active requests', { count: item.sade.activeRequests })}</span>}
-          {item.sade && item.sade.segments.length > 0 && <div className="download-segments" role="group" aria-label={t('Download segments')}>
-            {item.sade.segments.map((segment, index) => segment.total === null
-              ? <span key={segment.offset} className="muted" aria-label={t('Segment {index} with unknown size', { index: index + 1 })}>?</span>
-              : <progress key={segment.offset} aria-label={t('Segment {index} progress', { index: index + 1 })}
-                max={Math.max(1, segment.total)} value={segment.received} />)}
-          </div>}
-          {live && <progress aria-label={t('Download progress')} max={item.total > 0 ? item.total : undefined} value={item.total > 0 ? item.received : undefined} />}
-          {item.status === 'interrupted' && !item.canResume && <span className="muted">
-            {t(item.interruption === 'browser-restarted'
-              ? 'The browser restarted before this download finished. Start it again from the original page.'
-              : 'This transfer ended before completion. Start it again from the original page.')}
-          </span>}
-          {item.status === 'interrupted' && <div className="button-row">
-            <ContextHelp dispatch={dispatch} topic="download-recovery" label="Troubleshoot this download" />
-          </div>}
-          {item.path && <span className="muted">{item.path}</span>}
-          {state.settings.riskyDownloadWarnings && item.risk && <div className="record-details">
-            <span className="warning-text">{t('Executable download: .{extension}', { extension: item.risk.extension })}</span>
-            {item.risk.origin && <span dir="ltr" className="muted">{item.risk.origin}</span>}
-            <span className="muted">{item.risk.publisher ? t('Publisher verified at download: {publisher}', { publisher: item.risk.publisher }) : t('Publisher unverified')}</span>
-          </div>}
-        </div>
-        {item.status === 'progressing' && <IconButton icon="pause" label="Pause download" onClick={() => operate('pause')} />}
-        {item.canResume && item.status !== 'progressing' && <IconButton icon="play" label="Resume download" onClick={() => operate('resume')} />}
-        {(live || item.route === 'chromium-recovery' && item.canResume) && <IconButton icon="close" label="Cancel download" onClick={() => operate('cancel')} />}
-        {item.status === 'completed' && <Button icon="folder" onClick={() => operate('reveal')}>{t('Show in folder')}</Button>}
-      </article>;
-    })}
-  </div>;
-}
-
-function Workspaces({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t } = useI18n();
-  const [name, setName] = useState('');
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [isolated, setIsolated] = useState(false);
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!name.trim()) return;
-    const result = await dispatch(renaming ? { type: 'workspace:rename', id: renaming, name: name.trim() } : { type: 'workspace:create', name: name.trim(), isolated });
-    if (result.ok) { setName(''); setRenaming(null); setIsolated(false); }
-  }
-  if (state.private) return <Empty>{t('Private windows use a temporary workspace.')}</Empty>;
-  return <div className="stack">
-    {state.primary && <form className="section" onSubmit={save}>
-      <h2>{t(renaming ? 'Rename workspace' : 'New workspace')}</h2>
-      <div className="form-row"><label>{t('Workspace name')}<input required value={name} maxLength={60} onChange={(event) => setName(event.target.value)} /></label>
-        {!renaming && <label className="toggle"><input type="checkbox" checked={isolated} onChange={(event) => setIsolated(event.target.checked)} />{t('Separate cookies and sign-ins')}</label>}
-        <Button type="submit" className="primary" icon={renaming ? 'check' : 'plus'} disabled={!name.trim()}>{t(renaming ? 'Save name' : 'Create workspace')}</Button>
-        {renaming && <Button onClick={() => { setRenaming(null); setName(''); }}>{t('Cancel')}</Button>}
-      </div>
-    </form>}
-    {state.workspaces.map((workspace, index) => <article className="record" key={workspace.id}>
-      <button type="button" className="record-details" aria-current={workspace.id === state.workspaceId ? 'true' : undefined} onClick={() => void dispatch({ type: 'workspace:select', id: workspace.id })}><strong>{workspace.name}</strong><span className="muted">{t(workspace.tabCount === 1 ? '1 open tab' : '{count} open tabs', { count: workspace.tabCount })} · {t(workspace.isolated ? 'Separate profile' : 'Shared profile')}{workspace.id === state.workspaceId && ` · ${t('Active')}`}</span></button>
-      {state.primary && <><Button onClick={() => { setRenaming(workspace.id); setName(workspace.name); }}>{t('Rename')}</Button>
-        <IconButton icon="up" label="Move workspace up" disabled={index === 0} onClick={() => void dispatch({ type: 'workspace:move', id: workspace.id, direction: -1 })} />
-        <IconButton icon="down" label="Move workspace down" disabled={index === state.workspaces.length - 1} onClick={() => void dispatch({ type: 'workspace:move', id: workspace.id, direction: 1 })} />
-        <IconButton icon="trash" label="Remove workspace" disabled={state.workspaces.length === 1} onClick={() => void dispatch({ type: 'workspace:remove', id: workspace.id })} /></>}
-    </article>)}
-  </div>;
-}
-
-function Tabs({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t } = useI18n();
-  const [query, setQuery] = useState('');
-  const [edited, setEdited] = useState<string | null>(null);
-  const [group, setGroup] = useState('');
-  const term = query.trim().toLowerCase();
-  const tabs = state.tabs.filter((item) => `${item.title} ${item.url} ${item.group}`.toLowerCase().includes(term));
-  function duplicate(tab: TabState) {
-    return Boolean(tab.url && state.tabs.some((other) => other.id !== tab.id && other.url === tab.url));
-  }
-  return <div className="stack">
-    <div className="form-row"><SearchField value={query} setValue={setQuery} label="Search tabs" /><Button icon="plus" onClick={() => void dispatch({ type: 'tabs:new' })}>{t('New tab')}</Button>
-      <Button icon="history" onClick={() => void dispatch({ type: 'tabs:reopen' })}>{t('Reopen closed tab')}</Button></div>
-    {!tabs.length && <Empty>{t('No matching tabs.')}</Empty>}
-    {tabs.map((tab) => <article className="record" key={tab.id}>
-      <button className="record-details" type="button" onClick={() => void dispatch({ type: 'tabs:select', id: tab.id })}>
-        <strong>{tab.url ? tab.title || tab.url : t('New tab')}</strong><span className="muted">{[tab.url, tab.group, duplicate(tab) ? t('Duplicate URL') : '', t(lifecycleLabels[tab.lifecycle])].filter(Boolean).join(' · ')}</span>
-        {tab.protections.length > 0 && <span className="muted">{tab.protections.map((reason) => t(protectionLabels[reason])).join(' · ')}</span>}
-      </button>
-      {edited === tab.id ? <form className="form-row" onSubmit={(event) => {
-        event.preventDefault(); void dispatch({ type: 'tabs:group', id: tab.id, name: group.trim() }); setEdited(null);
-      }}><label>{t('Group name')}<input maxLength={48} value={group} onChange={(event) => setGroup(event.target.value)} /></label><Button type="submit">{t('Save')}</Button></form> : <Button onClick={() => { setEdited(tab.id); setGroup(tab.group); }}>{t('Set group')}</Button>}
-      <label className="field"><span>{t('Parent tab')}</span><select aria-label={t('Parent tab')} value={tab.parentId ?? ''} onChange={(event) => void dispatch({ type: 'tabs:parent', id: tab.id, parentId: event.target.value || null })}><option value="">{t('None')}</option>{state.tabs.filter((entry) => entry.id !== tab.id).map((entry) => <option key={entry.id} value={entry.id}>{entry.url ? entry.title || entry.url : t('New tab')}</option>)}</select></label>
-      <IconButton icon="pin" label={tab.pinned ? 'Unpin tab' : 'Pin tab'} pressed={tab.pinned} onClick={() => void dispatch({ type: 'tabs:pin', id: tab.id })} />
-      <IconButton icon="shield" label={tab.protected ? 'Remove tab protection' : 'Protect tab'} pressed={Boolean(tab.protected)} onClick={() => void dispatch({ type: 'tabs:protect', id: tab.id, enabled: !tab.protected })} />
-      <IconButton icon="split" label="Open in split view" disabled={!tab.url || !state.tabs.some((item) => item.id === state.activeTabId && item.url) || tab.id === state.activeTabId} pressed={tab.id === state.splitTabId} onClick={() => void dispatch({ type: 'tabs:split', id: tab.id })} />
-      <IconButton icon="close" label="Close tab" onClick={() => void dispatch({ type: 'tabs:close', id: tab.id })} />
-    </article>)}
-  </div>;
-}
-
-function Privacy({ state, dispatch, active }: { state: Snapshot; dispatch: Dispatch; active: TabState | undefined }) {
-  const { t } = useI18n();
-  const { enabled, available, blocked, siteBlocked, exception } = state.privacy;
-  return <>
-    <section className="section">
-      <h2>{t('Network filter')}</h2>
-      <p className="muted">{t(!available ? 'Filtering unavailable' : enabled ? 'Filtering on' : 'Filtering off')}</p>
-      {state.privacy.message && <p className="warning-text">{t(state.privacy.message)}</p>}
-      <label className="toggle"><input type="checkbox" checked={enabled} disabled={!available || state.private} onChange={(event) => void dispatch({ type: 'privacy:toggle', enabled: event.target.checked })}/>{t('Block supported ads and trackers')}</label>
-      <p>{t('{count} requests blocked', { count: blocked })}</p>
-      {active?.url && <>
-        <p className="muted">{t('{count} requests blocked on this site', { count: siteBlocked })}</p>
-        <label className="toggle"><input type="checkbox" checked={exception} disabled={!enabled || !available || state.private} onChange={(event) => void dispatch({ type: 'privacy:exception', enabled: event.target.checked })}/>{t('Allow requests on this site')}</label>
-        {!active.error && !active.loading && <Button icon="trash" onClick={() => void dispatch({ type: 'privacy:clearSiteData' })}>{t('Clear data for this site')}</Button>}
-      </>}
-      {!!state.privacy.exceptions.length && <div className="stack"><h3>{t('Site exceptions')}</h3>{state.privacy.exceptions.map((hostname) => <div className="record" key={hostname}><span dir="ltr" className="record-details">{hostname}</span><Button disabled={state.private} onClick={() => void dispatch({ type: 'privacy:removeException', hostname })}>{t('Remove exception')}</Button></div>)}</div>}
-    </section>
-    <section className="section"><h2>{t('Site permissions')}</h2>
-      {!state.permissions.length && <Empty>{t('No saved site permissions.')}</Empty>}
-      {state.permissions.map((permission) => <div className="record" key={`${permission.origin}:${permission.permission}`}><div className="record-details"><strong>{permission.origin}</strong><span className="muted">{t(permissionCategory[permission.permission])} · {t(permission.decision === 'allow' ? 'Allowed' : 'Blocked')}</span></div><Button onClick={() => void dispatch({ type: 'permission:revoke', origin: permission.origin, permission: permission.permission })}>{t('Revoke')}</Button></div>)}
-    </section>
-    {state.private && <p className="muted">{t('Private windows keep browsing history off this device’s browser profile. Sites and network operators can still see your activity.')}</p>}
-  </>;
-}
-
-function Extensions({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t } = useI18n();
-  const [section, setSection] = useState<'extensions' | 'components' | 'models'>('extensions');
-  const sections = { extensions: 'Extensions', components: 'AI components', models: 'AI models' } as const;
-  return <div className="stack">
-    {state.ai && <div className="home-modes" role="group" aria-label={t('Extension Hub section')}>{(Object.keys(sections) as Array<keyof typeof sections>).map((item) => <button key={item} type="button" aria-pressed={section === item} onClick={() => setSection(item)}>{t(sections[item])}</button>)}</div>}
-    {state.ai && section === 'components' && <AiComponents ai={state.ai} dispatch={dispatch} />}
-    {state.ai && section === 'models' && <AiModels ai={state.ai} dispatch={dispatch} />}
-    {section === 'extensions' && <>
-    <section className="section"><h2>{t('Chromium extensions')}</h2><p className="muted">{t('Load a compatible unpacked extension from a local folder. Electron supports a subset of Chromium extension APIs.')}</p>
-      <div className="button-row"><ContextHelp dispatch={dispatch} topic="extension-compatibility" /></div>
-      {state.private ? <Empty>{t('Extensions are unavailable in private windows.')}</Empty> : <div><Button className="primary" icon="folder" onClick={() => void dispatch({ type: 'extension:add' })}>{t('Load unpacked extension')}</Button></div>}
-    </section>
-    {!state.private && !state.extensions.length && <Empty>{t('No extensions in this profile.')}</Empty>}
-    {state.extensions.map((extension) => <article className="record" key={extension.key}>
-      <div className="record-details"><strong>{extension.name}</strong><span className="muted">{extension.version} · {t('Manifest {version}', { version: extension.manifestVersion })}</span>{extension.permissions.length > 0 && <span className="muted">{t('Requested permissions')}: {extension.permissions.join(', ')}</span>}{extension.error && <span className="warning-text">{extension.error}</span>}</div>
-      <label className="toggle"><input type="checkbox" checked={extension.enabled} onChange={(event) => void dispatch({ type: 'extension:toggle', key: extension.key, enabled: event.target.checked })}/>{t('Enabled')}</label>
-      <Button icon="trash" onClick={() => void dispatch({ type: 'extension:remove', key: extension.key })}>{t('Remove extension')}</Button>
-    </article>)}
-    </>}
-  </div>;
-}
-
-function Resources({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t, language } = useI18n();
-  const number = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
-  const size = (kiB: number | null) => kiB === null ? t('Memory unavailable') : `${number.format(kiB / 1024)} MiB`;
-  const summary = state.resourceSummary;
-  const tabs = new Map(state.tabs.map((tab) => [tab.id, tab.title]));
-  const graphics = state.gpu;
-  const graphicsLabel = (status: string) => t(status.startsWith('enabled') ? 'Enabled' : status.startsWith('disabled') ? 'Disabled' :
-    status.startsWith('unavailable_software') ? 'Software rendering' : 'Unavailable');
-  return <div className="stack">
-    <h2>{t('Graphics engine')}</h2>
-    {graphics ? <div className="stack">
-      {graphics.renderer && <span>{graphics.renderer}</span>}
-      <span>{t('Hardware acceleration')} · {t(graphics.accelerated ? 'Enabled' : 'Disabled')}</span>
-      <span>{t('Canvas 2D')} · {graphicsLabel(graphics.canvas)}</span>
-      <span>{t('Rasterization')} · {graphicsLabel(graphics.rasterization)}</span>
-      <span>Skia Graphite · {graphicsLabel(graphics.graphite)}</span>
-    </div> : <p className="muted">{t('Graphics information unavailable.')}</p>}
-    {state.resourceAlert && <section className="section">
-      <h2>{t(state.resourceAlert.kind === 'cpu' ? 'High background CPU use' : 'Background tabs under memory pressure')}</h2>
-      <div className="button-row">{state.resourceAlert.tabIds.map(id => <Button key={id} onClick={() => void dispatch({ type: 'tabs:select', id })}>{tabs.get(id) ?? t('New tab')}</Button>)}</div>
-    </section>}
-    <div className="button-row"><Button className="primary" icon="reload" onClick={() => void dispatch({ type: 'resources:refresh' })}>{t('Sample processes')}</Button>
-      {state.memory && <span>{t(pressureLabels[state.memory.pressure])}</span>}
-    </div>
-    <p className="muted">{t('Samples update every two seconds while the monitor is visible. The browser total can count shared memory more than once.')}</p>
-    {summary && <p><strong>{t('Browser working set')} · {size(summary.totalWorkingSetKiB)}</strong> · <time dateTime={new Date(summary.sampledAt).toISOString()}>
-      {new Intl.DateTimeFormat(language, { timeStyle: 'medium' }).format(summary.sampledAt)}</time></p>}
-    {state.memory && <p>{t('Icon cache {size} KiB · {entries} icons · {pending} requests', {
-      size: number.format(state.memory.faviconBytes / 1024), entries: state.memory.faviconEntries, pending: state.memory.pendingIcons,
-    })}</p>}
-    <h2>{t('Processes')}</h2>
-    {!state.resources.length && <Empty>{t('Sample processes to view their resource use.')}</Empty>}
-    {state.resources.map((process) => <article className="record" key={`${process.pid}:${process.createdAt}`}>
-      <div className="record-details"><strong>{process.type}</strong><span className="muted">PID {process.pid}</span></div>
-      <span>{t('{percent}% CPU', { percent: number.format(process.cpu) })}</span>
-      <span>{t('Working set')} · {size(process.memoryKiB)}</span>
-      <span>{t('Private commit')} · {size(process.privateCommitKiB)}</span>
-    </article>)}
-    {summary && <><h2>{t('Tab process links')}</h2>
-      <p className="muted">{t('A tab links to its main renderer. Other frames and workers can run in separate processes.')}</p>
-      {summary.tabs.map((tab) => <article className="record" key={tab.id}>
-        <div className="record-details"><strong>{tabs.get(tab.id) ?? t('Tabs')}</strong>
-          <span className="muted">{[t(lifecycleLabels[tab.lifecycle]), ...tab.protections.map((reason) => t(protectionLabels[reason]))].join(' · ')}</span>
-        </div>
-        <span>{tab.pid ? `PID ${tab.pid}${tab.shared ? ' · ' + t('Shared renderer') : ''}` : t('Unattributed')}</span>
-      </article>)}
-    </>}
-  </div>;
-}
-
-function Reader({ state, dispatch }: { state: Snapshot; dispatch: Dispatch }) {
-  const { t } = useI18n();
-  const [paper, setPaper] = useState('browser');
-  const [size, setSize] = useState(19);
-  const [width, setWidth] = useState(690);
-  const [spacing, setSpacing] = useState(1.65);
-  if (!state.reader) return <Empty>{t('No readable article was found on this page.')}</Empty>;
-  const article = state.reader;
-  const style = { width, fontSize: size, lineHeight: spacing } as CSSProperties;
-  return <>
-    <div className="form-row">
-      <label>{t('Paper')}<select aria-label={t('Paper')} value={paper} onChange={(event) => setPaper(event.target.value)}><option value="browser">{t('Browser theme')}</option><option value="light">{t('Light')}</option><option value="dark">{t('Dark')}</option></select></label>
-      <label>{t('Text size')}<input type="range" min={14} max={30} value={size} onChange={(event) => setSize(Number(event.target.value))} /></label>
-      <label>{t('Column width')}<input type="range" min={420} max={940} value={width} onChange={(event) => setWidth(Number(event.target.value))} /></label>
-      <label>{t('Line spacing')}<input type="range" min={1.25} max={2.1} step={.05} value={spacing} onChange={(event) => setSpacing(Number(event.target.value))} /></label>
-      <Button icon="back" onClick={() => void dispatch({ type: 'panel', panel: 'browse' })}>{t('Back to original')}</Button>
-    </div>
-    <article className="reader-article" data-paper={paper}><div className="reader-copy" style={style}>
-      <h2>{article.title}</h2>
-      {article.byline && <p>{article.byline}</p>}
-      <button type="button" className="text-button source-link" onClick={() => void dispatch({ type: 'panel', panel: 'browse' })}>{article.url}</button>
-      {article.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-    </div></article>
-  </>;
-}
-
-export function PanelContents({ state, dispatch, setPreview, pdf, active, focusSection }: {
-  state: Snapshot;
-  dispatch: Dispatch;
-  setPreview: (theme: CustomTheme | null) => void;
-  pdf: PdfDocument | null;
-  active: TabState | undefined;
-  focusSection: string | null;
+export function Settings({
+  prefs, update, state, browser, openPanel, open, leave, active, resources, tabs, profiles, initialCategory,
+}: {
+  prefs: Preferences; update: Update; state: BrowserState; browser: Do; openPanel: (panel: Panel) => void;
+  open: Open; leave: () => void; active?: { id: string; url: string; title: string };
+  resources?: ReactNode; tabs?: ReactNode; profiles?: ReactNode; initialCategory?: string;
 }) {
-  const { t } = useI18n();
-  useLayoutEffect(() => {
-    const target = state.helpTarget ? helpTargets[state.helpTarget] : null;
-    const destination = target && target.panel === state.panel
-      ? ('heading' in target ? target.heading : 'panel-title')
-      : state.panel === 'settings' ? focusSection : null;
-    if (destination) {
-      const heading = document.getElementById(destination) ?? document.getElementById('panel-title');
-      heading?.focus({ preventScroll: true });
-      heading?.scrollIntoView({ block: 'start' });
-    }
-  }, [state.panel, state.helpTarget, focusSection]);
-  const [title, icon] = panelNames[state.panel];
-  let contents: ReactNode;
-  switch (state.panel) {
-    case 'settings': contents = <Settings state={state} dispatch={dispatch} setPreview={setPreview} />; break;
-    case 'ai': contents = <AiSettings state={state} dispatch={dispatch} />; break;
-    case 'ai-models': contents = <ModelHub state={state} dispatch={dispatch} />; break;
-    case 'languages': contents = <LanguageManager state={state} dispatch={dispatch} />; break;
-    case 'workspaces': contents = <Workspaces state={state} dispatch={dispatch} />; break;
-    case 'tabs': contents = <Tabs state={state} dispatch={dispatch} />; break;
-    case 'history': contents = <History state={state} dispatch={dispatch} />; break;
-    case 'bookmarks': contents = <Bookmarks state={state} dispatch={dispatch} />; break;
-    case 'downloads': contents = <Downloads state={state} dispatch={dispatch} />; break;
-    case 'privacy': contents = <Privacy state={state} dispatch={dispatch} active={active} />; break;
-    case 'extensions': contents = <Extensions state={state} dispatch={dispatch} />; break;
-    case 'resources': contents = <Resources state={state} dispatch={dispatch} />; break;
-    case 'reader': contents = <Reader state={state} dispatch={dispatch} />; break;
-    case 'pdf': contents = <div className="stack">
-      <div className="button-row"><Button icon="folder" onClick={() => void dispatch({ type: 'pdf:open' })}>{t('Open PDF file')}</Button></div>
-      {pdf ? <Suspense fallback={<p role="status">{t('Opening PDF…')}</p>}><PdfViewer value={pdf} dispatch={dispatch} /></Suspense> : <Empty>{t('Choose a PDF file to start reading.')}</Empty>}
-    </div>; break;
-    case 'help': contents = <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
-      <HelpCenter key={state.workspaceId} state={state} dispatch={dispatch} />
-    </Suspense>; break;
-    default: contents = <GoTo panel="settings" dispatch={dispatch} />;
+  const { locale, t } = useLocale();
+  const [error, setError] = useState("");
+  const { data: runtime } = useData<{ version: string; versions: { electron: string; chrome: string } } | null>("runtime.info", null);
+  const homeLayout = prefs.homeLayout ?? DEFAULT_LAYOUT;
+  const currentProfile = state.profiles?.find(({ id }) => id === state.profileId);
+  const change = (value: Partial<Preferences>) => {
+    setError("");
+    void update(value).catch((failure: unknown) => setError(errorText(failure)));
+  };
+  const run = (action: string, values?: Record<string, unknown>) => {
+    setError("");
+    void browser(action, values).catch((failure: unknown) => setError(errorText(failure)));
+  };
+  const privateNotice = <p className="notice">{t("The requested panel is unavailable in a private window.")}</p>;
+  const categories: SettingsCategory[] = [
+  { ...settingsSections.profiles,
+    content: state.privateMode ? privateNotice : <>{profiles}
+      <BrowserDataTransfer key={state.profileId ?? "initial"} profile={currentProfile} />
+    </> },
+  { ...settingsSections.search,
+    content: <section className="settings-card" aria-labelledby="browser-preferences-heading">
+      <h2 id="browser-preferences-heading">{t("Browser preferences")}</h2>
+      <div className="settings-fields">
+        <Field label={t("Search engine")}><select value={prefs.searchEngine} onChange={(event) =>
+          change({ searchEngine: event.currentTarget.value as SearchEngine })}>
+          {Object.entries(engineLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select></Field>
+        <label className="check"><input type="checkbox" checked={prefs.sameTabSearch}
+          onChange={(event) => change({ sameTabSearch: event.currentTarget.checked })} />{t("Use the current tab for searches")}</label>
+      </div>
+      <fieldset className="stack">
+        <legend>{t("Address bar suggestions")}</legend>
+        <label className="check"><input type="checkbox" checked={prefs.addressSuggestions}
+          onChange={(event) => change({ addressSuggestions: event.currentTarget.checked })} />{t("Show autocomplete suggestions")}</label>
+        <label className="check"><input type="checkbox" checked={prefs.suggestBookmarks} disabled={!prefs.addressSuggestions}
+          onChange={(event) => change({ suggestBookmarks: event.currentTarget.checked })} />{t("Bookmarks")}</label>
+        <label className="check"><input type="checkbox" checked={prefs.suggestHistory} disabled={!prefs.addressSuggestions}
+          onChange={(event) => change({ suggestHistory: event.currentTarget.checked })} />{t("History")}</label>
+      </fieldset>
+    </section> },
+  { ...settingsSections.appearance,
+    content: <>
+    <section className="settings-card" aria-labelledby="appearance-settings">
+      <h2 id="appearance-settings">{t("Appearance")}</h2>
+      <div className="form-row theme-options" role="group" aria-label={t("Theme")}>
+        {Object.entries(themeLabels).map(([id, label]) => <button type="button" key={id} data-choice={id}
+          aria-pressed={prefs.theme === id} onClick={() => change({ theme: id as Theme })}>
+          <span className="theme-swatch" aria-hidden="true"><i /><i /><i /></span>{t(label)}
+        </button>)}
+      </div>
+      <div className="settings-fields">
+        <Field label={t("Density")}><select value={prefs.density} onChange={(event) =>
+          change({ density: event.currentTarget.value as Preferences["density"] })}>
+          <option value="comfortable">{t("Comfortable")}</option><option value="compact">{t("Compact")}</option>
+        </select></Field>
+        <Field label={t("Shell scale")}><select value={prefs.shellZoom} onChange={(event) => change({ shellZoom: Number(event.currentTarget.value) })}>
+          {[75, 90, 100, 110, 125, 150].map((size) => <option key={size} value={size}>{size}%</option>)}
+        </select></Field>
+        <Field label={t("Motion")}><select value={prefs.motion} onChange={(event) => change({ motion: event.currentTarget.value as Preferences["motion"] })}>
+          <option value="system">{t("System motion")}</option><option value="full">{t("Full motion")}</option><option value="off">{t("Motion off")}</option>
+        </select></Field>
+      </div>
+    </section>
+    <section className="settings-card" aria-labelledby="home-settings">
+      <h2 id="home-settings">{t("Customize Home")}</h2>
+      <div className="settings-home-options">
+        <fieldset><legend>{t("Appearance")}</legend>
+          <label className="check"><input type="checkbox" checked={prefs.wallpaper} onChange={(event) =>
+            change({ wallpaper: event.currentTarget.checked })} />{t("Show wallpaper")}</label>
+          <Field label={`${t("Wallpaper opacity")} · ${prefs.wallpaperOpacity}%`}>
+            <input type="range" min={0} max={60} step={1} value={prefs.wallpaperOpacity} disabled={!prefs.wallpaper}
+              onChange={(event) => change({ wallpaperOpacity: Number(event.currentTarget.value) })} />
+          </Field>
+        </fieldset>
+        <fieldset><legend>{t("Home")}</legend>
+          <label className="check"><input type="checkbox" checked={prefs.minimalHome}
+            onChange={(event) => change({ minimalHome: event.currentTarget.checked })} />{t("Minimal Home")}</label>
+          <Field label={t("Default homepage mode")}><select id="settings-home-mode" value={prefs.homeMode} disabled={prefs.minimalHome}
+            onChange={(event) => change({ homeMode: event.currentTarget.value as Preferences["homeMode"] })}>
+            <option value="terminal">{t("Terminal OS")}</option>
+            <option value="search">{t("Web Search")}</option>
+            <option value="ai">{t("Sapifortis AI")}</option>
+          </select></Field>
+          <Field label={t("Widget columns")}><select id="settings-home-columns" value={homeLayout.columns} disabled={prefs.minimalHome}
+            onChange={(event) => change({ homeLayout: { ...homeLayout, columns: Number(event.currentTarget.value) } })}>
+            {[1, 2, 3].map((columns) => <option key={columns} value={columns}>{columns}</option>)}
+          </select></Field>
+          <Field label={t("Widget alignment")}><select value={homeLayout.align} disabled={prefs.minimalHome}
+            onChange={(event) => change({ homeLayout: { ...homeLayout, align: event.currentTarget.value as "center" | "start" } })}>
+            <option value="center">{t("Align at center")}</option><option value="start">{t("Align at start")}</option>
+          </select></Field>
+        </fieldset>
+      </div>
+      <WidgetArrangement layout={homeLayout} disabled={prefs.minimalHome} change={(layout) => change({ homeLayout: layout })} />
+      <button type="button" disabled={prefs.minimalHome} onClick={() => change({ homeLayout: DEFAULT_LAYOUT })}>{t("Reset layout")}</button>
+    </section>
+    </> },
+  { ...settingsSections.tabs,
+    content: <>
+      <section className="settings-card" aria-labelledby="browser-tools-heading">
+        <h2 id="browser-tools-heading">{t("Browser tools")}</h2>
+        <Field label={t("Tab layout")}><select id="settings-tab-layout" value={state.vertical ? "vertical" : "horizontal"}
+          onChange={() => run("browser.tabAction", { action: "vertical" })}>
+          <option value="horizontal">{t("Horizontal tabs")}</option><option value="vertical">{t("Vertical tabs")}</option>
+        </select></Field>
+        <SettingsTabActions state={state} run={run} />
+        {tabs}
+      </section>
+      {!state.privateMode && <Workspaces browser={browser} />}
+    </> },
+  { ...settingsSections.privacy,
+    content: <>
+      <Privacy state={state} browser={browser} settings />
+      {active && webUrl(active.url) && <section className="settings-card">
+        <h2>{t("Site zoom")} · <bdi>{new URL(active.url).hostname}</bdi></h2>
+        <div className="form-row">
+          <button type="button" onClick={() => run("browser.tabAction", { action: "zoom-out" })}>{t("Zoom out")}</button>
+          <button type="button" onClick={() => run("browser.tabAction", { action: "zoom-reset" })}>
+            {t("Reset zoom")} · {state.zoom ?? 100}%
+          </button>
+          <button type="button" onClick={() => run("browser.tabAction", { action: "zoom-in" })}>{t("Zoom in")}</button>
+        </div>
+      </section>}
+    </> },
+  { ...settingsSections.media,
+    content:<Security key={state.profileId+"-"+state.activeId} state={state} media /> },
+  { ...settingsSections.passwords,
+    content: <CredentialSettings key={state.profileId ?? "initial"} section="passwords" privateMode={state.privateMode} profile={currentProfile} /> },
+  { ...settingsSections["form-information"],
+    content: <CredentialSettings key={state.profileId ?? "initial"} section="form-information" privateMode={state.privateMode} /> },
+  { ...settingsSections.languages,
+    content: <>
+      <div className="settings-links">
+        <button className="settings-language" type="button" aria-label={t("Language Manager")} onClick={() => openPanel("languages")}>
+          <Icon name="languages" />{t("Language Manager")}
+        </button>
+      </div>
+      <Languages prefs={prefs} update={update} />
+    </> },
+  { ...settingsSections.downloads,
+    content: <Downloads browser={browser} /> },
+  { ...settingsSections.extensions,
+    content: state.privateMode ? privateNotice : <Extensions currentUrl={state.url} leave={leave} browser={browser} /> },
+  { ...settingsSections.ai,
+    content: state.privateMode ? privateNotice : <>
+      <ModelHub open={open} settings language={prefs.aiLanguage} updateLanguage={(aiLanguage) => update({ aiLanguage })} />
+      <Research open={open} />
+    </> },
+  { ...settingsSections.library,
+    content: state.privateMode ? privateNotice : <>
+    <section className="settings-card">
+      <h2>{t("Bookmarks")}</h2>
+      <Library browser={browser} open={open} active={active} privateMode={false} expandBackup profile={currentProfile} profileKey={state.profileId} />
+    </section>
+    <section className="settings-card">
+      <h2>{t("History")}</h2>
+      <History mode="settings" scopedProfile={state.profileId} open={open} />
+    </section>
+    </> },
+  { ...settingsSections.system,
+    content: <>
+    <section className="settings-card" aria-labelledby="default-browser-heading">
+      <h2 id="default-browser-heading">{t("Default browser")}</h2>
+      <div className="form-row">
+        <button type="button" onClick={() => run("system.defaultApps")}>{t("Open Windows default apps")}</button>
+        {!state.privateMode && state.recoveryEnabled !== false && !state.tabs.find(tab => tab.id === state.activeId)?.isolated &&
+          <button type="button" onClick={() => openPanel("recovery")}>{t("Session recovery")}</button>}
+        <button type="button" onClick={() => openPanel("help")}>{t("Help")}</button>
+      </div>
+    </section>
+    {runtime && <section className="settings-card" aria-labelledby="browser-version-heading">
+      <h2 id="browser-version-heading">{t("About Sapifortis")}</h2>
+      <p dir="ltr">Sapifortis {runtime.version} · Chromium {runtime.versions.chrome} · Electron {runtime.versions.electron}</p>
+      <UpdateControls />
+    </section>}
+    {resources}
+    </> },
+  ];
+  return <>
+    <ErrorLine error={error} />
+    <SettingsCatalog categories={categories} initialCategory={initialCategory} />
+  </>;
+}
+
+function SettingsTabActions({ state, run }: {
+  state: BrowserState; run: (action: string, values?: Record<string, unknown>) => void;
+}) {
+  const { t } = useLocale();
+  const [selected, setSelected] = useState("");
+  const [draft, setDraft] = useState<{ id: string; name: string } | null>(null);
+  const tab = state.tabs.find((item) => item.id === selected) ?? state.tabs.find((item) => item.id === state.activeId);
+  if (!tab) return null;
+  const index = state.tabs.indexOf(tab);
+  const runTab = (action: string, fields?: Record<string, unknown>) =>
+    run("browser.tabAction", { id: tab.id, action, ...fields });
+  return <div className="stack">
+    <Field label={t("Target tab")}><select value={tab.id} onChange={(event) => { setSelected(event.currentTarget.value); setDraft(null); }}>
+      {state.tabs.map((item) => <option key={item.id} value={item.id}>{item.title || item.url || t("New tab")}</option>)}
+    </select></Field>
+    <div className="form-row">
+      <button type="button" onClick={() => runTab("duplicate")}>{t("Duplicate tab")}</button>
+      <button type="button" onClick={() => runTab("pin")}>{t(tab.pinned ? "Unpin tab" : "Pin tab")}</button>
+      <button type="button" onClick={() => runTab("mute")}>{t(tab.muted ? "Unmute tab" : "Mute tab")}</button>
+      <button type="button" disabled={index === 0} onClick={() => runTab("reorder", { index: index - 1 })}>{t("Move earlier")}</button>
+      <button type="button" disabled={index === state.tabs.length - 1} onClick={() => runTab("reorder", { index: index + 1 })}>{t("Move later")}</button>
+      <button type="button" disabled={!state.splitId && (tab.id === state.activeId || !webUrl(tab.url))}
+        onClick={() => runTab(state.splitId ? "unsplit" : "split")}>{t(state.splitId ? "Close split view" : "Split with this tab")}</button>
+    </div>
+    <form className="form-row" onSubmit={(event) => {
+      event.preventDefault(); runTab("group", { group: draft?.id === tab.id ? draft.name : tab.group ?? "" }); setDraft(null);
+    }}>
+      <Field label={t("Group name")}><input maxLength={40} value={draft?.id === tab.id ? draft.name : tab.group ?? ""}
+        onChange={(event) => setDraft({ id: tab.id, name: event.currentTarget.value })} /></Field>
+      <button type="submit">{t("Apply")}</button>
+    </form>
+  </div>;
+}
+
+const releaseStatusLabels = {
+  current: "Sapifortis is up to date.",
+  available: "Sapifortis {version} is available.",
+  ahead: "Your version is newer than the latest published release ({version}).",
+} as const;
+
+export function UpdateControls() {
+  const { t } = useLocale();
+  const [result, setResult] = useState<ReleaseCheck | null>(null);
+  const [pending, setPending] = useState<"check" | "open" | null>(null);
+  const [error, setError] = useState("");
+
+  async function check() {
+    setPending("check"); setError(""); setResult(null);
+    try { setResult(await call("runtime.checkUpdates")); }
+    catch { setError("Could not check for updates. Try again."); }
+    finally { setPending(null); }
   }
-  return <main className="panel-shell" aria-label={t(title)}><div className="panel-inner">
-    <header className="panel-header"><Icon name={icon} size={23} className="panel-icon" /><h1 id="panel-title" tabIndex={-1}>{t(title)}</h1><IconButton icon="close" label="Close panel" onClick={() => void dispatch({ type: 'panel', panel: 'browse' })} /></header>
-    {contents}
-  </div></main>;
+
+  async function openRelease() {
+    setPending("open"); setError("");
+    try { await call("runtime.openRelease"); }
+    catch { setError("Could not open the release page."); }
+    finally { setPending(null); }
+  }
+
+  return <>
+    <div className="form-row">
+      <button type="button" disabled={pending !== null} onClick={() => { void check(); }}>{t("Check for updates")}</button>
+      {result?.status === "available" && <button type="button" disabled={pending !== null}
+        onClick={() => { void openRelease(); }}>{t("Open release page")}</button>}
+    </div>
+    <p className="muted" role="status">{pending === "check" ? t("Checking for updates…") :
+      result && t(releaseStatusLabels[result.status], { version: result.version })}</p>
+    {result?.status === "available" && !result.downloadAvailable &&
+      <p className="muted">{t("No Windows installer is listed for this release.")}</p>}
+    <ErrorLine error={error ? t(error) : ""} />
+  </>;
+}
+
+function SecureConnectionMode({ mode, change }: {
+  mode: BrowserState["policy"]; change: (mode: string) => void;
+}) {
+  const { t } = useLocale();
+  return <Field label={t("HTTPS-first mode")}><select value={mode ?? "prefer"} onChange={(event) => change(event.currentTarget.value)}>
+    <option value="prefer">{t("Prefer HTTPS")}</option><option value="only">{t("HTTPS only")}</option><option value="off">{t("Off")}</option>
+  </select></Field>;
+}
+
+export function Languages({ prefs, update }: { prefs: Preferences; update: Update }) {
+  const { t } = useLocale();
+  const { data, error, setError, refresh } = useData("locale.list", { core: [...coreLocales] as string[], optional: [] as Pack[], canDownload: false, source: null });
+  const [pending, setPending] = useState<string | null>(null);
+  const translations = useData<{ available: boolean; pairs: { pair: string; included: boolean; installed: boolean }[] }>(
+    "translation.status", { available: false, pairs: [] },
+  );
+  const [pairPending, setPairPending] = useState<string | null>(null);
+  const installActions = new Set(["repair", "failed", "corrupt"]);
+  const bundled = data.source === "bundled";
+  const picked = prefs.locale ?? "en-US";
+  const displayLocales = [...data.core, ...data.optional.filter((entry) =>
+    entry.installed || ["ready", "activated", "installed"].includes(entry.status ?? entry.state ?? "")).map(({ locale }) => locale)];
+  async function change(values: Partial<Preferences>) {
+    try { setError(""); await update(values); }
+    catch (failure) { setError(errorText(failure)); }
+  }
+  async function packAction(action: "install" | "remove", locale: string) {
+    setPending(locale); setError("");
+    try {
+      if (action === "remove" && picked === locale) await update({ locale: "en-US" });
+      await perform(`locale.${action}`, { locale });
+      await refresh();
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setPending(null); }
+  }
+  async function translationAction(action: "install" | "repair" | "remove", pair: string) {
+    setPairPending(pair);
+    try {
+      await perform(action === "remove" ? "translation.remove" : "translation.install",
+        action === "repair" ? { pair, repair: true } : { pair });
+      await translations.refresh();
+    }
+    catch (failure) { translations.setError(errorText(failure)); }
+    finally { setPairPending(null); }
+  }
+  return <div className="stack">
+    <section className="settings-card" id="browser-display-language">
+      <h2>{t("Language settings")}</h2>
+      <div className="paired">
+        <Field label={t("Browser display language")}><select value={picked}
+          onChange={(event) => { void change({ locale: event.currentTarget.value }); }}>
+          {displayLocales.map((id) => <option key={id} value={id}>{localeLabels[id] ?? id}</option>)}
+        </select></Field>
+        <Field label={t("Website language")}><select value={prefs.websiteLocale}
+          onChange={(event) => { void change({ websiteLocale: event.currentTarget.value }); }}>
+          {Object.entries(localeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></Field>
+        <Field label={t("AI response language")}><select value={prefs.aiLanguage}
+          onChange={(event) => { void change({ aiLanguage: event.currentTarget.value }); }}>
+          <option value="auto">{t("Automatic")}</option>
+          {coreLocales.map((id) => <option key={id} value={id}>{localeLabels[id]}</option>)}
+        </select></Field>
+      </div>
+      <fieldset><legend>{t("Spellcheck languages")}</legend>
+        <div className="form-row">{Object.entries(localeLabels).map(([id, label]) => <label className="check" key={id}>
+          <input type="checkbox" checked={prefs.spellcheck.includes(id)} onChange={(event) => {
+            const next = event.currentTarget.checked ? [...prefs.spellcheck, id] : prefs.spellcheck.filter((entry) => entry !== id);
+            void change({ spellcheck: next });
+          }} />{label}
+        </label>)}</div>
+      </fieldset>
+    </section>
+    <section className="settings-card">
+      <h2>{t("Optional language packs")}</h2>
+      {data.optional.map((entry) => {
+        const id = entry.locale;
+        const installed = displayLocales.includes(id);
+        const repair = installActions.has(entry.status ?? entry.state ?? "");
+        const status = pending === id ? (bundled ? "Installing" : "Downloading") : picked === id ? "Activated" :
+          installed ? "Ready" : repair ? "Repair" : bundled ? "Available offline" :
+          data.canDownload ? "Available to download" : "Download unavailable";
+        return <div className="item-row" key={id}>
+          <div><strong>{localeLabels[id] ?? entry.label ?? id}</strong><p className="muted" role="status">{t(status)}</p></div>
+          <div className="form-row">
+            {installed && picked !== id && <button type="button" onClick={() => { void change({ locale: id }); }}>{t("Activate")}</button>}
+            {(installed || repair) && <button type="button" disabled={pending !== null} onClick={() => {
+              if (window.confirm(t("Remove language pack?"))) void packAction("remove", id);
+            }}>{t("Remove")}</button>}
+            {(!installed || repair) && <button type="button" disabled={!data.canDownload || pending !== null}
+              onClick={() => { void packAction("install", id); }}>{t(repair ? "Repair" : bundled ? "Install" : "Download")}</button>}
+          </div>
+        </div>;
+      })}
+    </section>
+    <section className="settings-card" id="offline-translation-pairs">
+      <h2>{t("Offline translation")}</h2>
+      <p>{t(translations.data.available ? "Available offline" : "Offline translation unavailable")}</p>
+      {translations.data.pairs.map(({ pair, installed, included }) => {
+        const languageNames = pair.split("-").map((id) => localeLabels[id === "en" ? "en-US" : id] ?? id);
+        return <div className="item-row" key={pair}>
+          <div><strong><bdi>{languageNames[0]}</bdi> → <bdi>{languageNames[1]}</bdi></strong>
+            <p className="muted">{t(pairPending === pair ? installed ? "Removing" : "Downloading" : installed ? "Ready" : "Available to download")}</p>
+          </div>
+          {!included && <div className="form-row">
+            {installed && <button type="button" disabled={pairPending !== null || !translations.data.available}
+              onClick={() => { void translationAction("repair", pair); }}>{t("Repair")}</button>}
+            <button type="button" disabled={pairPending !== null || !translations.data.available} onClick={() => {
+              if (!installed || window.confirm(t("Remove translation pack?"))) void translationAction(installed ? "remove" : "install", pair);
+            }}>{t(installed ? "Remove" : "Download")}</button>
+          </div>}
+        </div>;
+      })}
+      <ErrorLine error={translations.error ? t(translations.error) : ""} />
+    </section>
+    <ErrorLine error={error} />
+  </div>;
+}
+
+type LibraryProps = {
+  browser: Do; open: Open; active?: { url: string; title: string }; privateMode: boolean; expandBackup?: boolean;
+  profile?: BrowserProfile; profileKey?: string; compact?: boolean;
+};
+
+export function Library(props: LibraryProps) {
+  return <ProfileLibrary {...props} key={props.profileKey ?? props.profile?.id ?? "initial"} />;
+}
+
+function ProfileLibrary({ browser, open, active, privateMode, expandBackup = false, profile, compact }: LibraryProps) {
+  const { t, locale } = useLocale();
+  const { data, error, refresh, setData, setError } = useData<Bookmark[]>("library.bookmarks", []);
+  const [query, setQuery] = useState("");
+  const [folder, setFolder] = useState("");
+  const [backup, setBackup] = useState<{ token: string; name: string; bookmarks: number; history: number; folders: number } | null>(null);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (privateMode) return;
+    let latest = 0;
+    const unsubscribe = receive("library.state", () => {
+      const request = ++latest;
+      void call("library.bookmarks").then((items) => {
+        if (request === latest) setData(items);
+      }, (failure: unknown) => {
+        if (request === latest) setError(errorText(failure));
+      });
+    });
+    return () => { ++latest; unsubscribe(); };
+  }, [privateMode, setData, setError]);
+  const terms = searchText(query, locale).split(/\s+/u).filter(Boolean);
+  const items = data.filter(item => {
+    if (!terms.length) return true;
+    const text = searchText([item.title, item.url, item.folder].join(" "), locale);
+    return terms.every(term => text.includes(term));
+  });
+  const address = active && webUrl(active.url) ? bookmarkAddress(active.url) : "";
+  const saved = data.find(item => item.url === address);
+  useEffect(() => { setFolder(saved?.folder ?? ""); }, [address, saved?.id, saved?.folder]);
+  async function change(action: string, payload?: Record<string, unknown>) {
+    try { setError(""); await browser(action, payload); await refresh(); }
+    catch (failure) { setError(errorText(failure)); }
+  }
+  async function preview() {
+    setPending(true); setError("");
+    try { setBackup(await call<typeof backup>("library.previewRestore")); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setPending(false); }
+  }
+  return <div className="stack">
+    <Field label={t("Search bookmarks")}><input value={query}
+      onChange={(event) => setQuery(event.currentTarget.value)} /></Field>
+    {active && webUrl(active.url) && <form className="form-row" onSubmit={(event) => {
+      event.preventDefault();
+      if (saved) void change("library.moveBookmark", { id: saved.id, folder });
+      else void change("library.addBookmark", { url: active.url, title: active.title, folder });
+    }}>
+      <Field label={t("Folder")}><input value={folder} onChange={(event) => setFolder(event.currentTarget.value)} maxLength={100} /></Field>
+      <button type="submit" disabled={!!saved && (privateMode || folder.trim() === (saved.folder ?? ""))}>
+        {t(!saved ? "Add bookmark" : folder.trim() !== (saved.folder ?? "") && !privateMode ? "Move bookmark" : "Bookmarked")}
+      </button>
+    </form>}
+    {!privateMode && !compact && <BookmarkTransfer profile={profile} showDestination />}
+    {!items.length && !error && <p className="muted">{t("No matching items")}</p>}
+    {items.map((item) => <div className="item-row" key={item.id}>
+      <div>
+        {item.folder && <div className="muted">{item.folder}</div>}
+        <button type="button" className="link-button library-title" disabled={!webUrl(item.url)} dir="auto"
+          onClick={() => open(item.url)}>{item.title || item.url}</button>
+        <div className="raw-url" dir="ltr">{item.url}</div>
+      </div>
+      {!privateMode && <button type="button" onClick={() => { void change("library.removeBookmark", { id: item.id }); }}>{t("Remove")}</button>}
+    </div>)}
+    {!privateMode && !compact && <details className="settings-card" open={expandBackup || undefined}>
+      <summary>{t("Portable library backup")}</summary>
+      <div className="form-row">
+        <button type="button" onClick={() => { void change("library.export"); }}>{t("Export backup")}</button>
+        <button type="button" disabled={pending} onClick={() => { void preview(); }}>{t("Preview restore")}</button>
+        <button type="button" onClick={() => { void change("library.rollback"); }}>{t("Roll back last restore")}</button>
+      </div>
+      {backup && <div className="notice">
+        <strong dir="auto">{backup.name}</strong>
+        <p>{t("{bookmarks} bookmarks · {folders} folders · {history} visits", backup)}</p>
+        <div className="form-row">
+          <button type="button" onClick={() => { void change("library.restore", { token: backup.token }); setBackup(null); }}>{t("Restore library")}</button>
+          <button type="button" onClick={() => setBackup(null)}>{t("Cancel")}</button>
+        </div>
+      </div>}
+    </details>}
+    <ErrorLine error={error} />
+  </div>;
+}
+
+export function Downloads({ browser, targetId, compact }: { browser: Do; targetId?: string; compact?: boolean }) {
+  const { t, locale } = useLocale();
+  const { data, error, refresh, setError } = useData<Transfer[]>("downloads.list", [], 1000);
+  const [url, setUrl] = useState("");
+  const [route, setRoute] = useState("sade");
+  const [speed, setSpeed] = useState("");
+  const [autoResume, setAutoResume] = useState(false);
+  const [pending, setPending] = useState(false);
+  const active = ["queued", "probing", "downloading"];
+  const resumable = ["paused", "interrupted"];
+  const targetLoaded = !!targetId && data.some(item => item.id === targetId);
+  useEffect(() => {
+    if (!targetLoaded) return;
+    const row = document.querySelector<HTMLElement>('.panel-downloads .transfer[data-target="true"]');
+    row?.scrollIntoView({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }, [targetId, targetLoaded]);
+  async function change(action: string, payload: Record<string, unknown>) {
+    setPending(true);
+    try { setError(""); await browser(`downloads.${action}`, payload); await refresh(); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setPending(false); }
+  }
+  return <div className="stack">
+    {!compact && <form className="settings-card" onSubmit={(event) => {
+      event.preventDefault();
+      const address = webUrl(url);
+      if (!address) return;
+      void change("add", { url: address, route, ...(speed ? { speedKiB: Number(speed) } : {}), autoResume });
+    }}>
+      <Field label={t("Enter a web address for the download")}><input value={url} dir="ltr" placeholder="https://" onChange={(event) => setUrl(event.currentTarget.value)} /></Field>
+      <div className="form-row"><Field label={t("Download route")}><select value={route} onChange={(event) => setRoute(event.currentTarget.value)}>
+        <option value="sade">SADE</option><option value="legacy">{t("Legacy Chromium")}</option><option value="recovery">{t("Legacy restart recovery")}</option>
+      </select></Field>
+      <Field label={t("Speed limit (KiB/s)")}><input type="number" min={64} max={102_400} value={speed}
+        onChange={(event) => setSpeed(event.currentTarget.value)} /></Field>
+      <button type="submit" className="primary" disabled={pending || !webUrl(url)}>{t("Download")}</button></div>
+      <label className="check"><input type="checkbox" checked={autoResume} onChange={(event) => setAutoResume(event.currentTarget.checked)} />{t("Auto-resume downloads")}</label>
+    </form>}
+    {!data.length && !error && <p className="muted">{t("No downloads yet")}</p>}
+    {data.map((item) => <article className="item-row transfer" key={item.id} tabIndex={item.id === targetId ? -1 : undefined} data-target={item.id === targetId}>
+      <div><h3 dir="auto">{item.name}</h3><p className="muted">{t(item.state)} · <span dir="ltr">{item.route}</span></p>
+        {item.totalBytes > 0 ? <progress aria-label={t("Download progress")} max={item.totalBytes} value={Math.min(item.receivedBytes, item.totalBytes)} /> :
+          active.includes(item.state) && <progress aria-label={t("Download progress")} />}
+        <p className="muted">
+          {t("Received {bytes}", { bytes: byteLabel(item.receivedBytes, locale) })}
+          {item.totalBytes > 0 && ` / ${byteLabel(item.totalBytes, locale)}`} · {t("Verified on disk {bytes}", { bytes: byteLabel(item.committedBytes, locale) })}
+          {item.speedBps > 0 && ` · ${byteLabel(item.speedBps, locale)}/s`}
+        </p>{item.reason && <small>{t(item.reason)}</small>}{item.state==="completed" && <Inspection item={item}/>}</div>
+      <div className="form-row">
+        {active.includes(item.state) && <button type="button" disabled={pending} onClick={() => { void change("pause", { id: item.id }); }}>{t("Pause")}</button>}
+        {resumable.includes(item.state) && <button type="button" disabled={pending} onClick={() => { void change("resume", { id: item.id }); }}>{t("Resume")}</button>}
+        {[...active, ...resumable].includes(item.state) && <button type="button" disabled={pending} onClick={() => { void change("cancel", { id: item.id }); }}>{t("Cancel")}</button>}
+        {item.state === "completed" && <>
+          <button type="button" onClick={() => { void change("reveal", { id: item.id }); }}>{t("Open in folder")}</button>
+          <button type="button" onClick={() => { void change("open", { id: item.id }); }}>{t("Open")}</button>
+        </>}
+      </div>
+    </article>)}
+    <ErrorLine error={error} />
+  </div>;
+}
+
+const extensionCapabilityLabels = {
+  "stock-documented": "Documented in Electron",
+  "adapter-partial": "Partial Sapifortis support",
+  "native-required": "Requires native integration",
+  "profile-restricted": "Restricted in this profile",
+  unknown: "Compatibility unverified",
+} as const;
+
+const extensionScopeLabels = {
+  required: "Required",
+  optional: "Optional",
+  declared: "Declared",
+  observed: "Detected in code",
+} as const;
+
+function ExtensionCompatibility({ report }: { report: NonNullable<Extension["compatibility"]> }) {
+  const { t } = useLocale();
+  const attention = report.requirements.filter(({ status }) => status !== "stock-documented").length;
+  return <details className="extension-compatibility">
+    <summary>{t("Permission and API compatibility")}{attention > 0 && ` · ${attention} ${t("to review")}`}</summary>
+    <p className="muted">{t("This assessment uses the manifest and available source. Verify the extension’s task after installation.")}</p>
+    <p className="muted" dir="ltr">Manifest V{report.manifestVersion} · Electron {report.target.electron ?? "?"} · Chromium {report.target.chromium ?? "?"}</p>
+    {report.meetsMinimumChrome === false && <p className="notice">
+      {t("The extension requires a newer Chromium version.")} <bdi>{report.minimumChromeVersion}</bdi>
+    </p>}
+    {report.scan.truncated && <p className="muted">{t("Only part of the source could be scanned.")}</p>}
+    {report.requirements.length > 0 ? <dl>
+      {report.requirements.map(({ id, kind, scope, status, note }) => <div key={`${kind}:${scope}:${id}`}>
+        <dt><bdi dir="ltr">{id}</bdi></dt>
+        <dd>{t(extensionScopeLabels[scope])} · {t(extensionCapabilityLabels[status])}{note && <p className="muted">{t(note)}</p>}</dd>
+      </div>)}
+    </dl> : <p className="muted">{t("No permission or API requirements detected.")}</p>}
+  </details>;
+}
+
+export function Extensions({ leave, currentUrl, browser }: { leave: () => void; currentUrl?: string; browser: Do }) {
+  const { t } = useLocale();
+  const { data, error, refresh, setError } = useData<Extension[]>("extensions.list", []);
+  const [candidate, setCandidate] = useState<Extension | null>(null);
+  const [working, setWorking] = useState(false);
+  const [listing, setListing] = useState(() => {
+    const page = webUrl(currentUrl);
+    if (!page) return "";
+    const url = new URL(page);
+    return url.origin === "https://chromewebstore.google.com" &&
+      /^\/detail\/(?:[^/]+\/)?[a-p]{32}\/?$/.test(url.pathname) ? url.origin + url.pathname : "";
+  });
+  function openSidebar(id: string) {
+    // The hub covers the viewport. Release it so the panel can load and the shell can report errors.
+    leave();
+    void browser("extensions.open", { id, surface: "sidebar" }).catch(() => {});
+  }
+  async function invoke(action: string, payload?: Record<string, unknown>) {
+    setWorking(true); setError("");
+    try {
+      const response = await perform(`extensions.${action}`, payload);
+      if (action === "install" && response) setCandidate(response as Extension);
+      if (action === "permission") setCandidate(null);
+      if (action === "open" || action === "store" || action === "command") leave();
+      await refresh();
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setWorking(false); }
+  }
+  const fields = useMemo(() => ([
+    ["API permissions", candidate?.permissions], ["Site access", candidate?.hostPermissions], ["Content scripts", candidate?.contentScripts],
+    ["Optional permissions", candidate?.optionalPermissions], ["Optional sites", candidate?.optionalHosts],
+    ["External connections", candidate?.external], ["New permissions", candidate?.scopeExpansion],
+  ] as const), [candidate]);
+  function reviewStore(source: "store" | "store-crx") {
+    const address = webUrl(listing);
+    if (address) void invoke("install", { source, url: address });
+  }
+  return <div className="stack">
+    <div className="form-row">
+      <button type="button" className="primary"
+        onClick={() => { void invoke("store"); }}>{t("Browse the Chrome Web Store")}</button>
+      {([["folder", "Install from folder"], ["zip", "Install ZIP"], ["crx", "Install CRX"]] as const).map(([source, label]) =>
+        <button key={source} type="button" disabled={working} onClick={() => { void invoke("install", { source }); }}>{t(label)}</button>)}
+    </div>
+    <form className="stack settings-card" onSubmit={(event) => {
+      event.preventDefault();
+      reviewStore("store");
+    }}>
+      <Field label={t("Chrome Web Store listing URL")}><input dir="ltr" value={listing} onChange={(event) => setListing(event.currentTarget.value)} /></Field>
+      <div className="form-row">
+        <button type="submit" disabled={working || !webUrl(listing)}>
+          {t("Retrieve signed Store package for review")}
+        </button>
+        <button type="button" disabled={working || !webUrl(listing)}
+          onClick={() => reviewStore("store-crx")}>{t("Review local Store CRX")}</button>
+      </div>
+    </form>
+    {candidate && <section className="settings-card permission-review">
+      <h2>{t("Review extension permissions")}</h2>
+      <h3 dir="auto">{candidate.name} <small>{candidate.version}</small></h3>
+      <p dir="ltr" className="muted">{candidate.id}</p>
+      {candidate.sourceLabel && <p>{t(candidate.sourceLabel)}</p>}
+      <details><summary>{t("Permissions")}</summary>
+        <dl>{fields.map(([label, values]) => <div key={label}><dt>{t(label)}</dt><dd dir={values?.length ? "ltr" : undefined}>
+          {values?.length ? values.join(", ") : t("None")}</dd></div>)}</dl>
+        {candidate.packageHash && <p className="raw-url" dir="ltr">SHA-256 · {candidate.packageHash}</p>}
+      </details>
+      {candidate.compatibility && <ExtensionCompatibility report={candidate.compatibility} />}
+      {candidate.warnings?.map((warning) => <p className="notice" key={warning}>{t(warning)}</p>)}
+      {candidate.limitation && <p className="notice">{t(candidate.limitation)}</p>}
+      <div className="form-row"><button type="button" className="primary"
+        disabled={working || !candidate.token || candidate.loadable === false}
+        onClick={() => { void invoke("permission", { id: candidate.id, mode: "all-sites", token: candidate.token }); }}>
+        {t(data.some(({ id }) => id === candidate.id) ? "Update in Sapifortis" : "Install in Sapifortis")}
+      </button>
+        <button type="button" onClick={() => setCandidate(null)}>{t("Cancel")}</button></div>
+    </section>}
+    {data.map((extension) => <article className="item-row" key={extension.id}>
+      <div><h3 dir="auto"><Icon name="extensions" />{extension.name}</h3>
+        <p dir="ltr" className="raw-url">{extension.version} · {extension.id}</p>
+        <p className="muted">{t(extension.enabled ? "Enabled" : extension.state ?? "Disabled")}</p>
+        <details className="guard"><summary>{t("Declared permissions")}</summary>
+          <p>{t("Site access")} · {extension.hostPermissions?.join(", ") || "—"}</p>
+          <p>{t("API permissions")} · {extension.permissions?.join(", ") || "—"}</p>
+          <p>{t("Optional permissions")} · {[...extension.optionalPermissions ?? [],...extension.optionalHosts ?? []].join(", ") || "—"}</p>
+          <p>{t("Declared permissions are not proof of access.")}</p>
+        </details>
+        {extension.compatibility && <ExtensionCompatibility report={extension.compatibility} />}
+        {extension.active && Boolean(extension.commands?.length) && <details className="extension-compatibility">
+          <summary>{t("Extension commands")}</summary>
+          <div className="form-row">
+            {extension.commands?.map((name) => <button key={name} type="button" disabled={working} onClick={() => {
+              if (name === extension.sidebarCommand) openSidebar(extension.id);
+              else void invoke("command", { id: extension.id, name });
+            }}><bdi dir="ltr">{name}</bdi></button>)}
+          </div>
+        </details>}
+        {extension.limitation && <small>{t(extension.limitation)}</small>}
+        {extension.warnings?.map(message =>
+          <p className="notice" key={message}>{t(message)}</p>)}
+      </div>
+      <div className="form-row">
+        {extension.active && extension.popup && <button type="button" disabled={working} onClick={() =>
+          { void invoke("open", { id: extension.id, surface: "popup" }); }}>{t("Open extension popup")}</button>}
+        {extension.active && extension.options && <button type="button" disabled={working} onClick={() =>
+          { void invoke("open", { id: extension.id, surface: "options" }); }}>{t("Open extension settings")}</button>}
+        {extension.active && extension.sidebar && <button type="button" disabled={working} onClick={() =>
+          { openSidebar(extension.id); }}>{t("Open extension side panel")}</button>}
+        <button type="button" disabled={working || extension.loadable === false} onClick={() => {
+          void invoke("permission", { id: extension.id, mode: extension.enabled ? "off" : "all-sites" });
+        }}>{t(extension.enabled ? "Disable" : "Enable")}</button>
+        <button type="button" disabled={working} onClick={() => {
+          if (window.confirm(t("Remove extension?"))) void invoke("remove", { id: extension.id });
+        }}>{t("Remove")}</button>
+      </div>
+    </article>)}
+    {!data.length && !candidate && !error && <p className="muted">{t("No extensions installed")}</p>}
+    <ErrorLine error={error ? t(error) : ""} />
+  </div>;
+}
+
+export function Privacy({ state, browser, settings }: { state: BrowserState; browser: Do; settings?:boolean }) {
+  const { t } = useLocale();
+  const { data, error, refresh, setData, setError } = useData<PrivacyStatus | null>("privacy.status", null);
+  useEffect(() => receive<PrivacyStatus>("privacy.state", setData), [setData]);
+  const address = webUrl(state.url);
+  const site = address ? new URL(address) : undefined;
+  const isolated=state.tabs.some(tab=>tab.id===state.activeId && tab.isolated);
+  const excepted = Boolean(site && data?.exceptions?.includes(site.origin));
+  async function change(values: Record<string, unknown>) {
+    try { setError(""); await browser("privacy.settings", values); await refresh(); }
+    catch (failure) { setError(errorText(failure)); }
+  }
+  return <div className="stack">
+    <Security key={state.profileId+"-"+state.activeId} state={state} settings={settings}/>
+    {isolated ? <p>{t("Isolated tab")}</p> : <>
+    <section className="settings-card">
+      <h2 id="secure-connections-heading">{t("Secure connections")}</h2>
+      <div className="settings-fields">
+        <SecureConnectionMode mode={state.policy} change={(mode) => {
+          void browser("browser.sitePolicy", { mode }).catch((failure: unknown) => setError(errorText(failure)));
+        }} />
+        {site && <label className="check"><input type="checkbox" checked={Boolean(state.httpsException)}
+          onChange={(event) => { void browser("browser.sitePolicy", { exception: event.currentTarget.checked })
+            .catch((failure: unknown) => setError(errorText(failure))); }} />
+          {t("Allow HTTP for this site")} <bdi>{site.host}</bdi>
+        </label>}
+      </div>
+    </section>
+    {data && <section className="settings-card">
+      <h2>{t("Tracking protection")}</h2>
+      <p>{t(data.available ? "Tracking protection available" : "Tracking protection unavailable")}</p>
+      <p className="muted">{data.blocked} · {data.backend}</p>
+      <label className="check"><input data-privacy-shield disabled={!data.available} type="checkbox" checked={data.enabled}
+        onChange={(event) => { void change({ enabled: event.currentTarget.checked }); }} />{t("Block trackers")}</label>
+      {site && <label className="check"><input data-tracking-exception type="checkbox" checked={excepted} disabled={!data.available}
+        onChange={(event) => { void change({ exception: event.currentTarget.checked }); }} />
+        {t("Allow trackers on this site")} <bdi>{site.host}</bdi></label>}
+    </section>}
+    </>}
+    <ErrorLine error={error} />
+  </div>;
+}
+
+export function Workspaces({ browser }: { browser: Do }) {
+  const { t } = useLocale();
+  const { data, error, setError, refresh } = useData<WorkspaceList>("browser.workspaces.list", { activeId: "", workspaces: [] });
+  const [label, setLabel] = useState("");
+  const [isolated, setIsolated] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [edited, setEdited] = useState("");
+  async function change(action: string, values: Record<string, unknown>) {
+    try { setError(""); await browser(`browser.workspaces.${action}`, values); await refresh(); }
+    catch (failure) { setError(errorText(failure)); }
+  }
+  return <div className="stack">
+    <form className="settings-card" onSubmit={(event) => {
+      event.preventDefault(); if (label.trim()) void change("create", { label, isolated }); setLabel("");
+    }}>
+      <Field label={t("New workspace name")}><input value={label} maxLength={100} onChange={(event) => setLabel(event.currentTarget.value)} /></Field>
+      <div className="form-row"><label className="check"><input checked={isolated} type="checkbox"
+        onChange={(event) => setIsolated(event.currentTarget.checked)} />{t("Separate website data")}</label>
+        <button type="submit" disabled={!label.trim()}>{t("Create workspace")}</button></div>
+    </form>
+    {data.workspaces.map((entry) => <article className="item-row" key={entry.id}>
+      <div><strong dir="auto">{entry.label}</strong><p className="muted">{t(entry.isolated ? "Isolated profile" : "Shared profile")}</p></div>
+      {editing === entry.id ? <form className="form-row" onSubmit={(event) => {
+        event.preventDefault(); void change("rename", { id: entry.id, label: edited }); setEditing(null);
+      }}>
+        <Field label={t("Workspace name")}><input value={edited} maxLength={100} onChange={(event) => setEdited(event.currentTarget.value)} /></Field>
+        <button type="submit" disabled={!edited.trim()}>{t("Save")}</button><button type="button" onClick={() => setEditing(null)}>{t("Cancel")}</button>
+      </form> : <div className="form-row">
+        <button type="button" disabled={entry.id === data.activeId} onClick={() => { void change("switch", { id: entry.id }); }}>{t(entry.id === data.activeId ? "Current" : "Open")}</button>
+        <button type="button" onClick={() => { setEditing(entry.id); setEdited(entry.label); }}>{t("Rename")}</button>
+        <button type="button" disabled={data.workspaces.length === 1} onClick={() => { void change("remove", { id: entry.id }); }}>{t("Remove")}</button>
+      </div>}
+    </article>)}
+    <ErrorLine error={error} />
+  </div>;
 }

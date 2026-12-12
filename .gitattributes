@@ -1,3 +1,4 @@
-# The build fingerprints these inputs as raw bytes.
-assets/languages/*.json -text
-native/sade/*.patch -text diff
+* text=auto eol=lf
+# Keep the exact bytes of packaged assets and verified native runtime manifests.
+assets/** -text whitespace=cr-at-eol
+tests/services/*.runtime.json -text whitespace=cr-at-eol

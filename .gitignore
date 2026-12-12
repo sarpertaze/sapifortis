@@ -1,6 +1,11 @@
 node_modules/
 dist/
 release/
+.cache/
+.local-services-test/
+evidence/local/
+evidence/benchmarks/
+*.log
 release-notices/
 native/*.node
 native/ai/
@@ -15,3 +20,8 @@ test-results/
 *.safetensors
 *.pfx
 *.p12
+*.pem
+*.key
+*.crt
+*.jks
+__pycache__/

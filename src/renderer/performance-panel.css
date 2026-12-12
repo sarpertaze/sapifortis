@@ -1,0 +1,29 @@
+.tab-performance {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-block: 10px;
+  border-block: var(--hairline);
+  container-type: inline-size;
+}
+.tab-performance :is(h3,p,dl,dd,ul) { margin: 0; }
+.tab-performance .muted { font-size: .9rem; line-height: 1.45; }
+.usage-counts { display: grid; gap: 8px; grid-template-columns: repeat(4,minmax(0,1fr)); }
+.usage-counts div { background: var(--inset); border-radius: var(--radius); padding: 10px; }
+.usage-counts dt { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.usage-counts dd { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.sleep-measure, .kept-site, .tab-memory-list > li {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.sleep-measure span, .tab-memory-list [data-state="sleeping"] .usage-details > span:first-child { color: var(--accent); }
+.tab-memory-list { list-style: none; padding: 0; max-height: 24rem; overflow: auto; }
+.tab-memory-list > li, .kept-site { padding: 10px 2px; border-block-start: var(--hairline); }
+.tab-memory-list > li > div { flex: 1 1 16rem; min-width: 0; }
+.tab-memory-list strong { display:block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-details { display:flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 4px; color: var(--muted); font-size: .86rem; }
+.tab-memory-list label { display: flex; align-items: center; gap: 6px; font-size:.88rem; cursor:pointer; }
+.tab-memory-list label small { display: block; color:var(--muted); overflow-wrap:anywhere; }
+.tab-performance summary { cursor:pointer; }
+@container (width < 32rem) {
+  .usage-counts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

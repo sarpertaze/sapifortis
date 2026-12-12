@@ -1,0 +1,422 @@
+{
+  "helpCategories": [
+    "setup",
+    "home",
+    "tabs",
+    "data",
+    "appearance",
+    "downloads",
+    "privacy",
+    "extensions",
+    "ai",
+    "research",
+    "translation",
+    "tools",
+    "reference"
+  ],
+  "helpTargets": {
+    "ai": {
+      "panel": "ai",
+      "regularOnly": true
+    },
+    "appearance": {
+      "heading": "appearance-settings",
+      "panel": "settings"
+    },
+    "backup": {
+      "heading": "local-backup-heading",
+      "panel": "settings",
+      "regularOnly": true
+    },
+    "bookmarks": {
+      "panel": "bookmarks"
+    },
+    "download-settings": {
+      "heading": "secure-connections-heading",
+      "panel": "settings",
+      "regularOnly": true
+    },
+    "downloads": {
+      "panel": "downloads"
+    },
+    "extensions": {
+      "panel": "extensions"
+    },
+    "home": {
+      "heading": "home-settings",
+      "panel": "settings",
+      "regularOnly": true
+    },
+    "languages": {
+      "heading": "browser-display-language",
+      "panel": "languages",
+      "regularOnly": true
+    },
+    "models": {
+      "panel": "ai-models",
+      "regularOnly": true
+    },
+    "pdf": {
+      "panel": "pdf"
+    },
+    "privacy": {
+      "panel": "privacy"
+    },
+    "research": {
+      "heading": "ai-internet-heading",
+      "panel": "ai",
+      "regularOnly": true
+    },
+    "resources": {
+      "panel": "resources"
+    },
+    "settings": {
+      "panel": "settings"
+    },
+    "sleep": {
+      "heading": "background-tabs-heading",
+      "panel": "settings",
+      "regularOnly": true
+    },
+    "tabs": {
+      "panel": "tabs"
+    },
+    "translation": {
+      "heading": "offline-translation-pairs",
+      "panel": "languages",
+      "regularOnly": true
+    },
+    "updates": {
+      "heading": "updates-heading",
+      "panel": "settings",
+      "regularOnly": true
+    },
+    "workspaces": {
+      "panel": "workspaces"
+    }
+  },
+  "helpTopics": {
+    "ai-web-search": {
+      "category": "research",
+      "related": [
+        "web-offline",
+        "first-search",
+        "site-privacy"
+      ],
+      "target": "research"
+    },
+    "bookmarks-history": {
+      "category": "data",
+      "related": [
+        "local-backup",
+        "workspaces-private"
+      ],
+      "target": "bookmarks"
+    },
+    "browser-commands": {
+      "category": "reference",
+      "related": [
+        "keyboard-shortcuts",
+        "first-search"
+      ]
+    },
+    "display-language": {
+      "category": "translation",
+      "related": [
+        "offline-translation",
+        "translation-download"
+      ],
+      "target": "languages"
+    },
+    "download-center": {
+      "category": "downloads",
+      "related": [
+        "download-recovery",
+        "download-engine"
+      ],
+      "target": "downloads"
+    },
+    "download-engine": {
+      "category": "downloads",
+      "related": [
+        "download-center",
+        "download-recovery"
+      ],
+      "target": "download-settings"
+    },
+    "download-recovery": {
+      "category": "downloads",
+      "codes": [
+        "browser-restarted",
+        "interrupted"
+      ],
+      "related": [
+        "download-center",
+        "download-engine"
+      ],
+      "target": "downloads"
+    },
+    "extension-compatibility": {
+      "category": "extensions",
+      "related": [
+        "site-privacy",
+        "home-widgets"
+      ],
+      "target": "extensions"
+    },
+    "first-search": {
+      "category": "home",
+      "related": [
+        "home-widgets",
+        "ai-web-search"
+      ],
+      "target": "home"
+    },
+    "home-widgets": {
+      "category": "home",
+      "related": [
+        "extension-compatibility",
+        "offline-translation",
+        "themes-motion"
+      ],
+      "target": "home"
+    },
+    "install-editions": {
+      "category": "setup",
+      "related": [
+        "updates-backup",
+        "display-language",
+        "first-search"
+      ]
+    },
+    "keyboard-shortcuts": {
+      "category": "reference",
+      "related": [
+        "browser-commands",
+        "tab-management"
+      ]
+    },
+    "local-backup": {
+      "category": "data",
+      "related": [
+        "updates-backup",
+        "bookmarks-history",
+        "extension-compatibility"
+      ],
+      "target": "backup"
+    },
+    "model-hub": {
+      "category": "ai",
+      "related": [
+        "model-no-answer",
+        "ai-web-search"
+      ],
+      "target": "models"
+    },
+    "model-no-answer": {
+      "category": "ai",
+      "related": [
+        "model-hub",
+        "web-offline",
+        "resource-monitor"
+      ],
+      "target": "ai"
+    },
+    "offline-translation": {
+      "category": "translation",
+      "related": [
+        "translation-download",
+        "display-language"
+      ],
+      "target": "translation"
+    },
+    "reader-pdf": {
+      "category": "tools",
+      "related": [
+        "resource-monitor",
+        "keyboard-shortcuts"
+      ],
+      "target": "pdf"
+    },
+    "resource-monitor": {
+      "category": "tools",
+      "related": [
+        "sleep-tabs",
+        "model-no-answer"
+      ],
+      "target": "resources"
+    },
+    "site-privacy": {
+      "category": "privacy",
+      "related": [
+        "workspaces-private",
+        "ai-web-search",
+        "extension-compatibility"
+      ],
+      "target": "privacy"
+    },
+    "sleep-tabs": {
+      "category": "tabs",
+      "related": [
+        "resource-monitor",
+        "tab-management"
+      ],
+      "target": "sleep"
+    },
+    "tab-management": {
+      "category": "tabs",
+      "related": [
+        "workspaces-private",
+        "sleep-tabs",
+        "video-playback",
+        "keyboard-shortcuts"
+      ],
+      "target": "tabs"
+    },
+    "themes-motion": {
+      "category": "appearance",
+      "related": [
+        "home-widgets",
+        "keyboard-shortcuts"
+      ],
+      "target": "appearance"
+    },
+    "translation-download": {
+      "category": "translation",
+      "codes": [
+        "HTTP 406"
+      ],
+      "related": [
+        "offline-translation",
+        "display-language"
+      ],
+      "target": "translation"
+    },
+    "updates-backup": {
+      "category": "setup",
+      "related": [
+        "install-editions",
+        "local-backup"
+      ],
+      "target": "updates"
+    },
+    "video-playback": {
+      "category": "tools",
+      "related": [
+        "tab-management",
+        "keyboard-shortcuts"
+      ]
+    },
+    "web-offline": {
+      "category": "research",
+      "related": [
+        "ai-web-search",
+        "model-no-answer"
+      ],
+      "target": "research"
+    },
+    "workspaces-private": {
+      "category": "tabs",
+      "related": [
+        "site-privacy",
+        "tab-management",
+        "local-backup"
+      ],
+      "target": "workspaces"
+    }
+  },
+  "popularHelpTopics": [
+    "first-search",
+    "web-offline",
+    "translation-download",
+    "download-center"
+  ],
+  "shortcutReference": [
+    [
+      "Ctrl+L",
+      "Focus address bar"
+    ],
+    [
+      "Ctrl+T",
+      "New tab"
+    ],
+    [
+      "Ctrl+W",
+      "Close tab"
+    ],
+    [
+      "Ctrl+Shift+T",
+      "Reopen closed tab"
+    ],
+    [
+      "Ctrl+Tab",
+      "Next tab"
+    ],
+    [
+      "Ctrl+Shift+Tab",
+      "Previous tab"
+    ],
+    [
+      "Ctrl+N",
+      "New window"
+    ],
+    [
+      "Ctrl+Shift+N",
+      "New private window"
+    ],
+    [
+      "Ctrl+F",
+      "Find on page"
+    ],
+    [
+      "Ctrl+D",
+      "Bookmark this page"
+    ],
+    [
+      "Ctrl+H",
+      "History"
+    ],
+    [
+      "Ctrl+J",
+      "Download Center"
+    ],
+    [
+      "Ctrl+R",
+      "Reload"
+    ],
+    [
+      "Alt+←",
+      "Back"
+    ],
+    [
+      "Alt+→",
+      "Forward"
+    ],
+    [
+      "Ctrl++",
+      "Zoom in"
+    ],
+    [
+      "Ctrl+-",
+      "Zoom out"
+    ],
+    [
+      "Ctrl+0",
+      "Reset zoom"
+    ],
+    [
+      "F11",
+      "Toggle browser fullscreen"
+    ]
+  ],
+  "terminalPanelCommands": [
+    "tabs",
+    "history",
+    "bookmarks",
+    "downloads",
+    "workspaces",
+    "privacy",
+    "settings",
+    "extensions"
+  ]
+}

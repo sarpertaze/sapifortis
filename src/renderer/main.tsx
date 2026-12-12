@@ -1,0 +1,981 @@
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { call, DEFAULT_PREFS, perform, receive, type BrowserState, type Panel, type Preferences, type ReaderContent, type Tab, type Theme } from "./api";
+import type { AddressSuggestion } from "../shared/bridge";
+import { AiComposer, AiProvider, ModelHub, Research } from "./ai";
+import { ShieldButton } from "./security";
+import { useBookmarked } from "./bookmark-state";
+import { matchesSearch } from "./browser-search";
+import { CommandPalette } from "./command-palette";
+import { supplemental } from "./copy";
+import { CredentialFill } from "./credential-settings";
+import { Help } from "./help";
+import { History } from "./history";
+import { BrandMark, Home, Translator } from "./home";
+import { byteLabel, catalogOf, coreLocales, localeLabels, themeLabels, translator, webUrl, type Catalog } from "./logic";
+import { Downloads, Extensions, Languages, Library, Privacy, Settings, UpdateControls, Workspaces } from "./panels";
+import { panelIcons, panelNames, regularPanels, toolAvailable, ToolsDock, type DockTool } from "./panel-tools";
+import { PerformancePanel } from "./performance-panel";
+import { ProfileAvatar, profileLabel, Profiles } from "./profiles";
+import { RecoveryCenter } from "./recovery";
+import { ResearchWorkspace } from "./research-workspace";
+import { ErrorLine, errorText, Field, Icon, IconButton, LocaleContext, useData, useLocale, WindowVisibleContext, type IconName } from "./ui";
+import { useWindowCaption } from "./window-caption";
+import type { PdfActions } from "./pdf-studio";
+import "./shell.css";
+
+const PdfStudio = lazy(() => import("./pdf-studio").then(({ PdfStudio }) => ({ default: PdfStudio })));
+const Reader = lazy(() => import("./documents").then(({ Reader }) => ({ default: Reader })));
+const INITIAL_BROWSER: BrowserState = { tabs: [], activeId: null, url: "", canBack: false, canForward: false, privateMode: false };
+
+function useSystemMedia(query: string) {
+  const [value, setValue] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setValue(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, [query]);
+  return value;
+}
+
+function isHome(url: string) {
+  return !url || url === "about:blank" || url.startsWith("sapifortis:") && !webUrl(url);
+}
+
+function App() {
+  const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFS);
+  const [initialLocale, setInitialLocale] = useState("en-US");
+  const [catalog, setCatalog] = useState<Catalog>({});
+  const [english, setEnglish] = useState<Catalog>({});
+  const [bootstrapped, setBootstrapped] = useState(false);
+  const [state, setState] = useState<BrowserState>(INITIAL_BROWSER);
+  const caption = useWindowCaption(Boolean(state.fullscreen));
+  const [panel, showPanel] = useState<Panel | null>(null);
+  const pdfActions = useRef<PdfActions | null>(null);
+  const setPanel = useCallback((next: Panel | null) => {
+    if (next !== "pdf" && pdfActions.current && !pdfActions.current.canClose()) return false;
+    showPanel(next);
+    return true;
+  }, []);
+  const [historyFull, setHistoryFull] = useState(false);
+  const [historyView, setHistoryView] = useState<{ query: string; closed: boolean }>();
+  const [menu, setMenu] = useState(false);
+  const [tabMenu, setTabMenu] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [reader, setReader] = useState<ReaderContent | null>(null);
+  const [panelTarget, setPanelTarget] = useState<string>();
+  const [dockTool, setDockTool] = useState<DockTool | null>(null);
+  const previousTool = useRef<DockTool>("bookmarks");
+  const [visible, setVisible] = useState(() => !document.hidden);
+  const [suggesting, setSuggesting] = useState(false);
+  const [credentialContext, setCredentialContext] = useState<string>();
+  const [findText, setFindText] = useState<string | null>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const address = useRef<HTMLInputElement>(null);
+  const writeQueue = useRef(Promise.resolve());
+  const receivedState = useRef(false);
+  const initialProfile = useRef<string | undefined>(undefined);
+  const reduced = useSystemMedia("(prefers-reduced-motion: reduce)");
+  const forced = useSystemMedia("(forced-colors: active)");
+  const active = state.tabs.find(({ id }) => id === state.activeId);
+  const restricted = state.privateMode || !!state.guestMode || !!active?.isolated;
+  const privacyKey = JSON.stringify([state.profileId, restricted, active?.isolated ? active.id : null]);
+  const dock = dockTool && (toolAvailable(dockTool, restricted) ? dockTool : "tabs");
+  const recoveryEnabled = !restricted && state.recoveryEnabled !== false;
+  const bookmarked = useBookmarked(active?.url ?? "", state.profileId);
+  const home = isHome(active?.url || state.url);
+  const finding = findText !== null && !home;
+  const credentialUrl = home ? "" : state.url || active?.url || "";
+  const credentialKey = JSON.stringify([state.profileId, state.activeId, credentialUrl]);
+  const credentialOpen = credentialKey === credentialContext && !menu && !panel && !tabMenu && !finding && !suggesting;
+  const locale = prefs.locale === "en" ? "en-US" : prefs.locale ?? initialLocale;
+  const theme = prefs.theme;
+  const windowVisible = state.windowVisible ?? visible;
+  const animate = windowVisible && !reduced && !forced && prefs.motion !== "off" && !state.mediaPriority;
+  const t = useMemo(() => translator(locale, catalog, english, supplemental), [locale, catalog, english]);
+  const onboard = bootstrapped && !state.privateMode && prefs.locale === null;
+  const historyQuick = panel === "history" && !historyFull;
+  const profileQuick = panel === "profiles";
+  const modalPanel = Boolean(panel) && panel !== "history" && !profileQuick;
+  const palette = panel === "commands";
+  const pageCovered = !bootstrapped || onboard || (Boolean(panel) && !historyQuick && !profileQuick && !palette);
+  const pageOverlay = !home && !pageCovered && (menu || Boolean(tabMenu) || suggesting || credentialOpen || historyQuick || profileQuick || palette);
+  const closePanel = useCallback(() => setPanel(null), []);
+
+  useLayoutEffect(() => {
+    setHistoryView(undefined);
+    setHistoryFull(false);
+    setDockTool(null);
+    previousTool.current = "bookmarks";
+    if (panel === "history" || panel === "recovery" || panel === "research" || panel === "commands") setPanel(null);
+  }, [state.profileId]);
+
+  useLayoutEffect(() => {
+    if (restricted && (panel === "recovery" || panel === "research")) setPanel(null);
+    if (restricted && dockTool && !toolAvailable(dockTool, true)) setDockTool("tabs");
+  }, [restricted]);
+
+  // The native tab owns its search and match count. Never reuse another document's input.
+  useLayoutEffect(() => {
+    setFindText(state.findText ?? null);
+    setError("");
+    if (panel === "reader") { setReader(null); setPanel(null); }
+  }, [credentialKey]);
+
+  useLayoutEffect(() => {
+    if (state.loading && !state.findText) setFindText(null);
+  }, [state.loading]);
+
+  const closeFind = useCallback(() => {
+    setFindText(null);
+    void call("browser.find", { text: "" }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!credentialOpen) setCredentialContext(undefined);
+  }, [credentialOpen, credentialKey]);
+
+  const openCredentials = useCallback((open: boolean) => {
+    if (open) {
+      setMenu(false); setTabMenu(null); setPanel(null); setSuggesting(false);
+      if (finding) closeFind();
+    }
+    setCredentialContext(open ? credentialKey : undefined);
+  }, [credentialKey, finding, closeFind, setPanel]);
+
+  useEffect(() => {
+    let live = true;
+    receivedState.current = false;
+    const stop = receive<BrowserState>("browser.state", (value) => {
+      if (value && Array.isArray(value.tabs)) { receivedState.current = true; setState(value); }
+    });
+    const stopPrefs = receive<Partial<Preferences>>("prefs.state", (next) => {
+      if (next && typeof next === "object") setPrefs((previous) => ({ ...previous, ...next }));
+    });
+    void Promise.all([call("prefs.read"), call("locale.strings", { locale: "en-US" }), call("browser.state")]).then(
+      ([saved, en, browser]) => {
+        if (!live) return;
+        if (!receivedState.current) setState(browser);
+        initialProfile.current = browser.profileId;
+        const hint = typeof saved.initialLocale === "string" ? saved.initialLocale : navigator.language;
+        const picked = coreLocales.find((entry) => hint === entry || hint.toLowerCase().startsWith(`${entry.toLowerCase()}-`)) ?? "en-US";
+        setInitialLocale(picked);
+        setPrefs({ ...DEFAULT_PREFS, ...saved });
+        setEnglish(catalogOf(en));
+        setBootstrapped(true);
+      },
+      (failure: unknown) => { if (live) setError(errorText(failure)); },
+    );
+    const visibility = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", visibility);
+    return () => { live = false; stop(); stopPrefs(); document.removeEventListener("visibilitychange", visibility); };
+  }, []);
+
+  useEffect(() => {
+    if (!bootstrapped || !state.profileId || initialProfile.current === state.profileId) return;
+    let current = true;
+    const profile = state.profileId;
+    void call("prefs.read").then((saved) => {
+      if (!current) return;
+      initialProfile.current = profile;
+      setPrefs({ ...DEFAULT_PREFS, ...saved });
+    }, (failure: unknown) => { if (current) setError(errorText(failure)); });
+    return () => { current = false; };
+  }, [bootstrapped, state.profileId]);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+    document.documentElement.dataset.theme = theme;
+    if (!bootstrapped) return;
+    if (locale === "en-US") { setCatalog(english); return; }
+    let current = true;
+    void call("locale.strings", { locale }).then(
+      (value) => { if (current) setCatalog(catalogOf(value)); },
+      (failure: unknown) => { if (current) { setCatalog(english); setError(errorText(failure)); } },
+    );
+    return () => { current = false; };
+  }, [locale, theme, bootstrapped, english]);
+
+  function changePreferences(values: Partial<Preferences>) {
+    const profileId = state.profileId;
+    const write = writeQueue.current.then(async () => {
+      const latest = await call("prefs.update", { values, profileId });
+      if (profileId && initialProfile.current !== profileId) return;
+      setPrefs((previous) => ({ ...previous, ...(latest ?? values) }));
+    });
+    writeQueue.current = write.catch(() => {});
+    return write;
+  }
+
+  async function browser(action: string, payload?: Record<string, unknown>) {
+    try { await perform(action, payload); }
+    catch (failure) { setError(errorText(failure)); throw failure; }
+  }
+  function act(action: string, payload?: Record<string, unknown>) {
+    void browser(action, payload).catch(() => {});
+  }
+
+  function openPanel(picked: Panel | null, topic?: string) {
+    setMenu(false); setTabMenu(null); setSuggesting(false); setError(""); setPanelTarget(topic);
+    if (picked === "recovery" && !recoveryEnabled || picked === "research" && restricted) return;
+    if (picked && state.privateMode && regularPanels.has(picked)) {
+      setError(t("The requested panel is unavailable in a private window."));
+      return;
+    }
+    setHistoryFull(false);
+    if (!setPanel((picked === "history" && historyQuick || picked === "profiles" && profileQuick) ? null : picked)) return;
+    if (picked === "reader") {
+      setReader(null);
+      void call("browser.reader").then(setReader, (failure: unknown) => setError(errorText(failure)));
+    }
+  }
+
+  function openDock(tool: DockTool) {
+    if (!setPanel(null) || !toolAvailable(tool, restricted)) return;
+    setMenu(false); setTabMenu(null); setError(""); setSuggesting(false);
+    previousTool.current = tool;
+    setDockTool(tool);
+  }
+  const closeDock = useCallback(() => {
+    setDockTool(null);
+    document.querySelector<HTMLButtonElement>(".dock-toggle")?.focus();
+  }, []);
+  function toggleDock() {
+    setMenu(false); setTabMenu(null);
+    if (dock) closeDock();
+    else openDock(toolAvailable(previousTool.current, restricted) ? previousTool.current : "tabs");
+  }
+
+  async function search(query: string, newTab: boolean) {
+    if (!query.trim()) return;
+    if (!setPanel(null)) return;
+    setMenu(false); setSuggesting(false); setError("");
+    await perform(newTab ? "browser.open" : "browser.navigate", { url: query });
+  }
+
+  function openUrl(url: string) { void search(url, true).catch((failure: unknown) => setError(errorText(failure))); }
+  function showFind() {
+    if (pdfActions.current) { pdfActions.current.find(); return; }
+    if (home || !setPanel(null)) return;
+    setMenu(false);
+    setFindText((current) => current ?? "");
+    window.requestAnimationFrame(() => {
+      findInput.current?.focus();
+      findInput.current?.select();
+    });
+  }
+
+  useLayoutEffect(() => {
+    const anchor = content.current;
+    if (!anchor) return;
+    let frame = 0;
+    let last = "";
+    const update = () => {
+      const rect = anchor.getBoundingClientRect();
+      const viewport = { x: Math.round(rect.left), y: Math.round(rect.top),
+        width: pageCovered ? 0 : Math.max(0, Math.floor(rect.width)),
+        height: pageCovered ? 0 : Math.max(0, Math.floor(rect.height)), overlay: pageOverlay };
+      const key = [viewport.x, viewport.y, viewport.width, viewport.height, viewport.overlay].join(",");
+      if (key === last) return;
+      last = key;
+      void call("browser.viewport", viewport).catch(() => {});
+    };
+    const schedule = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(update);
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(anchor);
+    window.addEventListener("resize", schedule);
+    update();
+    return () => { observer.disconnect(); window.removeEventListener("resize", schedule); window.cancelAnimationFrame(frame); };
+  }, [pageCovered, pageOverlay, prefs.shellZoom, state.vertical, finding, home, !!dock]);
+
+  const shortcut = (key: string) => {
+    if (/^tab-[1-9]$/.test(key)) {
+      const position = Number(key.at(-1));
+      const tab = position === 9 ? state.tabs.at(-1) : state.tabs[position - 1];
+      if (tab && setPanel(null)) act("browser.select", { id: tab.id });
+      return;
+    }
+    switch (key) {
+      case "search-tabs":
+        if (!bootstrapped || onboard) return;
+        openPanel("tabs");
+        window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".panel-tabs .tab-list-search input")?.select());
+        break;
+      case "command-palette":
+        if (!bootstrapped || onboard) return;
+        if (palette) {
+          const input = document.querySelector<HTMLInputElement>(".command-query input");
+          input?.focus(); input?.select();
+        } else openPanel("commands");
+        break;
+      case "location": if (!setPanel(null)) return; setMenu(false); window.requestAnimationFrame(() => {
+        address.current?.focus(); address.current?.select();
+      }); break;
+      case "new-tab": if (!setPanel(null)) return; setMenu(false); act("browser.open"); window.requestAnimationFrame(() => address.current?.focus()); break;
+      case "close-tab": if (active && setPanel(null)) act("browser.close", { id: active.id }); break;
+      case "reopen-tab": if (setPanel(null)) act("browser.reopen"); break;
+      case "new-window": act("browser.window"); break;
+      case "private-window": act("browser.window", { privateMode: true }); break;
+      case "find": showFind(); break;
+      case "bookmark":
+        if (bookmarked) openPanel("bookmarks");
+        else if (active && webUrl(active.url)) act("library.addBookmark", { url: active.url, title: active.title });
+        break;
+      case "history": openPanel("history"); break;
+      case "downloads": openPanel("downloads"); break;
+      case "reload": act("browser.reload"); break;
+      case "hard-reload": act("browser.reload", { hard: true }); break;
+      case "back": act("browser.back"); break;
+      case "forward": act("browser.forward"); break;
+      case "fullscreen": if (active) act("browser.tabAction", { id: active.id, action: "fullscreen" }); break;
+      case "devtools": if (active) act("browser.tabAction", { id: active.id, action: "devtools" }); break;
+      case "open-settings": openPanel("settings"); break;
+      case "open-help": openPanel("help"); break;
+      case "zoom-in": case "zoom-out": case "zoom-reset": if (active) act("browser.tabAction", { id: active.id, action: key }); break;
+      case "previous-tab": case "next-tab": {
+        if (state.tabs.length < 2) break;
+        const index = state.tabs.findIndex(({ id }) => id === state.activeId);
+        const target = state.tabs[(index + state.tabs.length + (key === "next-tab" ? 1 : -1)) % state.tabs.length];
+        if (target && setPanel(null)) act("browser.select", { id: target.id });
+        break;
+      }
+    }
+  };
+  const currentShortcut = useRef(shortcut);
+  currentShortcut.current = shortcut;
+  useEffect(() => {
+    const names: Record<string, string> = {
+      "l": "location", "t": "new-tab", "shift+t": "reopen-tab", "w": "close-tab", "n": "new-window",
+      "shift+n": "private-window", "f": "find", "d": "bookmark", "h": "history", "j": "downloads",
+      "shift+i": "devtools", "k": "command-palette", "shift+a": "search-tabs",
+      "r": "reload", "shift+r": "hard-reload", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out",
+      "0": "zoom-reset", tab: "next-tab", "shift+tab": "previous-tab",
+    };
+    const remote = receive<{ command: string }>("browser.command", ({ command }) => {
+      currentShortcut.current(command === "focus-address" ? "location" : command);
+    });
+    function keydown(event: KeyboardEvent) {
+      if (event.isComposing || !bootstrapped || onboard) return;
+      if (event.key === "Escape") {
+        if (tabMenu) setTabMenu(null);
+        else if (menu) setMenu(false);
+        else if (panel) setPanel(null);
+        else if (finding) closeFind();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && /^[1-9]$/.test(key)) {
+        event.preventDefault();
+        currentShortcut.current("tab-" + key);
+        return;
+      }
+      const shift = event.shiftKey && key !== "+" ? "shift+" : "";
+      const action = event.ctrlKey && !event.altKey ? names[shift + key] :
+        event.altKey && key === "arrowleft" ? "back" : event.altKey && key === "arrowright" ? "forward" :
+          key === "f11" ? "fullscreen" : key === "f12" ? "devtools" :
+            key === "f5" ? event.shiftKey ? "hard-reload" : "reload" : undefined;
+      if (action) { event.preventDefault(); currentShortcut.current(action); }
+    }
+    window.addEventListener("keydown", keydown);
+    return () => { remote(); window.removeEventListener("keydown", keydown); };
+  }, [onboard, bootstrapped, tabMenu, menu, panel, finding, closeFind]);
+
+  const contextTab = state.tabs.find(({ id }) => id === tabMenu);
+  const showHome = home && (!panel || palette) && !onboard;
+  const browserActive = active ? { title: active.title, url: active.url } : undefined;
+  const selectedWorkspace = Array.isArray(state.workspaces) ? state.workspaces.find(({ id }) => id === state.workspaceId) :
+    state.workspaces?.workspaces.find(({ id }) => id === (!Array.isArray(state.workspaces) ? state.workspaces?.activeId : undefined));
+  const title = themeLabels[theme];
+  const currentProfile = state.profiles?.find(({ id }) => id === state.profileId);
+  const currentProfileLabel = profileLabel(currentProfile, t);
+  const profiles = !state.privateMode && <Profiles profiles={state.profiles ?? []} activeId={state.profileId} action={browser} />;
+  const tabsPanel = <TabList key={privacyKey} state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
+    close={(id) => act("browser.close", { id })} context={(id) => { setPanel(null); setTabMenu(id); }} />;
+
+  return <LocaleContext.Provider value={{ locale, t }}>
+    <WindowVisibleContext.Provider value={windowVisible}>
+    <AiProvider key={state.profileId ?? "initial"} allowed={bootstrapped && !onboard && !state.privateMode}>
+      <div className="app-shell" data-density={prefs.density} data-animate={animate} data-page={!home} data-page-overlay={pageOverlay}
+        style={{
+          "--shell-zoom": prefs.shellZoom / 100, "--wallpaper-opacity": prefs.wallpaperOpacity / 100,
+        } as CSSProperties}>
+        <div className="chrome" inert={onboard || modalPanel}>
+          <div className="tab-band" data-window-caption={caption} data-window-fullscreen={Boolean(state.fullscreen)}>
+            <button type="button" className="brand-button" title={t("Home")} aria-label={t("Home")}
+              onClick={() => { setPanel(null); act("browser.home"); }}><BrandMark theme={theme} /></button>
+            {!state.vertical && <TabStrip state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
+              close={(id) => act("browser.close", { id })} context={setTabMenu} />}
+            <IconButton icon="plus" label={t("New tab")} onClick={() => shortcut("new-tab")} />
+            <span className="drag-space" aria-hidden="true" />
+            <IconButton icon="workspace" label={t("Workspaces")} disabled={state.privateMode} onClick={() => openPanel("workspaces")} />
+            <IconButton icon="sidebar" label={t(state.vertical ? "Horizontal tabs" : "Vertical tabs")} aria-pressed={Boolean(state.vertical)}
+              onClick={() => act("browser.tabAction", { id: active?.id, action: "vertical" })} />
+            {state.privateMode && <span className="private-indicator"><Icon name="private" />{t(state.guestMode ? "Guest window" : "Private window")}</span>}
+          </div>
+          <div className="nav-row">
+            <IconButton icon="back" label={t("Back")} disabled={!state.canBack} onClick={() => act("browser.back")} />
+            <IconButton icon="forward" label={t("Forward")} disabled={!state.canForward} onClick={() => act("browser.forward")} />
+            <IconButton icon={active?.loading ? "close" : "reload"} label={t(active?.loading ? "Stop" : "Reload")} disabled={home}
+              onClick={() => act(active?.loading ? "browser.stop" : "browser.reload")} />
+            <Omnibox addressRef={address} url={home ? "" : state.url || active?.url || ""} tabId={`${state.profileId ?? ""}:${state.activeId ?? ""}`} privateMode={state.privateMode || !!active?.isolated}
+              prefs={prefs}
+              onSuggestions={setSuggesting} navigate={(url) => search(url, false)} />
+            <IconButton icon="bookmark" className="bookmark-toolbar" label={t(bookmarked ? "Edit bookmark" : "Bookmark this page")}
+              aria-pressed={bookmarked} disabled={!webUrl(active?.url)} onClick={() => shortcut("bookmark")} />
+            <CredentialFill privateMode={state.privateMode || !!active?.isolated} url={credentialUrl} contextKey={credentialKey}
+              open={credentialOpen} onOpenChange={openCredentials} />
+            <IconButton icon="download" className="optional-toolbar" label={t("Downloads")} onClick={() => openPanel("downloads")} />
+            <IconButton icon="history" className="optional-toolbar history-toolbar" label={t("History")}
+              disabled={state.privateMode} aria-expanded={historyQuick} aria-controls={historyQuick ? "history-popup" : undefined}
+              onClick={() => openPanel("history")} />
+            <IconButton icon="extensions" className="optional-toolbar" label={t("Extension Hub")} disabled={state.privateMode} onClick={() => openPanel("extensions")} />
+            {state.extensionSidePanel && <IconButton icon="close" label={t("Close extension side panel")} onClick={() => act("extensions.closeSidePanel")} />}
+            <IconButton icon="orbital" className="narrow-secondary" label={t("Sapifortis AI")} disabled={state.privateMode} onClick={() => openPanel("ai")} />
+            <IconButton icon="sidebar" className="dock-toggle" label={t(dock ? "Close side panel" : "Open side panel")}
+              aria-expanded={!!dock} aria-controls={dock ? "tools-dock" : undefined} onClick={toggleDock} />
+            <ShieldButton key={state.profileId} state={state} open={()=>openPanel("privacy")} />
+            {!state.privateMode && <button type="button" className="icon-button profile-toolbar" aria-label={t("Profiles")}
+              aria-expanded={profileQuick} aria-controls={profileQuick ? "profile-popup" : undefined}
+              title={currentProfileLabel} onClick={() => openPanel("profiles")}>
+              <ProfileAvatar profile={currentProfile} />
+            </button>}
+            <IconButton icon="more" label={t("Browser menu")} aria-haspopup="menu" aria-expanded={menu} onClick={() => {
+              if (panel === "history" || profileQuick) setPanel(null);
+              setMenu(!menu); setTabMenu(null); setSuggesting(false);
+            }} />
+          </div>
+          {finding && <FindBar inputRef={findInput} text={findText} setText={setFindText} result={state.findResult}
+            run={(text, forward) => act("browser.find", { text, forward })} close={closeFind} />}
+          {historyQuick && <div className="history-quick-layer">
+            <History mode="quick" scopedProfile={state.profileId} recentlyClosed={state.recentlyClosed}
+              open={openUrl} restore={(id) => browser("browser.reopen", { id })} close={() => setPanel(null)}
+              fullPage={(view) => { setHistoryView(view); setHistoryFull(true); }} />
+          </div>}
+          {profileQuick && <div className="history-quick-layer">
+            <Profiles quick profiles={state.profiles ?? []} activeId={state.profileId} action={browser} close={closePanel}
+              manage={() => openPanel("settings")} />
+          </div>}
+        </div>
+        <div className="body-grid" data-vertical={Boolean(state.vertical)} data-docked={!!dock}
+          inert={onboard || (Boolean(panel) && !historyQuick && !profileQuick)}>
+          {state.vertical && <aside className="vertical-rail">
+            <button className="workspace-switch" type="button" disabled={state.privateMode} onClick={() => openPanel("workspaces")}>
+              <Icon name="workspace" /><span>{selectedWorkspace?.label || t("Workspaces")}</span></button>
+            <TabStrip vertical state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
+              close={(id) => act("browser.close", { id })} context={setTabMenu} />
+            <button type="button" className="new-rail-tab" onClick={() => shortcut("new-tab")}><Icon name="plus" />{t("New tab")}</button>
+          </aside>}
+          <main className="page-anchor" ref={content} id="browser-content">
+            {showHome && <Home prefs={prefs} theme={theme} update={changePreferences}
+              openPanel={(picked) => openPanel(picked, picked === "help" ? "browser-commands" : undefined)}
+              onSearch={search} showError={setError} ai={<AiComposer openPanel={openPanel} />} />}
+            {!home && state.error && <div className="page-message">
+              <h2>{t(active?.crashed ? "The tab stopped responding." : "The page could not be loaded.")}</h2>
+              <ErrorLine error={t(state.error.replace(/\(ERR_[A-Z0-9_]+\)\.$/, "({code})."),
+                { code: state.error.match(/\((ERR_[A-Z0-9_]+)\)\.$/)?.[1] ?? "" })} />
+              <button type="button" onClick={() => act("browser.reload")}>{t("Reload")}</button>
+            </div>}
+          </main>
+          {dock && <ToolsDock key={privacyKey} tool={dock} choose={openDock} close={closeDock}
+            restricted={restricted} extension={state.extensionSidePanel}>
+            {dock === "bookmarks" && <Library compact browser={browser} open={openUrl} active={browserActive}
+              privateMode={false} profile={currentProfile} profileKey={state.profileId} />}
+            {dock === "history" && <History mode="settings" scopedProfile={state.profileId} open={openUrl}
+              recentlyClosed={state.recentlyClosed} restore={id => browser("browser.reopen", { id })} />}
+            {dock === "downloads" && <Downloads compact browser={browser} />}
+            {(dock === "notes" || dock === "sources") && <ResearchWorkspace state={state} view={dock} close={closeDock} />}
+            {dock === "translation" && <Translator />}
+            {dock === "ai" && <AiComposer openPanel={openPanel} />}
+            {dock === "tabs" && tabsPanel}
+          </ToolsDock>}
+        </div>
+        <footer className="status-bar">
+          <span>Sapifortis <span aria-hidden="true">/</span> {t(title)}</span>
+          {recoveryEnabled && state.recoveryAvailable && <button type="button" className="link-button restore-session"
+            onClick={() => openPanel("recovery")}>{t("Restore a previous session")}</button>}
+          {state.splitId && <button type="button" className="link-button" onClick={() =>
+            act("browser.tabAction", { id: active?.id, action: "unsplit" })}>{t("Close split view")}</button>}
+          {active?.group && <span>{active.group}</span>}
+          {active?.isolated && <strong>{t("Isolated tab")}</strong>}
+          {state.unusual && <strong>{t("Review this address")}</strong>}
+          {state.tabs.some(tab=>tab.access?.length) && <button className="link-button" type="button" onClick={()=>openPanel("privacy")}>{t("Media access granted")}</button>}
+        </footer>
+        {error && !panel && <div className="app-error"><ErrorLine error={t(error)} />
+          <IconButton icon="close" label={t("Close")} onClick={() => setError("")} /></div>}
+        {menu && <BrowserMenu state={state} active={active} close={() => setMenu(false)} toggleDock={toggleDock} docked={!!dock}
+          perform={(action, payload) => { setMenu(false); act(action, payload); }} openPanel={openPanel} find={showFind} />}
+        {contextTab && <TabMenu tab={contextTab} state={state} close={() => setTabMenu(null)} perform={(action, values) => {
+          act("browser.tabAction", { id: contextTab.id, action, ...values }); setTabMenu(null);
+        }} />}
+        {!bootstrapped && <div className="panel-scrim"><div className="onboarding"><BrandMark theme={theme} className="hero-mark" />
+          <p role="status">{t("Opening browser…")}</p><ErrorLine error={error} /></div></div>}
+        {onboard && <LanguageOnboarding theme={theme} selected={initialLocale} preview={setInitialLocale} choose={(value) => {
+          void changePreferences({ locale: value }).catch((failure: unknown) => setError(errorText(failure)));
+        }} error={error} />}
+        {panel === "history" && historyFull && <History mode="full" scopedProfile={state.profileId} initialView={historyView}
+          recentlyClosed={state.recentlyClosed} open={openUrl} restore={(id) => browser("browser.reopen", { id })}
+          close={() => setPanel(null)} />}
+        {panel && panel !== "history" && !profileQuick && <PanelFrame panel={panel} close={() => setPanel(null)} error={error ? t(error) : ""}>
+          <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+            {panel === "commands" && <CommandPalette key={privacyKey} state={state} restricted={restricted}
+              open={openUrl} panel={openPanel} dock={openDock}
+              shortcut={name => { closePanel(); shortcut(name); }}
+              action={(name, payload) => { closePanel(); act(name, payload); }}
+              theme={theme => { closePanel(); void changePreferences({ theme }).catch(failure => setError(errorText(failure))); }} />}
+            {panel === "settings" && <Settings prefs={prefs} update={changePreferences} state={state} initialCategory={panelTarget}
+              browser={browser} openPanel={openPanel} active={active} open={openUrl} leave={() => setPanel(null)}
+              resources={<Resources showAbout={false} />} tabs={tabsPanel} profiles={profiles} />}
+            {panel === "languages" && <Languages prefs={prefs} update={changePreferences} />}
+            {panel === "bookmarks" && <Library browser={browser} open={openUrl} active={browserActive}
+              privateMode={state.privateMode} profile={currentProfile} profileKey={state.profileId} />}
+            {panel === "downloads" && <Downloads browser={browser} targetId={panelTarget} />}
+            {panel === "extensions" && <Extensions currentUrl={state.url} leave={() => setPanel(null)} browser={browser} />}
+            {panel === "ai" && <AiComposer openPanel={openPanel} />}
+            {panel === "ai-models" && <ModelHub open={openUrl} settings language={prefs.aiLanguage} updateLanguage={(aiLanguage) => changePreferences({ aiLanguage })} />}
+            {panel === "research" && !restricted && <div className="stack">
+              <ResearchWorkspace key={state.profileId} state={state} view="all" close={closePanel} />
+              <Research open={openUrl} />
+            </div>}
+            {panel === "recovery" && <RecoveryCenter state={state} close={closePanel} />}
+            {panel === "help" && <Help active={catalog} english={english} openPanel={openPanel} privateMode={state.privateMode} initialTopic={panelTarget} />}
+            {panel === "reader" && <Reader content={reader} close={closePanel} />}
+            {panel === "pdf" && <PdfStudio actions={pdfActions} />}
+            {panel === "privacy" && <Privacy state={state} browser={browser} />}
+            {panel === "workspaces" && <Workspaces browser={browser} />}
+            {panel === "resources" && <Resources />}
+            {panel === "tabs" && tabsPanel}
+          </Suspense>
+        </PanelFrame>}
+      </div>
+    </AiProvider>
+    </WindowVisibleContext.Provider>
+  </LocaleContext.Provider>;
+}
+
+const TabIcon = memo(function TabIcon({ url, favicon }: { url: string; favicon?: string }) {
+  const [failed, setFailed] = useState<string>();
+  if (favicon && favicon !== failed && /^data:image\/(?:png|jpeg|webp|x-icon);base64,[A-Za-z0-9+/=]{1,24576}$/.test(favicon)) {
+    return <img className="favicon" alt="" src={favicon} onError={() => setFailed(favicon)} />;
+  }
+  // Generate a recognizable fallback locally, without fetching site assets from the trusted shell.
+  const host = webUrl(url) && new URL(url).hostname.replace(/^www\./, "");
+  if (!host) return <Icon name="molecule" />;
+  let hue = 0;
+  for (const ch of host) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+  return <span className="favicon favicon-letter" aria-hidden="true" data-initial={host[0].toUpperCase()}
+    style={{ "--site-hue": hue } as CSSProperties} />;
+});
+
+type TabStripProps = {
+  state: BrowserState; vertical?: boolean; select: (id: string) => void; close: (id: string) => void; context: (id: string) => void;
+};
+
+function TabList({ state, ...actions }: TabStripProps) {
+  const { t, locale } = useLocale();
+  const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const list = useRef<HTMLDivElement>(null);
+  const isolated = state.tabs.find(tab => tab.id === state.activeId)?.isolated;
+  const groups = new Map<string, Tab[]>();
+  const pinned: Tab[] = [];
+  for (const tab of state.tabs) {
+    if (isolated && !tab.isolated) continue;
+    if (!matchesSearch(query, locale, [tab.group, tab.url, isHome(tab.url) ? t("New tab") : tab.title])) continue;
+    if (tab.pinned) { pinned.push(tab); continue; }
+    const name = tab.group || "";
+    const rows = groups.get(name) ?? [];
+    rows.push(tab);
+    groups.set(name, rows);
+  }
+  const sections = [...groups].map(([name, rows]) => ({ id: "group-" + name, name: name || t("Ungrouped tabs"), rows }));
+  if (pinned.length) sections.unshift({ id: "pinned", name: t("Pinned tabs"), rows: pinned });
+  return <div className="tab-list" ref={list}>
+    <label className="tab-list-search">
+      <Icon name="search" />
+      <input type="search" aria-label={t("Search tabs")} placeholder={t("Search tabs by title, address or group")} value={query}
+        onChange={event => { setQuery(event.currentTarget.value); setCollapsed(new Set()); }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          const first = list.current?.querySelector<HTMLButtonElement>(".tab-select");
+          if (first && event.key === "Enter") { event.preventDefault(); first.click(); }
+          if (first && event.key === "ArrowDown") { event.preventDefault(); first.focus(); }
+        }} />
+    </label>
+    {!sections.length && <p role="status">{t("No matching items")}</p>}
+    {sections.map(({ id, name, rows }) => <section key={id}>
+      <button type="button" className="tab-group-label" aria-expanded={!collapsed.has(id)} onClick={() => {
+        const next = new Set(collapsed);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        setCollapsed(next);
+      }}><span aria-hidden="true">{collapsed.has(id) ? "▸" : "▾"}</span><bdi>{name}</bdi> <small>{rows.length}</small></button>
+      {!collapsed.has(id) && <TabStrip vertical state={{ ...state, tabs: rows }} {...actions} />}
+    </section>)}
+  </div>;
+}
+
+function TabStrip({ state, vertical, select, close, context }: TabStripProps) {
+  const { t } = useLocale();
+  const tabList = useRef<HTMLDivElement>(null);
+  const activeIndex = state.tabs.findIndex(tab => tab.id === state.activeId);
+  const precedingPins = state.tabs.slice(0, activeIndex).filter(tab => tab.pinned).length;
+  useLayoutEffect(() => {
+    const strip = tabList.current;
+    const current = strip?.querySelector<HTMLElement>('.tab[data-selected="true"]');
+    if (!strip || !current) return;
+    const reveal = () => {
+      if (strip.scrollWidth <= strip.clientWidth && strip.scrollHeight <= strip.clientHeight) return;
+      // Restrict scrolling to the list, including when the list is embedded in Settings.
+      const options = { block: "nearest", inline: "nearest", behavior: "instant", container: "nearest" } as const;
+      current.scrollIntoView(options);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    observer.observe(current);
+    return () => observer.disconnect();
+  }, [state.activeId, activeIndex, precedingPins, vertical]);
+  function keys(event: ReactKeyboardEvent, index: number) {
+    if (event.key === "Delete") { event.preventDefault(); const tab = state.tabs[index]; if (tab) close(tab.id); return; }
+    if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) {
+      event.preventDefault(); const tab = state.tabs[index]; if (tab) context(tab.id); return;
+    }
+    const arrows = vertical ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+    if (![...arrows, "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const backwards = (event.key === arrows[0]) !== (!vertical && document.documentElement.dir === "rtl");
+    const next = event.key === "Home" ? 0 : event.key === "End" ? state.tabs.length - 1 :
+      (index + state.tabs.length + (backwards ? -1 : 1)) % state.tabs.length;
+    const tab = state.tabs[next];
+    if (tab) { select(tab.id); tabList.current?.querySelectorAll<HTMLButtonElement>(".tab-select")[next]?.focus(); }
+  }
+  return <div className={`tab-strip ${vertical ? "vertical" : ""}`} role="tablist" ref={tabList}
+    aria-label={t("Tabs")} aria-orientation={vertical ? "vertical" : "horizontal"}>
+    {state.tabs.map((tab, index) => {
+      const label = isHome(tab.url) ? t("New tab") : tab.title || tab.url;
+      const selected = tab.id === state.activeId;
+      const title = [label, tab.group, tab.muted ? t("Muted") : ""].filter(Boolean).join(" · ");
+      return <div className={`tab ${tab.loading ? "loading" : ""}`} data-selected={selected} data-pinned={Boolean(tab.pinned)} key={tab.id}
+        onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
+        onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); close(tab.id); } }}
+        onContextMenu={(event) => { event.preventDefault(); context(tab.id); }}>
+        <button type="button" role="tab" className="tab-select" aria-selected={selected} aria-controls="browser-content"
+          tabIndex={selected || activeIndex < 0 && index === 0 ? 0 : -1} title={title} onClick={() => select(tab.id)} onKeyDown={(event) => keys(event, index)}>
+          {tab.loading ? <Icon name="orbital" /> : <TabIcon url={tab.url} favicon={tab.favicon} />}
+          {tab.group && <span className="group-dot" aria-label={tab.group} />}
+          {tab.isolated && <span className="tab-access" title={t("Isolated tab")}>◇</span>}
+          <span dir="auto" className="tab-label">{label}</span>
+          {vertical && tab.group && tab.pinned && <small className="tab-group-name" dir="auto">{tab.group}</small>}
+          {!!tab.access?.length && <span className="tab-access" title={t("Media access granted")}>{tab.access.map(k=>k==="microphone"?"MIC":k==="camera"?"CAM":k==="screen"?"SCR":"SYS").join("·")}</span>}
+          {tab.audible && !tab.muted && <span aria-label={t("Sound")}>♫</span>}{tab.muted && <span aria-label={t("Muted")}>◌</span>}
+        </button>
+        <IconButton icon="close" className="tab-close" label={`${t("Close tab")} · ${label}`} tabIndex={-1}
+          onClick={() => close(tab.id)} />
+      </div>;
+    })}
+  </div>;
+}
+
+function Omnibox({ addressRef, url, tabId, privateMode, prefs, onSuggestions, navigate }: {
+  addressRef: React.RefObject<HTMLInputElement | null>; url: string; tabId: string | null; privateMode: boolean;
+  prefs: Pick<Preferences, "addressSuggestions" | "suggestBookmarks" | "suggestHistory">;
+  onSuggestions: (open: boolean) => void; navigate: (value: string) => Promise<void>;
+}) {
+  const { t, locale } = useLocale();
+  const [value, setValue] = useState(url);
+  const [editing, setEditing] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [matches, setMatches] = useState<{ key: string; rows: AddressSuggestion[] }>();
+  const [selected, setSelected] = useState(-1);
+  const [invalid, setInvalid] = useState("");
+  const submission = useRef(0);
+  const request = useRef(0);
+  const focusedTab = useRef(tabId);
+  const [composing, setComposing] = useState(false);
+  const { addressSuggestions, suggestBookmarks, suggestHistory } = prefs;
+  const key = JSON.stringify([value, tabId, url, locale, addressSuggestions, suggestBookmarks, suggestHistory]);
+  const enabled = !privateMode && addressSuggestions && (suggestBookmarks || suggestHistory);
+  const suggestions = enabled && editing && !composing && matches?.key === key ? matches.rows : [];
+  const visible = suggestions.length > 0;
+  const overlay = visible || !!invalid;
+  useEffect(() => { onSuggestions(overlay); return () => onSuggestions(false); }, [overlay, onSuggestions]);
+  function clearInvalid() {
+    ++submission.current;
+    setInvalid("");
+  }
+  useEffect(() => {
+    if (focusedTab.current !== tabId || !editing) {
+      focusedTab.current = tabId;
+      clearInvalid();
+      setValue(url); setTouched(false); setMatches(undefined); setSelected(-1); ++request.current;
+    }
+  }, [url, tabId, editing]);
+  useEffect(() => {
+    const current = ++request.current;
+    setSelected(-1);
+    if (!enabled || !editing || !touched || composing || value.trim().length < 2) {
+      setMatches(undefined); return;
+    }
+    const timer = window.setTimeout(() => {
+      void call("library.suggestions", { query: value }).then(
+        (rows) => { if (current === request.current) setMatches({ key, rows }); },
+        () => { if (current === request.current) setMatches(undefined); },
+      );
+    }, 135);
+    return () => { ++request.current; window.clearTimeout(timer); };
+  }, [value, touched, editing, enabled, key, composing]);
+  function submit(target: string) {
+    if (!target.trim()) return;
+    const id = ++submission.current;
+    ++request.current;
+    setMatches(undefined); setTouched(false); setSelected(-1); setInvalid("");
+    // Leave the entered text available for correction until the browser accepts it.
+    void navigate(target).then(() => {
+      if (id === submission.current) { setEditing(false); addressRef.current?.blur(); }
+    }, (failure: unknown) => {
+      if (id === submission.current) setInvalid(errorText(failure));
+    });
+  }
+  const destination = () => suggestions[selected]?.url ?? suggestions.find(item => item.defaultMatch)?.url ?? value;
+  return <form className="omnibox" role="search" onSubmit={(event) => {
+    event.preventDefault(); if (!composing) submit(destination());
+  }}>
+    {webUrl(url) && !editing ? <button type="button" className="link-button" title={t("Copy clean link")} aria-label={t("Copy clean link")}
+      onClick={()=>void call("browser.security",{op:"copy",id:tabId?.split(":").at(-1),origin:new URL(url).origin}).catch(()=>undefined)}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V3H3v12h2"/></svg></button> : <Icon name="search" />}
+    <input ref={addressRef} dir="ltr" role="combobox" aria-autocomplete="list" aria-expanded={visible}
+      aria-invalid={!!invalid} aria-errormessage={invalid ? "address-error" : undefined}
+      aria-controls={visible ? "address-suggestions" : undefined} aria-activedescendant={visible && selected >= 0 ? `suggestion-${selected}` : undefined}
+      aria-label={t("Address bar")} maxLength={4096} placeholder={t("Search or enter an address")} spellCheck={false}
+      autoCapitalize="off" autoCorrect="off" autoComplete="off" value={value}
+      onCompositionStart={() => { setComposing(true); setMatches(undefined); ++request.current; }}
+      onCompositionEnd={(event) => { setComposing(false); setTouched(true); setValue(event.currentTarget.value); }}
+      onChange={(event) => {
+        clearInvalid();
+        ++request.current; setMatches(undefined); setSelected(-1); setTouched(true); setValue(event.currentTarget.value);
+      }}
+      onFocus={() => setEditing(true)} onBlur={() => { clearInvalid(); setEditing(false); setMatches(undefined); ++request.current; }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || composing) return;
+        if (event.key === "Enter") {
+          event.preventDefault(); submit(destination());
+        } else if (event.key === "Escape" && visible) {
+          event.stopPropagation(); setMatches(undefined); setSelected(-1); ++request.current;
+        } else if (event.key === "Escape" && (invalid || value !== url)) {
+          event.stopPropagation(); clearInvalid(); setTouched(false); setValue(url); event.currentTarget.select();
+        } else if (visible && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          event.preventDefault();
+          const offset = event.key === "ArrowDown" ? 1 : -1;
+          setSelected((previous) => previous < 0 ? offset > 0 ? 0 : suggestions.length - 1 :
+            (previous + offset + suggestions.length) % suggestions.length);
+        }
+      }} />
+    {invalid && <div id="address-error" className="app-error address-error"><ErrorLine error={t(invalid)} /></div>}
+    {visible && <ul className="suggestions" role="listbox" id="address-suggestions">
+      {suggestions.map((item, index) => <li id={`suggestion-${index}`} key={item.url} role="option" aria-selected={index === selected}
+        onPointerDown={(event) => event.preventDefault()} onClick={() => submit(item.url)}>
+        <Icon name={item.source === "bookmark" ? "bookmark" : "history"} />
+        <div><strong dir="auto">{item.title}</strong><span dir="ltr">{item.displayUrl}</span></div>
+        <small className="suggestion-source">{t(item.source === "bookmark" ? "Bookmarks" : "History")}</small>
+      </li>)}
+    </ul>}
+  </form>;
+}
+
+function FindBar({ inputRef, text, setText, run, close, result }: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  text: string; setText: (text: string) => void; run: (text: string, forward: boolean) => void; close: () => void;
+  result?: BrowserState["findResult"];
+}) {
+  const { t } = useLocale();
+  return <form className="find-bar" onSubmit={(event) => { event.preventDefault(); run(text, true); }}>
+    <Icon name="search" /><input ref={inputRef} aria-label={t("Find in page")} placeholder={t("Find in page")} value={text} dir="auto"
+      maxLength={256} onChange={(event) => { const value = event.currentTarget.value; setText(value); run(value, true); }} />
+    {text && result && <output aria-live="polite">{result.activeMatchOrdinal} / {result.matches}</output>}
+    <IconButton icon="back" label={t("Previous match")} disabled={!text} onClick={() => run(text, false)} />
+    <IconButton icon="forward" label={t("Next match")} disabled={!text} onClick={() => run(text, true)} />
+    <IconButton icon="close" label={t("Close")} onClick={close} />
+  </form>;
+}
+
+type MenuAction = (action: string, values?: Record<string, unknown>) => void;
+
+function BrowserMenu({ state, active, close, perform: run, openPanel, find, toggleDock, docked }: {
+  state: BrowserState; active?: Tab; close: () => void; perform: MenuAction; openPanel: (panel: Panel) => void; find: () => void;
+  toggleDock: () => void; docked: boolean;
+}) {
+  const { t } = useLocale();
+  const names: Panel[] = ["history", "downloads", "bookmarks", "extensions", "profiles", "workspaces", "tabs", "reader",
+    "pdf", "privacy", "ai", "ai-models", "research", "languages", "resources", "recovery", "help", "settings"];
+  const button = (icon: IconName, name: string, action: () => void, disabled = false) =>
+    <button role="menuitem" type="button" disabled={disabled} onClick={action}><Icon name={icon} />{t(name)}</button>;
+  return <Menu close={close} label={t("Browser menu")}>
+    {button("new-window", "New window", () => run("browser.window"))}
+    {button("private", "New private window", () => run("browser.window", { privateMode: true }))}
+    {button("private","New isolated tab",()=>run("browser.isolate"))}
+    {button("new-tab", "Reopen closed tab", () => run("browser.reopen"))}
+    {button("search", "Find in page", () => { close(); find(); }, !webUrl(active?.url))}
+    <button type="button" role="menuitem" onClick={() => openPanel("commands")}>
+      <Icon name="terminal" />{t("Search the browser")}<kbd>Ctrl+K</kbd>
+    </button>
+    {button("sidebar", docked ? "Close side panel" : "Open side panel", toggleDock)}
+    <div className="menu-zoom">
+      <span>{t("Site zoom")}</span>
+      <button type="button" role="menuitem" disabled={!active} aria-label={t("Zoom out")} onClick={() => run("browser.tabAction", { id: active?.id, action: "zoom-out" })}>−</button>
+      <button type="button" role="menuitem" disabled={!active} aria-label={t("Reset zoom")} onClick={() => run("browser.tabAction", { id: active?.id, action: "zoom-reset" })}>{Math.round((state.zoom && state.zoom < 10 ? state.zoom * 100 : state.zoom) || 100)}%</button>
+      <button type="button" role="menuitem" disabled={!active} aria-label={t("Zoom in")} onClick={() => run("browser.tabAction", { id: active?.id, action: "zoom-in" })}>+</button>
+    </div>
+    <hr />
+    {names.map((panel) => <button role="menuitem" type="button" key={panel} disabled={state.privateMode && regularPanels.has(panel) ||
+      panel === "recovery" && (state.recoveryEnabled === false || !!active?.isolated || !!state.guestMode) ||
+      panel === "research" && (!!active?.isolated || !!state.guestMode) ||
+      panel === "reader" && !webUrl(active?.url)} onClick={() => openPanel(panel)}><Icon name={panelIcons[panel]} />{t(panelNames[panel])}</button>)}
+    <hr />
+    {button("devtools", "Developer Tools", () => run("browser.tabAction", { id: active?.id, action: "devtools" }), !webUrl(active?.url))}
+  </Menu>;
+}
+
+function TabMenu({ tab, state, close, perform: run }: { tab: Tab; state: BrowserState; close: () => void; perform: MenuAction }) {
+  const { t } = useLocale();
+  const [group, setGroup] = useState(tab.group ?? "");
+  const index = state.tabs.findIndex(({ id }) => id === tab.id);
+  const splitAvailable = Boolean(webUrl(tab.url)) && tab.id !== state.activeId;
+  return <Menu close={close} label={t("Tab actions")} className="tab-menu">
+    <button role="menuitem" type="button" onClick={() => run("duplicate")}>{t("Duplicate tab")}</button>
+    <button role="menuitem" type="button" onClick={() => run("pin")}>{t(tab.pinned ? "Unpin tab" : "Pin tab")}</button>
+    <button role="menuitem" type="button" onClick={() => run("mute")}>{t(tab.muted ? "Unmute tab" : "Mute tab")}</button>
+    <button role="menuitem" type="button" disabled={index <= 0} onClick={() => run("reorder", { index: index - 1 })}>{t("Move earlier")}</button>
+    <button role="menuitem" type="button" disabled={index >= state.tabs.length - 1} onClick={() => run("reorder", { index: index + 1 })}>{t("Move later")}</button>
+    <button role="menuitem" type="button" disabled={!splitAvailable && !state.splitId} onClick={() => run(state.splitId ? "unsplit" : "split")}>
+      {t(state.splitId ? "Close split view" : "Split with this tab")}
+    </button>
+    <form className="stack" onSubmit={(event) => { event.preventDefault(); run("group", { group }); }}>
+      <Field label={t("Group name")}><input maxLength={40} value={group} onChange={(event) => setGroup(event.currentTarget.value)} /></Field>
+      <button role="menuitem" type="submit">{t("Apply")}</button>
+    </form>
+  </Menu>;
+}
+
+function Menu({ children, close, label, className = "" }: {
+  children: ReactNode; close: () => void; label: string; className?: string;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const source = document.activeElement as HTMLElement | null;
+    menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    return () => { if (source?.isConnected && document.activeElement === document.body) source.focus(); };
+  }, []);
+  return <div className="menu-layer" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <div className={`browser-menu ${className}`} role="menu" ref={menu} aria-label={label} onKeyDown={(event) => {
+      if (event.target instanceof HTMLInputElement) return;
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const buttons = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? [])];
+      const index = buttons.findIndex((button) => button === document.activeElement);
+      if (!buttons.length) return;
+      const picked = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
+        (index + buttons.length + (event.key === "ArrowDown" ? 1 : -1)) % buttons.length;
+      buttons[picked]?.focus();
+    }}>{children}</div>
+  </div>;
+}
+
+function Modal({ children, label, className }: { children: ReactNode; label: string; className: string }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const last = document.activeElement as HTMLElement | null;
+    (ref.current?.querySelector<HTMLElement>(".command-query input, .panel-tabs .tab-list-search input") ??
+      ref.current?.querySelector<HTMLElement>("button, select, input"))?.focus();
+    return () => { if (last?.isConnected && document.activeElement === document.body) last.focus(); };
+  }, []);
+  return <section ref={ref} role="dialog" aria-modal="true" aria-label={label} className={className} onKeyDown={(event) => {
+    if (event.key !== "Tab") return;
+    const focusable = [...(ref.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"],summary',
+    ) ?? [])].filter((item) => item.getClientRects().length > 0);
+    if (event.shiftKey && document.activeElement === focusable[0]) {
+      event.preventDefault(); focusable.at(-1)?.focus();
+    } else if (!event.shiftKey && document.activeElement === focusable.at(-1)) {
+      event.preventDefault(); focusable[0]?.focus();
+    }
+  }}>{children}</section>;
+}
+
+function PanelFrame({ panel, close, error, children }: { panel: Panel; close: () => void; error: string; children: ReactNode }) {
+  const { t } = useLocale();
+  return <div className={`panel-scrim${panel === "settings" ? " settings-page" : ""}`}
+    onPointerDown={(event) => { if (event.currentTarget === event.target) close(); }}>
+    <Modal key={panel} className={`browser-panel panel-${panel}`} label={t(panelNames[panel])}>
+      <header className="panel-header">
+        <span className="panel-icon"><Icon name={panelIcons[panel]} size={20} /></span><h1>{t(panelNames[panel])}</h1>
+        <IconButton icon="close" label={t("Close")} onClick={close} />
+      </header>
+      <div className="panel-body"><ErrorLine error={error} />{children}</div>
+    </Modal>
+  </div>;
+}
+
+function LanguageOnboarding({ theme, selected, preview, choose, error }: {
+  theme: Theme; selected: string; preview: (locale: string) => void; choose: (locale: string) => void; error: string;
+}) {
+  const { t } = useLocale();
+  return <div className="panel-scrim onboarding-scrim">
+    <Modal className="onboarding" label={t("Choose your language")}>
+      <BrandMark theme={theme} className="hero-mark" />
+      <h1>{t("Welcome to Sapifortis")}</h1>
+      <p>{t("Choose your browser display language.")}</p>
+      <div className="onboard-choices" role="group" aria-label={t("Browser display language")}>
+        {coreLocales.map((id) => <button type="button" lang={id} aria-pressed={selected === id} key={id}
+          onClick={() => preview(id)}>{localeLabels[id]}</button>)}
+      </div>
+      <button type="button" className="primary" onClick={() => choose(selected)}>{t("Continue")}</button>
+      <ErrorLine error={error ? t(error) : ""} />
+    </Modal>
+  </div>;
+}
+
+function Resources({ showAbout = true }: { showAbout?: boolean }) {
+  const { t, locale } = useLocale();
+  const runtime = useData<{ version?: string; arch?: string; versions?: { electron: string; chrome: string } }>("runtime.info", {});
+  const resources = useData<{
+    policy?: string; freeBytes?: number; totalBytes?: number;
+    processes?: { pid: number; type: string; workingSetKiB: number; privateKiB: number; cpuPercent: number }[];
+  }>("resources.status", {}, 2500);
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  return <div className="stack">
+    {showAbout && <section className="settings-card">
+      <h2>{t("About Sapifortis")}</h2>
+      {runtime.data.version && <p dir="ltr">Sapifortis {runtime.data.version} · {runtime.data.arch}</p>}
+      {runtime.data.versions && <p dir="ltr">Electron {runtime.data.versions.electron} · Chromium {runtime.data.versions.chrome}</p>}
+      <UpdateControls />
+      <ErrorLine error={runtime.error} />
+    </section>}
+    <section className="settings-card">
+      <h2>{t("Resource management")}</h2>
+      {resources.data.policy === "automatic" && <p>{t("Automatic")}</p>}
+      {resources.data.freeBytes !== undefined && resources.data.totalBytes !== undefined &&
+        <p>{t("Available memory")} · {byteLabel(resources.data.freeBytes, locale)} / {byteLabel(resources.data.totalBytes, locale)}</p>}
+      <PerformancePanel />
+      {resources.data.processes?.length ? <div className="process-table">
+        <table>
+          <thead><tr><th scope="col">{t("Process")}</th><th scope="col">PID</th><th scope="col">{t("Working set")}</th>
+            <th scope="col">{t("Private memory")}</th><th scope="col">CPU</th></tr></thead>
+          <tbody>{resources.data.processes.map((process) => <tr key={process.pid}>
+            <td>{t(process.type)}</td><td>{process.pid}</td><td>{byteLabel(process.workingSetKiB * 1024, locale)}</td>
+            <td>{byteLabel(process.privateKiB * 1024, locale)}</td><td>{number.format(process.cpuPercent)}%</td>
+          </tr>)}</tbody>
+        </table>
+      </div> : null}
+      <ErrorLine error={resources.error} />
+    </section>
+  </div>;
+}
+
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<App />);
