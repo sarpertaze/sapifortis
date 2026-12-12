@@ -2,9 +2,9 @@ import { lstat, open, unlink } from 'node:fs/promises';
 
 export type PasswordCsvRow = { url: string; username: string; password: string };
 export const maxPasswordCsvBytes = 12 * 1024 * 1024;
-const maxRows = 10_000;
+export const maxPasswordRows = 10_000;
 
-function csvRows(contents: string) {
+function csvRows(contents: string, separator: string) {
   let columns: string[] = [];
   let field = '';
   let state: 'start' | 'plain' | 'quoted' | 'closed' | 'invalid' = 'start';
@@ -12,7 +12,7 @@ function csvRows(contents: string) {
   function record() {
     if (state === 'invalid' || state === 'quoted') records.push(null);
     else if (columns.length || field.trim()) records.push([...columns, field]);
-    if (records.length > maxRows + 1) throw new Error('The password CSV has too many rows.');
+    if (records.length > maxPasswordRows + 1) throw new Error('The password CSV has too many rows.');
     columns = [];
     field = '';
     state = 'start';
@@ -31,7 +31,7 @@ function csvRows(contents: string) {
       continue;
     }
     if (state === 'invalid') continue;
-    if (char === ',') {
+    if (char === separator) {
       columns.push(field);
       field = '';
       state = columns.length < 64 ? 'start' : 'invalid';
@@ -50,21 +50,37 @@ function csvRows(contents: string) {
 
 export function parsePasswordCsv(bytes: Uint8Array) {
   if (bytes.byteLength > maxPasswordCsvBytes) throw new Error('The password CSV exceeds 12 MiB.');
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' :
+    bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
   let contents: string;
-  try { contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-  catch { throw new Error('Select a UTF-8 password CSV file.'); }
-  const rows = csvRows(contents);
-  const header = rows.shift()?.map(column => column.trim().toLowerCase()) ?? [];
-  const urlColumn = header.includes('url') ? 'url' : 'website';
-  const required = [urlColumn, 'username', 'password'];
-  if (required.some(name => header.filter(value => value === name).length !== 1)) {
-    throw new Error('The CSV needs URL, username and password columns.');
-  }
-  const [url, username, password] = required.map(name => header.indexOf(name));
+  try { contents = new TextDecoder(encoding, { fatal: true }).decode(bytes); }
+  catch { throw new Error('Select a UTF-8 or BOM-marked UTF-16 password CSV file.'); }
+  const directive = /^[ \t]*sep=([,;\t])(?:\r\n?|\n)/iu.exec(contents);
+  if (directive) contents = contents.slice(directive[0].length);
+  contents = contents.replace(/^(?:[ \t]*(?:\r\n?|\n))+/u, '');
+  const line = contents.split(/[\r\n]/u, 1)[0];
+  // Infer only from the header. Never guess from delimiters inside a password.
+  const aliases = [
+    ['url', 'website', 'websiteurl', 'site', 'origin', 'loginuri', 'loginurl', 'websitesi', 'webadresi', 'webbplats'],
+    ['username', 'loginusername', 'kullaniciadi', 'anvandarnamn'],
+    ['password', 'loginpassword', 'parola', 'sifre', 'losenord'],
+  ];
+  const matches = (directive ? [directive[1]] : [',', ';', '\t']).flatMap(separator => {
+    const header = csvRows(line, separator)[0]?.map(column => column.toLowerCase().normalize('NFD')
+      .replace(/\p{M}/gu, '').replace(/\u0131/gu, 'i').replace(/[\s_-]/gu, '')) ?? [];
+    const indexes = aliases.map(names => header.flatMap((name, index) => names.includes(name) ? [index] : []));
+    if (indexes.some(group => group.length !== 1)) return [];
+    return [{ separator, header, indexes: indexes.flat() }];
+  });
+  if (matches.length !== 1) throw new Error('The CSV needs URL, username and password columns.');
+  const [{ separator, header, indexes: [url, username, password] }] = matches;
+  const rows = csvRows(contents, separator);
+  rows.shift();
   const entries: PasswordCsvRow[] = [];
   let invalid = 0;
   for (const item of rows) {
-    if (!item || item.length !== header.length) ++invalid;
+    if (!item || item.length > header.length || item.length <= Math.max(url, username, password) ||
+        header.slice(item.length).some(name => !['note', 'notes', ''].includes(name))) ++invalid;
     else entries.push({ url: item[url], username: item[username], password: item[password] });
   }
   return { entries, invalid };

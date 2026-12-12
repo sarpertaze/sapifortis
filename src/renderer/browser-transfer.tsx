@@ -1,3 +1,4 @@
+import { Disclosure } from "./disclosure";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { call, type BrowserProfile } from "./api";
 import { ProfileAvatar, profileLabel } from "./profiles";
@@ -64,11 +65,9 @@ export function TransferDestination({ profile }: { profile?: BrowserProfile }) {
 
 export function BrowserDataTransfer({ profile }: { profile?: BrowserProfile }) {
   const { t } = useLocale();
-  const id = useId();
-  return <section className="settings-card browser-transfer" aria-labelledby={id}>
+  return <Disclosure className="settings-card browser-transfer" initial={false} title={t("Import or export browser data")}>
     <header className="transfer-heading">
-      <div><h2 id={id}>{t("Import or export browser data")}</h2>
-        <p className="muted">{t("Transfer bookmarks and saved passwords for the active profile.")}</p></div>
+      <p className="muted">{t("Transfer bookmarks and saved passwords for the active profile.")}</p>
       <TransferDestination profile={profile} />
     </header>
     <div className="transfer-options">
@@ -81,7 +80,7 @@ export function BrowserDataTransfer({ profile }: { profile?: BrowserProfile }) {
         <PasswordTransfer />
       </section>
     </div>
-  </section>;
+  </Disclosure>;
 }
 
 export function BookmarkTransfer({ profile, showDestination = false }: {
@@ -151,8 +150,8 @@ export function BookmarkTransfer({ profile, showDestination = false }: {
   </div>;
 }
 
-export function PasswordTransfer({ profile, showDestination = false, disabled = false }: {
-  profile?: BrowserProfile; showDestination?: boolean; disabled?: boolean;
+export function PasswordTransfer({ profile, showDestination = false, disabled = false, onImported }: {
+  profile?: BrowserProfile; showDestination?: boolean; disabled?: boolean; onImported?: () => void;
 }) {
   const { t } = useLocale();
   const { pending, failure, run, clearFailure } = useTransferRequest();
@@ -179,7 +178,7 @@ export function PasswordTransfer({ profile, showDestination = false, disabled = 
     setPreview(undefined);
     setReplaceIds([]);
     void run<PasswordImportResult | null>("credentials.importCsvApply", { token, replaceIds }, (result) => {
-      if (result) setImportResult(result);
+      if (result) { setImportResult(result); onImported?.(); }
     });
   }
 

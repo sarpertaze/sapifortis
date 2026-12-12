@@ -3,8 +3,10 @@ import { build as viteBuild } from 'vite';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import './agent-catalog.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+if (process.platform==='win32') await import('./build-agent.mjs');
 const dist = path.join(root, 'dist');
 
 await mkdir(dist, { recursive: true });
@@ -21,7 +23,7 @@ await writeFile(path.join(dist, 'locale-catalog.json'), JSON.stringify({ version
 await Promise.all([
   compile({
     absWorkingDir: root,
-    entryPoints: { main: 'src/main/index.ts', preload: 'src/preload/index.ts', 'translation-worker': 'src/main/translation-worker.ts' },
+    entryPoints: { 'credential-events': 'src/preload/credential-events.ts', main: 'src/main/index.ts', preload: 'src/preload/index.ts', 'translation-worker': 'src/main/translation-worker.ts' },
     bundle: true,
     platform: 'node',
     target: 'node24',

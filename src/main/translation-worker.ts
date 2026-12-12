@@ -77,7 +77,12 @@ function getModel(bergamot: Bergamot, pair: string, directory: string) {
     const vocab = new bergamot.AlignedMemoryList();
     owned.push(vocab);
     const shared = memory('vocab');
-    if (shared) vocab.push_back(shared);
+    if (shared) {
+      vocab.push_back(shared);
+      // Firefox's English-to-Chinese model pins separate source and target vocabularies.
+      const target = memory('targetVocab');
+      if (target) vocab.push_back(target);
+    }
     else {
       const from = memory('srcvocab');
       const to = memory('trgvocab');

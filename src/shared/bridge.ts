@@ -1,5 +1,15 @@
+export interface ModelImportProgress {
+  id: string;
+  filename: string;
+  modelId?: string;
+  phase: 'reading' | 'copying' | 'checking' | 'verifying' | 'complete' | 'existing';
+  bytes: number;
+  total: number;
+}
+
 const actionNames = [
-  'browser.security', 'browser.isolate', 'credentials.health', 'downloads.inspect', 'browser.state', 'browser.viewport', 'browser.open', 'browser.select', 'browser.close',
+  'agent.control',
+  'widgets.read', 'widgets.note', 'browser.security', 'browser.isolate', 'credentials.health', 'downloads.inspect', 'browser.state', 'browser.viewport', 'browser.open', 'browser.select', 'browser.close',
   'browser.navigate', 'browser.back', 'browser.forward', 'browser.reload', 'browser.stop',
   'browser.home', 'browser.reopen', 'browser.find', 'browser.tabAction', 'browser.window', 'browser.reader', 'browser.sitePolicy',
   'browser.recovery', 'browser.performance', 'research.workspace',
@@ -7,17 +17,16 @@ const actionNames = [
   'browser.workspaces.rename', 'browser.workspaces.remove',
   'browser.profiles.create', 'browser.profiles.open', 'browser.profiles.rename',
   'browser.profiles.startup', 'browser.profiles.archive', 'browser.profiles.restore', 'browser.profiles.guest',
-  'extensions.list', 'extensions.install', 'extensions.permission', 'extensions.remove', 'extensions.store', 'extensions.open',
+  'extensions.list', 'extensions.forgetDebuggerSite', 'extensions.install', 'extensions.permission', 'extensions.remove', 'extensions.store', 'extensions.open',
   'extensions.closeSidePanel', 'extensions.capabilities', 'extensions.command',
   'downloads.list', 'downloads.add', 'downloads.pause', 'downloads.resume', 'downloads.cancel',
   'downloads.reveal', 'downloads.open',
-  'ai.models', 'ai.search', 'ai.import', 'ai.download', 'ai.remove', 'ai.select', 'ai.settings', 'ai.run', 'ai.stop', 'ai.apply',
-  'ai.pickImage', 'ai.catalogAdd', 'ai.verify', 'ai.pause', 'ai.resume', 'ai.cancel', 'ai.unload',
+  'bilgeulak.status', 'bilgeulak.settings', 'bilgeulak.ask', 'bilgeulak.confirm', 'bilgeulak.cancel', 'bilgeulak.panelReady',
   'library.history', 'library.bookmarks', 'library.suggestions', 'library.hasBookmark', 'library.addBookmark', 'library.moveBookmark', 'library.removeBookmark', 'library.clearHistory', 'library.removeHistory',
   'library.import', 'library.export', 'library.previewRestore', 'library.restore',
   'library.folders', 'library.importBookmarks', 'library.exportBookmarks', 'library.rollback',
   'library.edgeBookmarkProfiles', 'library.importEdgeBookmarks',
-  'credentials.list', 'credentials.settings', 'credentials.savePassword', 'credentials.removePassword',
+  'credentials.reveal', 'credentials.copy', 'credentials.list', 'credentials.settings', 'credentials.savePassword', 'credentials.removePassword',
   'credentials.saveAddress', 'credentials.removeAddress', 'credentials.addExclusion', 'credentials.removeExclusion',
   'credentials.suggestions', 'credentials.fill', 'credentials.capture',
   'credentials.importCsvPreview', 'credentials.importCsvApply', 'credentials.exportCsv',
@@ -25,12 +34,13 @@ const actionNames = [
   'prefs.read', 'prefs.update', 'locale.list', 'locale.install', 'locale.remove', 'locale.strings',
   'documents.openPdf', 'documents.savePdf', 'documents.pdfDirty', 'documents.reader',
   'translation.status', 'translation.translate', 'translation.install', 'translation.remove',
-  'runtime.info', 'runtime.checkUpdates', 'runtime.openRelease', 'system.defaultApps',
+  'runtime.info', 'runtime.checkUpdates', 'runtime.openRelease', 'system.defaultApps', 'system.signInOptions',
 ] as const;
 
 const channelNames = [
-  'browser.state', 'downloads.state', 'ai.delta', 'ai.state', 'ai.models', 'locale.state', 'prefs.state',
-  'extensions.state', 'translation.state', 'privacy.state', 'research.state', 'browser.command', 'browser.splitFocus', 'credentials.state', 'library.historyChanged', 'library.state',
+  'agent.state',
+  'browser.state', 'downloads.state', 'bilgeulak.state', 'locale.state', 'prefs.state',
+  'extensions.state', 'translation.state', 'privacy.state', 'research.state', 'browser.command', 'browser.splitFocus', 'credentials.state', 'credentials.hint', 'library.historyChanged', 'library.state',
 ] as const;
 
 export type BridgeAction = typeof actionNames[number];

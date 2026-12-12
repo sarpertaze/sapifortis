@@ -1,3 +1,4 @@
+import { Disclosure } from "./disclosure";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, receive, type BrowserState, type Visit } from "./api";
 import { searchText as normalize, webUrl } from "./logic";
@@ -171,8 +172,7 @@ export function History({ mode, scopedProfile, recentlyClosed = [], close, fullP
       </> : <>
         {!visits && !error && <p className="history-empty" role="status">{t("Loading…")}</p>}
         {visits && !shown.length && <p className="history-empty">{t(query ? "No matching items" : "No browsing history")}</p>}
-        {groups.map(([day, rows]) => <div className="history-day" key={day}>
-          <h2>{dayLabel(day)}</h2>
+        {groups.map(([day, rows]) => <Disclosure className="history-day" key={day + (query ? "-filtered" : "")} title={dayLabel(day)} count={rows.length}>
           <ul className="history-rows">
             {rows.map(row => <li key={idOf(row)} className="history-row" data-selected={chosen.has(idOf(row))}>
               {!quick && <input type="checkbox" checked={chosen.has(idOf(row))} disabled={busy}
@@ -186,7 +186,7 @@ export function History({ mode, scopedProfile, recentlyClosed = [], close, fullP
               <IconButton icon="close" label={t("Remove from history")} disabled={busy} onClick={() => { void remove([row]); }} />
             </li>)}
           </ul>
-        </div>)}
+        </Disclosure>)}
         {shown.length < total && <button type="button" className="history-more" onClick={() => setLimit(limit + pageSize)}>
           {t("Show more history")}
         </button>}

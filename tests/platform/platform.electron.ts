@@ -18,7 +18,7 @@ import { verifySidePanels } from './side-panel.electron';
 type BrowserState = { url: string; activeId: string; error?: string; splitId?: string; vertical?: boolean; htmlFullscreen: boolean;
   pageVisible: boolean; chromeOverlay: boolean; tabs: { id: string; url: string; title: string; muted: boolean }[];
   findResult?: { matches: number } };
-type ExtensionState = { id: string; token?: string; running?: boolean; mode?: string; loadable?: boolean; scopeExpansion?: string[];
+type ExtensionState = { id: string; debuggerGrants?: [string,string][]; token?: string; running?: boolean; mode?: string; loadable?: boolean; scopeExpansion?: string[];
   version?: string; packageHash?: string; publisher?: boolean; limitation?: string; compatibility?: ExtensionCompatibilityReport };
 
 const root = resolve(process.env.SAPIFORTIS_TEST_PLATFORM_ROOT ?? '');
@@ -80,6 +80,10 @@ const storeFixtureHosts = new Set(['translate.google.com', 'translate.googleapis
 
 function blockStoreFixtureRequest(details: Electron.OnBeforeRequestListenerDetails) {
   const url = new URL(details.url);
+  if (process.env.SAPIFORTIS_PUBLIC_NAV_PROBE==='1' && ['www.google.com','onedio.com','www.onedio.com','en.wikipedia.org'].includes(url.hostname))
+    return details.method!=='GET' && details.method!=='HEAD';
+  if (process.env.SAPIFORTIS_MATHOPOLIS_PROBE === '1' && url.origin === 'https://mathopolis.com')
+    return details.method !== 'GET' && !(['/questions/qdb-get.php','/api/do/'].includes(url.pathname) && details.method === 'POST');
   return ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) &&
     url.hostname !== '127.0.0.1' && !storeFixtureHosts.has(url.hostname);
 }
@@ -148,6 +152,36 @@ async function run() {
       const localChat = process.env.SAPIFORTIS_TEST_CHATGPT_CRX;
       if (localChat) {
         const id = 'hehggadaopoacecdllhhajmbjkdcmajg';
+        if (process.env.SAPIFORTIS_TEST_CHAT_RESTART === '1') {
+          await waitForPage('Fixture one');
+          await eventually(async () => (await row(id))?.running, Boolean, 'restored ChatGPT');
+          assert.deepEqual((await row(id))?.debuggerGrants,[[site.origin,'control']]);
+          let prompts = 0;
+          const originalDialog = dialog.showMessageBox;
+          dialog.showMessageBox = async () => { prompts++; return {response:0,checkboxChecked:false}; };
+          try {
+            await call('extensions.open',{id,surface:'sidebar'});
+            const restoredPanel = await eventually(() => window.contentView.children.find((v): v is WebContentsView =>
+              v instanceof WebContentsView && v.webContents.getURL() === 'chrome-extension://' + id + '/codex-work-sidepanel.html'), Boolean,'restored panel');
+            const tab = JSON.stringify({tabId:page()!.id});
+            await restoredPanel!.webContents.executeJavaScript(`chrome.debugger.attach(${tab},'1.3')`);
+            assert.equal(page()?.debugger.isAttached(),true);
+            assert.equal(prompts,0);
+            if (process.env.SAPIFORTIS_TEST_CHAT_UNLOAD === '1') {
+              assert.ok(hiddenTestWindow);
+              page()!.session.extensions.removeExtension(id);
+              await eventually(()=>page()?.debugger.isAttached(),attached=>attached===false,'runtime unload detaches debugger');
+              assert.equal((await row(id))?.running,false);
+              console.log('External unload revoked live sidebar control');
+              return;
+            }
+            await call('extensions.permission',{id,mode:'off'});
+            assert.equal(page()?.debugger.isAttached(),false);
+            assert.deepEqual((await row(id))?.debuggerGrants,[]);
+            console.log('ChatGPT restart, no second prompt and disable passed');
+          } finally { dialog.showMessageBox = originalDialog; }
+          return;
+        }
         const picker = dialog.showOpenDialog;
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [resolve(localChat)] });
         const candidate = await call('extensions.install', { source: 'store-crx',
@@ -174,6 +208,243 @@ async function run() {
           await Promise.all([call('extensions.open', { id, surface: 'sidebar' }),
             wait(100).then(() => call('browser.viewport', viewport))]);
           const visible = await eventually(panel, Boolean, step);
+          if (step === 'home') {
+            const probe = await visible!.webContents.executeJavaScript(`Promise.race([
+              chrome.runtime.sendMessage('fixture-kernel'), new Promise(r => setTimeout(() => r('timeout'), 10000))
+            ])`);
+            assert.deepEqual(probe, { tab: false, method: 'isBrowserElicitationEnabled' });
+            await visible!.webContents.executeJavaScript('chrome.offscreen.closeDocument()');
+            console.log('ChatGPT offscreen kernel connected without synthetic tab');
+          }
+          if (step === 'web') {
+            await waitForPage('Fixture one');
+            assert.equal(new URL(page()!.getURL()).origin, site.origin);
+            const run = (source: string) => visible!.webContents.executeJavaScript(source);
+            const target = JSON.stringify({tabId: page()!.id});
+            let consent = 0, prompts = 0, remember = true;
+            dialog.showMessageBox = async (_w: BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+              if (options?.title !== 'Extension debugger') return {response:0, checkboxChecked:false};
+              assert.ok(options.checkboxLabel);
+              assert.equal(options.checkboxChecked,false);
+              prompts++;
+              return {response:consent,checkboxChecked:remember};
+            };
+            const attach = () => run(`chrome.debugger.attach(${target}, '1.3')`);
+            const detach = () => run(`chrome.debugger.detach(${target})`);
+            const dispatchKey = (params: Record<string, unknown>) =>
+              run(`chrome.debugger.sendCommand(${target}, 'Input.dispatchKeyEvent', ${JSON.stringify(params)})`);
+            const typeText = async (text: string) => {
+              for (const key of text) {
+                await dispatchKey({type:'rawKeyDown',key,windowsVirtualKeyCode:0});
+                await dispatchKey({type:'char',key,text:key,unmodifiedText:key});
+                await dispatchKey({type:'keyUp',key,windowsVirtualKeyCode:0});
+              }
+            };
+            const forget = () => call('extensions.forgetDebuggerSite',{id, origin:site.origin});
+            try {
+              await assert.rejects(run(`chrome.debugger.attach(${target}, '1.3')`));
+              consent = 1;
+              remember = false;
+              await attach();
+              await detach();
+              assert.equal(prompts,2);
+              remember = true;
+              await run(`chrome.debugger.attach(${target}, '1.3')`);
+              await assert.rejects(run(`chrome.debugger.sendCommand(${target}, 'Input.insertText', {text:'x'})`));
+              await run(`chrome.debugger.detach(${target})`);
+              consent = 2;
+              await attach();
+              assert.equal(prompts,3);
+              await assert.rejects(run(`chrome.debugger.sendCommand(${target}, 'Input.insertText', {text:'x'})`));
+              const focusTab = () => run(`chrome.debugger.sendCommand(${target}, 'Emulation.setFocusEmulationEnabled', {enabled:true})`);
+              await assert.rejects(focusTab(), /read-only/);
+              await assert.rejects(dispatchKey({type:'char',key:'x',text:'x'}), /read-only/);
+              const navigateTwo = () => run(`chrome.debugger.sendCommand(${target},'Page.navigate',{url:${JSON.stringify(site.origin+'/two')}})`);
+              await assert.rejects(navigateTwo(), /read-only/);
+              await forget();
+              assert.equal(page()?.debugger.isAttached(),false);
+              await content(`document.body.innerHTML = '<button style="position:fixed;inset:0 auto auto 0;width:100px;height:60px">Circle</button>';
+                document.querySelector('button').onclick = e => document.body.dataset.clicked = String(e.isTrusted); void 0`);
+              const answer = await run(`(async () => {
+                const target = ${target};
+                await chrome.debugger.attach(target, '1.3');
+                const send = (method, params = {}) => chrome.debugger.sendCommand(target, method, params);
+                await send('Page.enable');
+                await send('Target.setAutoAttach', {autoAttach:true,flatten:true,waitForDebuggerOnStart:false,filter:[{type:'iframe',exclude:false}]});
+                await send('Runtime.enable');
+                const {result} = await send('Runtime.evaluate', {expression:'document.body.innerText',returnByValue:true});
+                for (const type of ['mousePressed','mouseReleased'])
+                  await send('Input.dispatchMouseEvent', {type,x:25,y:25,button:'left',clickCount:1});
+                return result.value;
+              })()`);
+              assert.equal(answer, 'Circle');
+              assert.equal(await content('document.body.dataset.clicked'), 'true');
+              await content(`document.body.innerHTML='<div id="adiv0" style="position:fixed;left:10px;top:100px;width:240px;height:60px">First</div>';
+                window.steps=[];
+                for(const type of ['mousemove','mousedown','mouseup','click']) document.addEventListener(type,e=>{
+                  if(e.target.id !== 'adiv0') return;
+                  window.steps.push(type+':'+e.isTrusted);
+                  if(type==='click') {const d=e.target.cloneNode(true);d.textContent=e.target.textContent==='First'?'Second':'Done';e.target.replaceWith(d);}
+                });void 0`);
+              visible!.webContents.focus();
+              const originalFocus = await content('document.hasFocus()');
+              await assert.rejects(attach(), /Another debugger/);
+              await assert.rejects(run(`chrome.debugger.sendCommand(${target}, 'Emulation.setFocusEmulationEnabled', {enabled:1})`));
+              await focusTab();
+              assert.equal(await content('document.hasFocus()'), true);
+              for (const stage of ['Second','Done']) {
+                if (stage === 'Done') {
+                  await detach();
+                  await eventually(() => content('document.hasFocus()'), value => value === originalFocus, 'restore focus after disconnect');
+                  await assert.rejects(focusTab(), /Debugger is not attached/);
+                  await attach();
+                  await focusTab();
+                }
+                for (const type of ['mouseMoved','mousePressed','mouseReleased']) {
+                  const params = {type,x:125,y:130,button:type==='mouseMoved'?'none':'left',buttons:type==='mousePressed'?1:0,clickCount:type==='mouseMoved'?0:1};
+                  await Promise.race([
+                    run(`chrome.debugger.sendCommand(${target},'Input.dispatchMouseEvent',${JSON.stringify(params)})`),
+                    wait(2500).then(() => { throw new Error('Mouse dispatch timed out: ' + type); }),
+                  ]);
+                }
+                assert.equal(await content('document.querySelector("#adiv0").textContent'),stage);
+              }
+              assert.equal(await content('steps.filter(s=>s==="click:true").length'),2);
+              await content(`document.body.innerHTML='<textarea name="q"></textarea>';
+                const q=document.querySelector('textarea');
+                q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();q.dataset.enter=String(e.isTrusted)}};
+                q.focus();void 0`);
+              await typeText('onedio çöz');
+              assert.equal(await content('document.activeElement.value'),'onedio çöz');
+              for (const type of ['keyDown','keyUp']) {
+                await dispatchKey({type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+              }
+              assert.equal(await content('document.activeElement.dataset.enter'),'true');
+              for (const invalid of [{commands:['paste']},{commands:['selectAll']},{modifiers:2},{modifiers:4},{isSystemKey:true},{text:'\u0016'},
+                {key:'z',code:'KeyV',modifiers:2,windowsVirtualKeyCode:90},{key:'y',code:'KeyY',modifiers:10,windowsVirtualKeyCode:89},
+                {windowsVirtualKeyCode:112},{type:'invalid'}]) {
+                await assert.rejects(dispatchKey({type:'keyDown',key:'v',code:'KeyV',windowsVirtualKeyCode:86,...invalid}), /Unsupported keyboard/);
+              }
+              assert.equal(await content('document.activeElement.value'),'onedio çöz');
+              for (const type of ['rawKeyDown','keyUp']) {
+                await dispatchKey({type,key:'a',code:'KeyA',windowsVirtualKeyCode:65,modifiers:2});
+              }
+              await typeText('quiz');
+              assert.equal(await content('document.activeElement.value'),'quiz');
+              console.log('Sidebar keyboard typed Turkish text and dispatched a trusted Enter');
+              if (process.env.SAPIFORTIS_INPUT_PROBE === '1') {
+                assert.ok(hiddenTestWindow);
+                const probe = await readFile('tests/platform/sidebar-input.mjs','utf8');
+                const input = await run(`(${probe.replace('export async function', 'async function')})(
+                  (method, params) => chrome.debugger.sendCommand(${target}, method, params))`);
+                console.log('INPUT_PROBE '+JSON.stringify(input));
+                for (const [name,result] of Object.entries(input.quality)) assert.equal(result,true,name);
+              }
+              await assert.rejects(run(`chrome.debugger.sendCommand({... ${target},sessionId:'foreign'}, 'Page.getFrameTree')`));
+              await assert.rejects(run(`chrome.debugger.sendCommand(${target}, 'Network.getAllCookies')`));
+              assert.equal(prompts,4);
+              consent = 0;
+              const goBackToOne = async () => {
+                await call('browser.navigate',{url:site.origin+'/one'});
+                await waitForPage('Fixture one');
+                await attach();
+              };
+              await call('browser.navigate',{url:site.origin+'/two'});
+              await waitForPage('Fixture two');
+              assert.equal(page()?.debugger.isAttached(),false);
+              console.log('N01 native committed two, detached');
+              await assert.rejects(navigateTwo(), /not attached/);
+              await assert.rejects(dispatchKey({type:'char',key:'x',text:'x'}), /not attached/);
+              await goBackToOne();
+              const result = await navigateTwo() as {frameId:string};
+              assert.ok(result.frameId);
+              await waitForPage('Fixture two');
+              assert.equal(page()?.debugger.isAttached(),false);
+              await attach();
+              const read = await run(`chrome.debugger.sendCommand(${target},'Runtime.evaluate',{expression:'document.title',returnByValue:true})`) as {result:{value:string}};
+              assert.equal(read.result.value,'Fixture two');
+              console.log('N01 sidebar committed two, detached, reattached and read Fixture two');
+              await goBackToOne();
+              for (const invalid of [{url:'file:///C:/unavailable'},{url:'javascript:void(0)'},{url:site.origin,headers:{}},
+                {url:'https://user@example.org/'}]) {
+                await assert.rejects(run(`chrome.debugger.sendCommand(${target},'Page.navigate',${JSON.stringify(invalid)})`));
+              }
+              assert.equal(page()?.getTitle(),'Fixture one');
+              if (process.env.SAPIFORTIS_PUBLIC_NAV_PROBE==='1') {
+                assert.ok(hiddenTestWindow);
+                for (const destination of ['https://www.google.com/','https://onedio.com/','https://en.wikipedia.org/wiki/Solar_System']) {
+                  const prior=dialog.showMessageBox;
+                  const origin=new URL(destination).origin;
+                  const googleInput = process.env.SAPIFORTIS_GOOGLE_INPUT_PROBE === '1' && origin === 'https://www.google.com';
+                  dialog.showMessageBox=async (_win:BaseWindow|Electron.MessageBoxOptions,opts?:Electron.MessageBoxOptions)=>({
+                    response:opts?.title==='Sapifortis Browser' && opts.detail?.endsWith('→ '+origin) ? 1 :
+                      opts?.title==='Extension debugger' && opts.detail?.startsWith(origin+'\n') ? (googleInput ? 2 : 1) : 0,checkboxChecked:false});
+                  const start=Date.now();
+                  try {
+                    const moved=await run(`chrome.debugger.sendCommand(${target},'Page.navigate',{url:${JSON.stringify(destination)}})`)
+                      .then(()=>true,()=>false);
+                    await eventually(()=>page()?.isLoadingMainFrame(),v=>v===false,'public navigation ready',300);
+                    const final=new URL(page()!.getURL()).origin;
+                    const detached=!page()!.debugger.isAttached();
+                    if (googleInput) assert.ok(moved && detached && final===origin, 'Google search page unavailable at '+final);
+                    let read=false;
+                    if (moved && detached && final===origin) {
+                      await attach();
+                      const result=await run(`chrome.debugger.sendCommand(${target},'Accessibility.getFullAXTree',{})`);
+                      read=!!result.nodes?.length;
+                      if (googleInput) {
+                        await focusTab();
+                        const point = await content(`(() => {
+                          const q = document.querySelector('textarea[name=q],input[name=q]');
+                          if (!q || q.value) return null;
+                          const box = q.getBoundingClientRect();
+                          const x = box.left + box.width/2, y = box.top + box.height/2;
+                          return document.elementFromPoint(x,y) === q ? {x,y} : null;
+                        })()`);
+                        assert.ok(point, 'Google search field missing or covered');
+                        for (const type of ['mousePressed','mouseReleased']) {
+                          const click = {type,...point,button:'left',clickCount:1};
+                          await run(`chrome.debugger.sendCommand(${target},'Input.dispatchMouseEvent',${JSON.stringify(click)})`);
+                        }
+                        assert.equal(await content('document.activeElement.matches("textarea[name=q],input[name=q]")'),true);
+                        await typeText('onedio');
+                        assert.equal(await content('document.activeElement.value'),'onedio');
+                        console.log('Google search field received onedio without submission');
+                      }
+                      await detach();
+                    }
+                    console.log('N09 sidebar',JSON.stringify({origin,final,moved,detached,read,elapsed:Date.now()-start,
+                      consent:/consent|captcha|robot/i.test(page()!.getTitle())}));
+                  } finally {
+                    dialog.showMessageBox=prior;
+                    await goBackToOne();
+                  }
+                }
+              }
+              await detach();
+              await attach();
+              await run(`chrome.debugger.sendCommand(${target}, 'Page.enable')`);
+              assert.equal(prompts,4);
+              const controlled = page()!;
+              await call('browser.open');
+              assert.equal(controlled.debugger.isAttached(), false);
+              await assert.rejects(dispatchKey({type:'char',key:'x',text:'x'}), /not authorized/);
+              await call('browser.select', { id: original });
+              assert.equal(page(), controlled);
+              assert.equal(controlled.debugger.isAttached(), false);
+              await attach();
+              assert.equal(prompts,4);
+              await forget();
+              await assert.rejects(attach());
+              assert.equal(prompts,5);
+              assert.deepEqual((await row(id))?.debuggerGrants,[]);
+              consent = 2;
+              await attach();
+              assert.deepEqual((await row(id))?.debuggerGrants,[[site.origin,'control']]);
+              await detach();
+              console.log('ChatGPT one-time, remembered read/control, tab switch and revocation passed');
+            } finally { dialog.showMessageBox = confirm; }
+          }
           assert.equal((await state()).activeId, before.activeId);
           assert.equal((await state()).url, before.url);
           await call('extensions.open', { id, surface: 'sidebar' });
@@ -192,6 +463,70 @@ async function run() {
             await call('browser.navigate', { url: new URL('/two', site).href });
             await waitForPage('Fixture two');
           }
+        }
+        if (process.env.SAPIFORTIS_MATHOPOLIS_PROBE === '1') {
+          assert.ok(hiddenTestWindow);
+          await call('browser.navigate',{url:'https://mathopolis.com/questions/q.html?year=A2&s=Linear%20Equations&t=quiz'});
+          await waitForPage('Question');
+          await wait(1500);
+          await eventually(()=>content('!!document.querySelector("#adiv0") && !!document.querySelector("#adiv0").innerText.trim() && document.querySelectorAll(\'#content a[href$="#"]\').length>=2'),Boolean,'Mathopolis layout');
+          await wait(1400);
+          await call('extensions.open',{id,surface:'sidebar'});
+          const visible = await eventually(panel, Boolean, 'Mathopolis sidebar');
+          await wait(400);
+          const target = JSON.stringify({tabId:page()!.id});
+          const run = (source: string)=> visible!.webContents.executeJavaScript(source);
+          const confirm=dialog.showMessageBox;
+          let promptCount=0;
+          dialog.showMessageBox=async (_w:BaseWindow | Electron.MessageBoxOptions, opts?:Electron.MessageBoxOptions)=>{
+            if(opts?.title==='Extension debugger' && opts.detail?.startsWith('https://mathopolis.com\n')){
+              promptCount++;return {response:2,checkboxChecked:true};
+            }
+            return {response:0,checkboxChecked:false};
+          };
+          try {
+            await content(`window.probeHits=[];window.addEventListener("click",e=>{
+              const target=e.target.closest(".answer");
+              if(target){ e.preventDefault(); e.stopImmediatePropagation(); window.probeHits.push([target.id,e.isTrusted]); }
+            },true);void 0`);
+            await content('window.firstProbeText=document.querySelector("#content").innerText;void 0');
+            for(const n of [1,2]){
+              await content(`document.querySelectorAll('#content a[href$="#"]')[${n-1}].click();void 0`);
+              if(n===2) await eventually(()=>content('window.firstProbeText!==document.querySelector("#content").innerText && document.querySelector("#adiv0").textContent.trim().length>1'), Boolean,'Mathopolis question changed');
+              await wait(450);
+              const dims=await content(`(()=>{const r=document.querySelector('#adiv0').getBoundingClientRect();return [innerWidth,innerHeight,r.x,r.y,r.width,r.height,document.querySelectorAll('#content a[href$="#"]').length]})()`);
+              console.log('MATH layout',n, JSON.stringify(dims));
+              await run(`chrome.debugger.attach(${target},'1.3')`);
+              const send=async (method:string,params:Record<string,unknown>={})=>run(`chrome.debugger.sendCommand(${target},${JSON.stringify(method)},${JSON.stringify(params)})`);
+              try {
+                visible!.webContents.focus();
+                await send('Emulation.setFocusEmulationEnabled',{enabled:true});
+                assert.equal(await content('document.hasFocus()'),true);
+                await send('Page.enable');
+                await send('Runtime.enable');
+                const root=await send('DOM.getDocument',{depth:0});
+                const point=await send('Runtime.evaluate',{expression:'document.querySelector("#adiv0")'});
+                const node=await send('DOM.describeNode',{objectId:point.result.objectId});
+                const backendNodeId=node.node.backendNodeId;
+                await send('DOM.scrollIntoViewIfNeeded',{backendNodeId});
+                const quad=(await send('DOM.getContentQuads',{backendNodeId})).quads[0];
+                const x=(quad[0]+quad[4])/2, y=(quad[1]+quad[5])/2;
+                const hit=await send('DOM.getNodeForLocation',{x:Math.round(x),y:Math.round(y)});
+                console.log('MATH target',n,x,y,!!hit.backendNodeId,!!root.root);
+                for (const type of ['mouseMoved','mousePressed','mouseReleased']){
+                  const start=Date.now();
+                  await send('Input.dispatchMouseEvent',{type,x,y,button:type==='mouseMoved'?'none':'left',buttons:type==='mousePressed'?1:0,clickCount:type==='mouseMoved'?0:1});
+                  console.log('MATH event',n,type,Date.now()-start);
+                }
+              } finally {await run(`chrome.debugger.detach(${target})`);}
+              console.log('MATH captured',JSON.stringify(await content('window.probeHits')));
+              assert.deepEqual(await content('window.probeHits'),Array.from({length:n},()=>['adiv0',true]));
+            }
+            assert.equal(promptCount,1);
+            await call('extensions.forgetDebuggerSite',{id,origin:'https://mathopolis.com'});
+            console.log('MATH second question changed, one consent, no answer submitted');
+          } finally {dialog.showMessageBox=confirm;}
+          await call('extensions.closeSidePanel');
         }
         await call('browser.isolate');
         await assert.rejects(call('extensions.open', { id, surface: 'sidebar' }), /regular web tab/);

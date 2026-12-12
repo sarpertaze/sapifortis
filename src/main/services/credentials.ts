@@ -1,12 +1,14 @@
+import type { PasswordConsent } from '../windows-consent';
+import { showCredentialPopup, type PopupHost } from './credential-popup';
 import { health } from '../platform/security-policy';
-import { app, dialog, safeStorage, type BaseWindow, type WebFrameMain } from 'electron';
+import { app, clipboard, ClipboardItem, dialog, safeStorage, type BaseWindow, type WebFrameMain } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { credentialForm, type AddressFields } from './credential-form.js';
 import type { BrowserDataStore } from './data-store.js';
 import type { ServiceContext } from './downloads.js';
-import { readPasswordCsv, writePasswordCsv, type PasswordCsvRow } from './password-csv.js';
+import { maxPasswordRows, readPasswordCsv, writePasswordCsv, type PasswordCsvRow } from './password-csv.js';
 
 type Settings = { offerSave: boolean; fillPasswords: boolean; fillAddresses: boolean };
 type Login = { username: string; password: string };
@@ -21,7 +23,7 @@ type Page = {
   origin: string;
 };
 type Selection = Page & { documentId: number; token: string; expiresAt: number };
-type FormProbe = { documentId: number; login: boolean; address: boolean };
+type FormProbe = { documentId: number; login: boolean; hasPassword: boolean; address: boolean };
 type PreparedImport = { id: string; origin: string; metadata: Buffer; secret: Buffer; replace: boolean };
 type ImportTicket = { token: string; profile: string; vaultVersion: string; expiresAt: number; entries: PreparedImport[];
   duplicate: number; invalid: number };
@@ -30,7 +32,7 @@ const emptySuggestions = { origin: null, pageToken: null, canCapture: false, pas
 const settingKey = 'credential-settings';
 const exclusionKey = 'credential-exclusions';
 const formWorld = 1012;
-const maxRecords = 500;
+const maxAddresses = 500;
 const maxExclusions = 200;
 const importLifetime = 5 * 60_000;
 const promptText = {
@@ -116,7 +118,7 @@ function pageOf(owner: ServiceContext): Page | undefined {
 }
 
 function samePage(left: Page, right: Page | undefined) {
-  return right && left.profile === right.profile && left.frame === right.frame &&
+  return !!right && left.profile === right.profile && left.frame === right.frame &&
     left.contents === right.contents && left.href === right.href;
 }
 
@@ -126,6 +128,8 @@ export class CredentialService {
   private readonly pending = new Map<string, Promise<unknown>>();
   private readonly selections = new WeakMap<BaseWindow, Selection>();
   private readonly selectionRequests = new WeakMap<BaseWindow, object>();
+  private readonly accounts = new WeakMap<Page['contents'], { origin: string; username: string; until: number }>();
+  private readonly observers = new Set<() => void>();
   private readonly prompting = new WeakSet<BaseWindow>();
   private importTickets = new WeakMap<BaseWindow, ImportTicket>();
   private readonly transferring = new WeakSet<BaseWindow>();
@@ -133,7 +137,7 @@ export class CredentialService {
   constructor(private readonly dataRoot: string, private readonly data: BrowserDataStore,
     private readonly notify: (profile: string, event: string, value: unknown) => void,
     private readonly locale?: (profile: string) => Promise<string>,
-    private readonly authorizeExport?: (owner: ServiceContext, locale: string) => Promise<boolean>) {}
+    private readonly authorizePassword?: PasswordConsent) {}
 
   private get db() {
     if (this.closed) throw new Error('The autofill service is closed.');
@@ -199,8 +203,11 @@ export class CredentialService {
   }
 
   private async passwords(profile: string, origin?: string) {
-    return Promise.all(this.rows(profile, 'password', origin).map(async ({ id, origin, metadata }) =>
-      ({ id, origin, username: await this.decode(metadata) })));
+    return Promise.all(this.rows(profile, 'password', origin)
+      .filter(row => !origin || row.secret?.byteLength)
+      .map(async ({ id, origin, metadata, secret }) => ({
+        id, origin, username: await this.decode(metadata), ...(!secret?.byteLength ? { missing: true } : {}),
+      })));
   }
 
   private async addresses(profile: string) {
@@ -231,7 +238,7 @@ export class CredentialService {
   }
 
   private checkCapacity(profile: string, kind: Kind) {
-    if (Number(this.db.prepare('SELECT count(*) AS count FROM autofill WHERE profile=? AND kind=?').get(profile, kind)?.count) >= maxRecords) {
+    if (Number(this.db.prepare('SELECT count(*) AS count FROM autofill WHERE profile=? AND kind=?').get(profile, kind)?.count) >= (kind === 'password' ? maxPasswordRows : maxAddresses)) {
       throw new Error('The saved entry limit was reached.');
     }
   }
@@ -272,6 +279,105 @@ export class CredentialService {
     } catch { return null; }
   }
 
+  private account(page: Page) {
+    const step = this.accounts.get(page.contents);
+    return step && step.origin === page.origin && step.until > Date.now() ? step.username : '';
+  }
+
+  watch(contents: Page['contents'], context: Context, hint: (value: string) => void, host?: PopupHost) {
+    let serial = 0;
+    let close: (() => void) | undefined;
+    const dismiss = () => { ++serial; close?.(); close = undefined; };
+    contents.on('did-start-navigation', dismiss);
+    contents.on('destroyed', dismiss);
+    contents.on('zoom-changed', dismiss);
+    const channel = 'sapifortis:credential-event';
+    const refresh = () => {
+      if (this.closed || contents.isDestroyed()) return;
+      const owner = context();
+      try {
+        const origin = siteOrigin(contents.getURL(), true);
+        const enabled = !owner.privateMode && owner.session === contents.session &&
+          this.settings(owner.profileId).offerSave && !this.exclusions(owner.profileId).includes(origin);
+        if (!enabled) this.accounts.delete(contents);
+        contents.send(channel, enabled);
+      } catch { /* Internal pages have no observer. */ }
+    };
+    this.observers.add(refresh);
+    contents.once('destroyed', () => this.observers.delete(refresh));
+    contents.on('dom-ready', refresh);
+    contents.on('did-finish-load', refresh);
+    contents.on('did-navigate', (_, url) => {
+      hint('');
+      if (this.accounts.get(contents)?.origin !== new URL(url).origin) this.accounts.delete(contents);
+    });
+    contents.ipc.on(channel, (event, action, data) => {
+      if (this.closed || event.senderFrame !== contents.mainFrame) return;
+      dismiss();
+      if (!data) return;
+      const owner = context();
+      const page = pageOf(owner);
+      if (!page || page.contents !== contents) return;
+      if (this.exclusions(page.profile).includes(page.origin)) { hint(''); return; }
+      const settings = this.settings(page.profile);
+      if (action === 'hint') {
+        const save = data.ready && settings.offerSave;
+        const fill = data.login && settings.fillPasswords && this.db.prepare(
+          "SELECT 1 FROM autofill WHERE profile=? AND kind='password' AND origin=? LIMIT 1").get(page.profile, page.origin) ||
+          data.address && settings.fillAddresses && this.db.prepare(
+            "SELECT 1 FROM autofill WHERE profile=? AND kind='address' LIMIT 1").get(page.profile);
+        hint(save ? 'save' : fill ? 'fill' : '');
+        const login = Boolean(data.login && settings.fillPasswords);
+        const address = Boolean(data.address && settings.fillAddresses);
+        if (!host || !host.bounds() || save || !(login || address) || !(fill || data.explicit) ||
+            !data.field || ![data.field.x, data.field.y, data.field.width, data.field.height].every(Number.isFinite)) return;
+        const request = serial;
+        const valid = () => request === serial && !this.closed && samePage(page, pageOf(context())) && host.bounds();
+        void Promise.all([this.suggestions(owner, context), this.transferLocale(page.profile)]).then(([options, lang]) => {
+          const bounds = valid();
+          if (!bounds || !options.pageToken || this.selections.get(owner.window)?.documentId !== data.documentId) return;
+          const labels = {
+            tr: ['Parolalar\u0131 y\u00f6net', 'Form bilgilerini y\u00f6net', 'Kay\u0131tl\u0131 hesap', 'Bu site i\u00e7in kay\u0131t yok'],
+            sv: ['Hantera l\u00f6senord', 'Hantera formul\u00e4ruppgifter', 'Sparat konto', 'Inga sparade uppgifter'],
+            'en-US': ['Manage passwords', 'Manage form information', 'Saved login', 'No saved entries'],
+          }[lang];
+          const rows = [
+            ...(login ? options.passwords.map(p => ({ id: p.id, type: 'password', title: p.username || labels[2],
+              detail: '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' })) : []),
+            ...(address ? options.addresses.map(a => ({ id: a.id, type: 'address', title: a.name,
+              detail: a.email || a.telephone || a.addressLevel2 })) : []),
+          ];
+          if (!rows.length && !data.explicit) return;
+          close = showCredentialPopup(owner.window, contents, bounds, data.field,
+            rows.length ? new URL(page.origin).host : labels[3], rows.map(({title, detail}) => ({title, detail})),
+            labels[login ? 0 : 1], index => {
+              if (!valid()) return;
+              const row = rows[index];
+              if (!row) { host.manage(login); return; }
+              contents.focus();
+              void this.fill(owner, { pageToken: options.pageToken, type: row.type, id: row.id }, context).catch(() => hint('fill'));
+            });
+        }).catch(() => undefined);
+
+      }
+      if (action !== 'commit' || !settings.offerSave || typeof data.username !== 'string' || typeof data.password !== 'string') return;
+      if (!data.password) {
+        if (data.username && data.username.length <= 320) this.accounts.set(contents,
+          { origin: page.origin, username: data.username, until: Date.now() + 180_000 });
+        return;
+      }
+      // A submit can redirect immediately. Pin the offer to the submitting origin and tab.
+      const eligible = () => {
+        const active = context();
+        return !this.closed && !owner.window.isDestroyed() && owner.window.isFocused() &&
+          !active.privateMode && active.profileId === page.profile && active.activeContents === contents &&
+          active.session === owner.session && this.settings(page.profile).offerSave && !this.exclusions(page.profile).includes(page.origin);
+      };
+      void this.confirmLogin(owner, page, data as Login, eligible, true).catch(() => undefined);
+    });
+    return dismiss;
+  }
+
   private async suggestions(owner: ServiceContext, context: Context) {
     const page = pageOf(owner);
     const request = {};
@@ -288,9 +394,12 @@ export class CredentialService {
       settings.fillAddresses && form.address && !excluded ? this.addresses(page.profile) : [],
     ]);
     if (!samePage(page, pageOf(context())) || this.selectionRequests.get(window) !== request) return emptySuggestions;
+    const previousAccount = form.hasPassword && this.account(page);
+    if (previousAccount) passwords.sort((a, b) =>
+      Number(b.username === previousAccount) - Number(a.username === previousAccount));
     const token = randomUUID();
     this.selections.set(window, { ...page, documentId: form.documentId, token, expiresAt: Date.now() + 120_000 });
-    return { origin: page.origin, pageToken: token, canCapture: settings.offerSave && form.login && !excluded, passwords, addresses };
+    return { origin: page.origin, pageToken: token, canCapture: settings.offerSave && form.hasPassword && !excluded, passwords, addresses };
   }
 
   private selection(owner: ServiceContext, input: Record<string, unknown>, context: Context) {
@@ -319,15 +428,19 @@ export class CredentialService {
       }
       await this.requireStorage();
       const binding = { href: page.href, documentId: page.documentId };
-      if (!await this.runPage<FormProbe>(page, { mode: 'probe', ...binding }) || !enabled()) {
+      const probe = await this.runPage<FormProbe>(page, { mode: 'probe', ...binding });
+      if (!probe || !enabled()) {
         throw new Error('The page changed. Open autofill again.');
       }
       const command = type === 'password' && current.secret ?
-        { mode: 'password' as const, ...binding, login: { username: await this.decode(current.metadata), password: await this.decode(current.secret) } } :
+        { mode: 'password' as const, ...binding, login: { username: await this.decode(current.metadata), password: probe.hasPassword ? await this.decode(current.secret) : '' } } :
         { mode: 'address' as const, ...binding, address: addressOf(JSON.parse(await this.decode(current.metadata))) };
       if (!enabled()) throw new Error('Autofill is unavailable for this page.');
       const result = await this.runPage<{ filled: number }>(page, command);
       if (!result) throw new Error('The page changed. Open autofill again.');
+      if (result.filled && command.mode === 'password' && !probe.hasPassword && this.settings(page.profile).offerSave) {
+        this.accounts.set(page.contents, { origin: page.origin, username: command.login.username, until: Date.now() + 180_000 });
+      }
       return result;
     });
   }
@@ -337,14 +450,22 @@ export class CredentialService {
     const eligible = () => this.settings(page.profile).offerSave && !this.exclusions(page.profile).includes(page.origin) &&
       samePage(page, pageOf(context()));
     if (this.prompting.has(owner.window) || !eligible()) return { saved: false };
+    const raw = await this.runPage<Login>(page, { mode: 'capture', href: page.href, documentId: page.documentId });
+    return raw ? this.confirmLogin(owner, page, raw, eligible, false) : { saved: false };
+  }
+
+  private async confirmLogin(owner: ServiceContext, page: Page, raw: Login, eligible: () => boolean, automatic: boolean) {
+    if (this.prompting.has(owner.window) || !eligible()) return { saved: false };
     this.prompting.add(owner.window);
     try {
+      const login = loginOf({ username: raw.username || this.account(page), password: raw.password });
       await this.requireStorage();
       if (!eligible()) return { saved: false };
-      const raw = await this.runPage<Login>(page, { mode: 'capture', href: page.href, documentId: page.documentId });
-      if (!raw || !eligible()) return { saved: false };
-      const login = loginOf(raw);
       const existing = (await this.passwords(page.profile, page.origin)).find(account => account.username === login.username);
+      if (automatic && existing) {
+        const prior = this.row(page.profile, 'password', existing.id);
+        if (prior?.secret && await this.decode(prior.secret) === login.password) return { saved: false };
+      }
       const language = await this.locale?.(page.profile).catch(() => 'en-US');
       const labels = language === 'tr' || language === 'sv' ? promptText[language] : promptText['en-US'];
       if (!eligible()) return { saved: false };
@@ -432,9 +553,13 @@ export class CredentialService {
           if (prior?.secret && await this.decode(prior.secret) === password) { ++duplicate; continue; }
           if (prior) conflicts.push({ id: prior.id, site: origin, username });
           else ++added;
-          if (existingRows.length + added > maxRecords) throw new Error('The CSV exceeds the available password capacity in this profile.');
-          entries.push({ id: prior?.id ?? randomUUID(), origin, replace: Boolean(prior),
-            metadata: await this.encode(username), secret: await this.encode(password) });
+          if (existingRows.length + added > maxPasswordRows) throw new Error('The CSV exceeds the available password capacity in this profile.');
+          const metadata = await this.encode(username);
+          const secret = await this.encode(password);
+          if (!secret.length || await this.decode(secret) !== password || await this.decode(metadata) !== username) {
+            throw new Error('Password import verification failed.');
+          }
+          entries.push({ id: prior?.id ?? randomUUID(), origin, replace: Boolean(prior), metadata, secret });
         }
         this.assertTransferScope(owner, context);
         const token = randomUUID();
@@ -451,10 +576,11 @@ export class CredentialService {
     if (!ticket || ticket.token !== input.token || ticket.profile !== owner.profileId || Date.now() > ticket.expiresAt) {
       throw new Error('The password preview expired. Import the CSV again.');
     }
-    if (!Array.isArray(input.replaceIds) || input.replaceIds.length > maxRecords) throw new Error('Invalid password replacements.');
+    if (!Array.isArray(input.replaceIds) || input.replaceIds.length > maxPasswordRows) throw new Error('Invalid password replacements.');
     const replace = new Set(input.replaceIds.map(idValue));
+    const allowed = new Set(ticket.entries.filter(entry => entry.replace).map(entry => entry.id));
     for (const id of replace) {
-      if (!ticket.entries.some(entry => entry.replace && entry.id === id)) throw new Error('Invalid password replacements.');
+      if (!allowed.has(id)) throw new Error('Invalid password replacements.');
     }
     this.importTickets.delete(owner.window);
     return this.queue(owner.profileId, () => {
@@ -472,6 +598,11 @@ export class CredentialService {
         for (const entry of ticket.entries) {
           if (entry.replace && !replace.has(entry.id)) { ++skipped; continue; }
           this.put(owner.profileId, 'password', entry.id, entry.origin, entry.metadata, entry.secret);
+          const saved = this.row(owner.profileId, 'password', entry.id);
+          if (saved?.origin !== entry.origin || !saved.secret?.byteLength ||
+              !entry.secret.equals(saved.secret) || !entry.metadata.equals(saved.metadata)) {
+            throw new Error('Password import verification failed.');
+          }
           if (entry.replace) ++replaced;
           else ++imported;
         }
@@ -485,12 +616,50 @@ export class CredentialService {
     });
   }
 
+  private async accessPassword(owner: ServiceContext, action: 'reveal' | 'copy', input: Record<string, unknown>, context: Context) {
+    this.assertTransferScope(owner, context);
+    if (!this.authorizePassword || this.transferring.has(owner.window) || !owner.window.isFocused()) return null;
+    const id = idValue(input.id);
+    const entry = this.row(owner.profileId, 'password', id);
+    if (!entry?.secret?.length) throw new Error('The saved password no longer exists.');
+    const version = this.vaultVersion([entry]);
+    const check = () => {
+      this.assertTransferScope(owner, context);
+      const current = this.row(owner.profileId, 'password', id);
+      if (!current || this.vaultVersion([current]) !== version) throw new Error('The saved password changed.');
+    };
+    this.transferring.add(owner.window);
+    try {
+      await this.requireStorage();
+      const language = await this.transferLocale(owner.profileId);
+      check();
+      let authorized: boolean;
+      try {
+        authorized = await this.authorizePassword(owner, language, action);
+      } catch {
+        return { verificationFailed: true };
+      }
+      if (authorized !== true) return null;
+      check();
+      const password = await this.decode(entry.secret);
+      check();
+      if (!password) throw new Error('A saved record could not be opened.');
+      if (action === 'reveal') return { password };
+      // Commit the Windows history/cloud exclusion alongside the text in one clipboard write.
+      await clipboard.write([new ClipboardItem({
+        'text/plain': password,
+        'electron application/osclipboard;format="ExcludeClipboardContentFromMonitorProcessing"': new Blob(['1']),
+      })]);
+      return { copied: true };
+    } finally { this.transferring.delete(owner.window); }
+  }
+
   private async exportCsv(owner: ServiceContext, context: Context) {
     if (this.transferring.has(owner.window)) throw new Error('Finish the current password transfer first.');
     this.transferring.add(owner.window);
     try {
       await this.requireStorage();
-      if (!this.authorizeExport) throw new Error('Windows identity verification is unavailable.');
+      if (!this.authorizePassword) throw new Error('Windows identity verification is unavailable.');
       const language = await this.transferLocale(owner.profileId);
       const labels = csvText[language];
       this.assertTransferScope(owner, context);
@@ -510,7 +679,7 @@ export class CredentialService {
       if (!path.isAbsolute(filename) || path.extname(filename).toLowerCase() !== '.csv' || path.basename(filename).includes(':')) {
         throw new Error('Choose a CSV file name.');
       }
-      const authorized = await this.authorizeExport(owner, language).catch(() => {
+      const authorized = await this.authorizePassword(owner, language, 'export').catch(() => {
         throw new Error('Windows identity verification is unavailable. Check your Windows sign-in options and try again.');
       });
       if (!authorized) return null;
@@ -536,6 +705,8 @@ export class CredentialService {
       throw new Error('Open a regular window to use autofill.');
     }
     switch (action) {
+      case 'reveal':
+      case 'copy': return this.accessPassword(owner, action, input, context);
       case 'health': {
         const values: string[] = [];
         const rows=this.rows(profile,'password');
@@ -564,6 +735,7 @@ export class CredentialService {
           if (typeof value === 'boolean') settings[key] = value;
         }
         this.data.saveSetting(profile, settingKey, settings);
+        for (const refresh of this.observers) refresh();
         return this.changed(profile);
       }
       case 'addExclusion':
@@ -573,6 +745,7 @@ export class CredentialService {
         if (action === 'addExclusion') sites.push(origin);
         if (sites.length > maxExclusions) throw new Error('The autofill exceptions limit was reached.');
         this.data.saveSetting(profile, exclusionKey, sites);
+        for (const refresh of this.observers) refresh();
         return this.changed(profile);
       }
       case 'savePassword': return this.queue(profile, () => this.storePassword(profile, input));
@@ -589,6 +762,7 @@ export class CredentialService {
 
   dispose() {
     this.closed = true;
+    this.observers.clear();
     this.importTickets = new WeakMap();
     this.database?.close();
   }

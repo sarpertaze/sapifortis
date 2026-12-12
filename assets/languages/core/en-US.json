@@ -19,15 +19,15 @@
   },
   "help": {
     "ai-web-search": [
-      "Research with AI Web Search",
-      "Choose a research provider and decide when Sapifortis AI can use it.",
-      "Wikipedia FreeSerp Brave AI Web Search Quick Search citations source cards aktivera webbsökning",
+      "Find sources with manual research",
+      "Choose a search provider and review the results in the research panel.",
+      "manual web sources wikipedia pubmed europe pmc crossref research bibliography provider internet",
       [
-        "Open Sapifortis AI → Internet access. A fresh profile starts Offline with Wikipedia selected. Pick Manual Web for explicit Web Search, Permission for a confirmation, or Automatic Web for permitted research requests. A request about a selected page still requires explicit Web Search.",
-        "Try Wikipedia with “What is the history of the Vasa ship?” or select optional FreeSerp and ask “What is the Vasa Museum?” in the AI composer. Select Web Search when required. Quick Search can use up to two requests and show one source.",
-        "Read the source cards. Confirm whether the app read an excerpt, found metadata or could not verify the source. Follow a source yourself when you need more evidence."
+        "In a regular window, open Source research. Check Internet access and the selected provider.",
+        "Choose a mode that permits research, type a query and select Search. Review any confirmation before sending the query.",
+        "Open a result to verify the original source. Save selected sources in the research workspace to create a bibliography."
       ],
-      "The permitted request sends the query to the chosen service. If a general search returns no sources, Wikipedia may be tried within the remaining request budget. The selected provider stays selected."
+      "An online search sends your query to a provider. You can use manual research with Sapifortis Bilgeulak turned off."
     ],
     "bookmarks-history": [
       "Organize bookmarks and transfer browsing data",
@@ -56,7 +56,7 @@
       "Language Manager interface language browser language svenska türkçe english display språk",
       [
         "Open Settings → Language Manager. Under Browser display language, choose a verified language.",
-        "Use Website languages and spellcheck for site preferences and spelling. In Sapifortis AI settings, use AI response language for model replies.",
+        "Set website language and spellcheck here. Choose input and response languages for Sapifortis Bilgeulak under Settings → AI & Integrations.",
         "Use the Offline translation section for installed translation models and optional language pairs."
       ],
       "The browser interface updates after selection. This Help Center has complete English, Turkish and Swedish articles. Other interface languages display English help articles."
@@ -114,10 +114,10 @@
       "start homepage address bar omnibox browser search engine duckduckgo",
       [
         "Press Ctrl+L, enter an address or a search phrase, and press Enter. A phrase goes to your selected search engine.",
-        "On Home, select Web Search if AI mode is visible. Use the search engine selector when shown.",
+        "On Home, switch to Web Search. Use the search engine selector when shown.",
         "In Settings → Customize Home, choose Default search engine and decide whether Home searches open in a new tab."
       ],
-      "A normal search opens a results page. The chosen search service receives your query. The AI web permission applies to research inside Sapifortis AI."
+      "Your selected search engine receives your query. Manual source research has its own internet access setting."
     ],
     "home-widgets": [
       "Use and arrange Home widgets",
@@ -135,7 +135,7 @@
       "Core, Smart and Full all install offline on Windows x64.",
       "setup installer install uninstall distribution shortcut",
       [
-        "Choose Core Standalone or Smart Installer for the three core display languages. Full Standalone includes additional display dictionaries. All three bundle the core offline translation pairs. Download AI models separately when you need them.",
+        "Check the language packs included with your Windows installer. You can browse and search Help Center without activating Sapifortis Bilgeulak.",
         "Choose English, Turkish or Swedish in the setup language selector. Review Language packs, then choose Install.",
         "On the final screen, select Launch Sapifortis Browser or Create a desktop shortcut if you want either option, then select Close."
       ],
@@ -163,26 +163,26 @@
       "Sign-ins, passwords, notes, site permissions, downloaded files, models and private activity stay outside this backup. Check the chosen sections after restoring."
     ],
     "model-hub": [
-      "Download and load a model in Model Hub",
-      "Choose an AI tier, review the license and verify the installation state.",
-      "Model Hub Nano Light Medium Pro Ultra Qwen3.5-0.8B Q4_K_M Qwen3.5-2B Q5_K_S GGUF download model license checksum",
+      "Set up Sapifortis Bilgeulak",
+      "Choose the input and response languages for local commands and Help.",
+      "Sapifortis Bilgeulak setup activate enable language language pack offline download Nano LLM",
       [
-        "Open Model Hub and review the task and device resources. Nano handles browser control and help. Light, Medium, Pro and Ultra handle general questions. Ultra requires explicit selection.",
-        "Light uses Qwen3.5-0.8B Q4_K_M and Medium uses Qwen3.5-2B Q5_K_S. Select Download model and review the download and license confirmation.",
-        "Wait for verification and installation. With AI enabled, choose Load model if you want it active immediately. Use Unload model to free runtime resources or Remove model to delete its local copy."
+        "In a regular window, open Settings → AI & Integrations and turn on Sapifortis Bilgeulak.",
+        "Select your input and response languages. English runs directly. Check the installed translation directions for other languages.",
+        "Open Sapifortis Bilgeulak from the toolbar. Try “Open settings” in English and review the proposed change. Choose Cancel to leave the browser unchanged."
       ],
-      "A listing describes what is offered. Installed means verified local files are available. Active means the runtime has loaded the model. Submit a short local question to check that it answers."
+      "The pilot supports fixed command patterns and local Help when the Nano LLM is unavailable. Turning off the assistant leaves manual controls and Help Center available."
     ],
     "model-no-answer": [
-      "A model is installed but gives no answer",
-      "Check AI availability, routing and model status before retrying.",
-      "model not responding ai off corrupt retry repair model loaded thinking image input",
+      "Troubleshoot Sapifortis Bilgeulak",
+      "Check the assistant status and both translation directions.",
+      "Bilgeulak offline unavailable missing package translation language AI status command failed stale blocked privacy",
       [
-        "In Sapifortis AI settings check that AI and the task are enabled. Check the local runtime status and whether the active performance profile temporarily pauses AI.",
-        "In Model Hub, check for a failed download or a corrupted model. Use Retry download or Repair model when available. A listed model must be installed before it can load.",
-        "Choose an eligible installed model and send a short text prompt. Thinking is offered for supported text requests with Pro. Image input depends on the supported model, verified vision assets and the visible image controls."
+        "Open Settings → AI & Integrations in a regular window. Check whether Sapifortis Bilgeulak is on and read its status.",
+        "If a translation direction is missing, check Language Manager or choose English for input and response.",
+        "Use a command example. If the selected tabs change before confirmation, submit the request again and check the new preview."
       ],
-      "If a plain prompt still fails, note the model, task and visible status and check Resource Monitor. Avoid repeatedly loading a model that the device cannot hold."
+      "If the assistant cannot verify an answer, search Help Center directly. Check any uncertain result before repeating an action."
     ],
     "offline-translation": [
       "Translate text or a page excerpt offline",
@@ -295,15 +295,15 @@
       "Tab mute applies to that tab while it stays in the current browser session. In browser fullscreen, Ctrl+L shows and focuses the address bar."
     ],
     "web-offline": [
-      "AI Web Search still shows Offline",
-      "Check the saved permission and whether the current AI task can research.",
-      "web search offline stuck enable activate web research aktivera webbsökning timeout sources unavailable",
+      "Research shows Offline",
+      "Check the internet access setting for manual research.",
+      "offline web permission research provider network unavailable",
       [
-        "Open Internet access in a regular window. Read AI web permission and Current provider. Under Offline, Sapifortis AI sends no research requests.",
-        "If you intend to use the web, choose Manual Web and enable Web Search in the AI composer. Check that the AI research component is enabled. For a custom provider, save its approved HTTPS endpoint and verify Current provider.",
-        "If a permitted request times out or shows no verified sources, try a shorter query, check the connection and provider, then retry. In Permission mode, review and answer the prompt."
+        "Open Source research in a regular window. The Offline setting blocks online requests from the research panel.",
+        "If you want to send a query, select an online mode and check the provider before searching.",
+        "If a permitted search times out, check your connection and try a shorter query."
       ],
-      "Ordinary Home and address-bar searches still use their own search engine. Private windows do not run AI web research."
+      "Address bar searches and offline Help Center articles work independently of the research setting."
     ],
     "workspaces-private": [
       "Use workspaces and private windows",

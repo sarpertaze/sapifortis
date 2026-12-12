@@ -19,15 +19,15 @@
   },
   "help": {
     "ai-web-search": [
-      "Använd webbsökning med Sapifortis AI",
-      "Välj en sökleverantör och bestäm när Sapifortis AI får använda den.",
-      "Wikipedia FreeSerp Brave AI Web Search Quick Search källkort källhänvisning aktivera webbsökning",
+      "Sök efter källor manuellt",
+      "Välj en söktjänst och granska resultaten i panelen för källsökning.",
+      "manuell webb källor wikipedia pubmed europe pmc crossref forskning källförteckning leverantör internet",
       [
-        "Öppna Sapifortis AI → Internetåtkomst. En ny profil börjar i läget Offline med Wikipedia som leverantör. Välj Manuell webbsökning för att själv slå på Webbsökning, Fråga varje gång för att godkänna en begäran eller Automatisk webbsökning för att tillåta sökningar. Välj fortfarande Webbsökning om frågan gäller en vald webbsida.",
-        "Prova Wikipedia med ”Vad är regalskeppet Vasas historia?” eller välj FreeSerp och fråga ”Vad är Vasamuseet?” i AI-rutan. Välj Webbsökning när det krävs. Snabbsökning kan skicka högst två förfrågningar och visa en källa.",
-        "Läs källkorten. Se om appen läste ett utdrag, hittade metadata eller inte kunde verifiera källan. Öppna källan om du vill granska underlaget själv."
+        "Öppna Källsökning i ett vanligt fönster. Kontrollera internetåtkomsten och den valda leverantören.",
+        "Välj ett läge som tillåter sökning. Skriv din fråga och välj Sök. Granska begäran om en bekräftelse behövs.",
+        "Öppna ett resultat för att granska originalkällan. Spara valda källor på arbetsytan för att skapa en källförteckning."
       ],
-      "När en sökning är tillåten skickas frågan till den valda tjänsten. Om en allmän sökning saknar källor kan Sapifortis prova Wikipedia inom det antal förfrågningar som återstår. Leverantörsinställningen ligger kvar."
+      "Vid en onlinesökning skickas frågan till en leverantör. Du kan söka manuellt även när Sapifortis Bilgeulak är avstängd."
     ],
     "bookmarks-history": [
       "Ordna bokmärken och flytta webbläsardata",
@@ -56,7 +56,7 @@
       "Language Manager gränssnittspråk webbläsarspråk svenska turkiska engelska byta språk",
       [
         "Öppna Inställningar → Språkhanteraren. Välj ett verifierat språk under Webbläsarens visningsspråk.",
-        "Använd Webbplatsspråk och stavningskontroll för att ställa in språk för webbplatser och stavning. Ändra språk för modellsvaren under AI-svarsspråk i inställningarna för Sapifortis AI.",
+        "Ställ in webbplatsspråk och stavningskontroll här. Välj inmatningsspråk och svarsspråk för Sapifortis Bilgeulak under Inställningar → AI och integrationer.",
         "Öppna Offlineöversättning för att se installerade översättningsmodeller och valfria språkpar."
       ],
       "Gränssnittet växlar språk när du gör ditt val. Hjälpcentret har artiklar på engelska, turkiska och svenska. För övriga visningsspråk visas de engelska artiklarna."
@@ -113,10 +113,10 @@
       "startsida adressfält omnibox vanlig webbsökning sökmotor DuckDuckGo",
       [
         "Tryck på Ctrl+L, skriv en adress eller sökfras och tryck på Enter. Sökmotorn du valt tar emot sökfrasen.",
-        "Välj Webbsökning på startsidan om AI-läget visas. Välj en sökmotor om det alternativet visas.",
+        "Växla till webbsökning på startsidan. Använd sökmotorväljaren om den visas.",
         "Gå till Inställningar → Anpassa startsidan. Välj Standardsökmotor och ange om sökningar från startsidan ska öppnas i en ny flik."
       ],
-      "En vanlig sökning öppnar en resultatsida hos söktjänsten du valde. Webbehörigheten för AI gäller sökningar som Sapifortis AI gör som underlag för sina svar."
+      "Frågan skickas till din valda sökmotor. Manuell källsökning har en egen inställning för internetåtkomst."
     ],
     "home-widgets": [
       "Använd och ordna widgetar på startsidan",
@@ -134,7 +134,7 @@
       "Core, Smart och Full kan installeras offline i Windows x64.",
       "installation installera avinstallera distributionsprofil skrivbordsgenväg",
       [
-        "Välj Core Standalone eller Smart Installer om du vill ha de tre ordinarie visningsspråken. Full Standalone innehåller fler visningsspråk. Alla tre innehåller de ordinarie språkparen för offlineöversättning. Hämta AI-modeller separat när du behöver dem.",
+        "Kontrollera vilka språkpaket som följer med installationsprogrammet för Windows. Du kan surfa och söka i hjälpcentret utan att aktivera Sapifortis Bilgeulak.",
         "Välj engelska, turkiska eller svenska i installationsprogrammets språkval. Läs informationen under Språkpaket och välj Installera.",
         "På sista skärmen kan du markera Starta Sapifortis Browser eller Skapa genväg på skrivbordet. Välj sedan Stäng."
       ],
@@ -162,26 +162,26 @@
       "Inloggningar, lösenord, anteckningar, webbplatsbehörigheter, hämtade filer, modeller och privat surfaktivitet ligger utanför säkerhetskopian. Kontrollera dina valda avsnitt efter återställningen."
     ],
     "model-hub": [
-      "Hämta och ladda en modell i Modellcenter",
-      "Välj AI-nivå, läs licensvillkoren och kontrollera installationsstatus.",
-      "Model Hub Nano Light Medium Pro Ultra Qwen3.5-0.8B Q4_K_M Qwen3.5-2B Q5_K_S GGUF ladda ned modell licens kontrollsumma",
+      "Ställ in Sapifortis Bilgeulak",
+      "Välj inmatningsspråk och svarsspråk för lokala kommandon och hjälp.",
+      "Sapifortis Bilgeulak installera aktivera språk språkpaket offline Nano LLM",
       [
-        "Öppna Modellcenter. Välj en modell för uppgiften och kontrollera vilka resurser den behöver. Nano hanterar webbläsarkommandon och hjälp. Light, Medium, Pro och Ultra svarar på allmänna frågor. Välj Ultra själv om du vill använda den.",
-        "Light använder Qwen3.5-0.8B Q4_K_M och Medium använder Qwen3.5-2B Q5_K_S. Välj Hämta modell och läs informationen om hämtningen och licensen innan du bekräftar.",
-        "Vänta tills modellen har verifierats och installerats. När AI är aktiverat kan du välja Ladda modell för att använda den direkt. Välj Frigör modell för att frigöra resurser eller Ta bort modell för att radera den lokala filen."
+        "Öppna Inställningar → AI och integrationer i ett vanligt fönster och aktivera Sapifortis Bilgeulak.",
+        "Välj inmatningsspråk och svarsspråk. Engelska hanteras direkt. Kontrollera vilka översättningsriktningar som är installerade för andra språk.",
+        "Öppna Sapifortis Bilgeulak i verktygsfältet. Skriv ”Öppna inställningar” på svenska och granska förslaget. Välj Avbryt om du inte vill ändra något."
       ],
-      "En katalogpost visar vilken modell som erbjuds. Installerad betyder att de lokala filerna är verifierade och tillgängliga. Aktiv betyder att modellen är inläst i körmiljön. Skicka en kort lokal fråga för att kontrollera att den svarar."
+      "När Nano LLM är otillgänglig kan pilotversionen använda fasta kommandomönster och lokala hjälpartiklar. Webbläsaren och hjälpcentret kan användas även om du stänger av assistenten."
     ],
     "model-no-answer": [
-      "Modellen är installerad men svarar inte",
-      "Kontrollera AI-inställningarna och modellens status innan du försöker igen.",
-      "AI ur funktion fel skadad modell försöka igen reparera laddad modell Tankeläge bildinmatning",
+      "Sapifortis Bilgeulak svarar inte",
+      "Kontrollera assistentens status och båda översättningsriktningarna.",
+      "Bilgeulak offline otillgänglig saknas språkpaket översättning språk AI svarar kommando misslyckades integritet",
       [
-        "Kontrollera att AI och uppgiften är aktiverade i inställningarna för Sapifortis AI. Läs statusen för den lokala körmiljön och kontrollera om aktuell prestandaprofil tillfälligt pausar AI.",
-        "Kontrollera i Modellcenter om hämtningen har misslyckats eller om modellen är skadad. Välj Försök hämta igen eller Reparera modell när knappen visas. Installera en modell i katalogen innan du laddar den.",
-        "Välj en installerad modell som kan hantera uppgiften och skicka en kort textfråga. Tankeläge erbjuds för vissa textfrågor med Pro. Bildinmatning förutsätter en modell med bildstöd, verifierade bildresurser och synliga bildkontroller."
+        "Öppna Inställningar → AI och integrationer i ett vanligt fönster. Se till att Sapifortis Bilgeulak är aktiverad och kontrollera statusen.",
+        "Om en översättningsriktning saknas kan du kontrollera Språkhanteraren eller välja engelska för både inmatning och svar.",
+        "Prova ett exempelkommando. Om flikarna ändras innan du bekräftar kan du skicka begäran igen och granska den nya förhandsgranskningen."
       ],
-      "Om modellen fortfarande inte svarar på en enkel fråga antecknar du modell, uppgift och visad status och kontrollerar Resursövervakaren. Välj en lättare modell om enheten saknar resurser för att ladda den aktuella."
+      "Sök direkt i hjälpcentret om assistenten inte kan verifiera ett svar. Kontrollera resultatet innan du upprepar en åtgärd med okänt utfall."
     ],
     "offline-translation": [
       "Översätt text eller ett sidutdrag offline",
@@ -294,15 +294,15 @@
       "Ljudvalet gäller fliken under den aktuella webbläsarsessionen. Ctrl+L visar och fokuserar adressfältet i webbläsarens helskärmsläge."
     ],
     "web-offline": [
-      "AI-webbsökningen visar fortfarande Offline",
-      "Kontrollera den sparade behörigheten och om AI-uppgiften kan använda webbsökning.",
-      "webbsökning offline fast aktivera webbsökning timeout tidsgräns källor saknas",
+      "Källsökningen visar Offline",
+      "Kontrollera internetåtkomsten för manuell källsökning.",
+      "offline webb behörighet källsökning leverantör nätverk otillgänglig",
       [
-        "Öppna Internetåtkomst i ett vanligt fönster. Kontrollera Webbehörighet för AI och Aktuell leverantör. I läget Offline skickar Sapifortis AI inga sökförfrågningar.",
-        "Om du vill använda webben väljer du Manuell webbsökning och slår på Webbsökning i AI-rutan. Kontrollera att AI:s webbsökningsfunktion är aktiverad. För en egen leverantör sparar du den godkända HTTPS-adressen och kontrollerar Aktuell leverantör.",
-        "Om sökningen når tidsgränsen eller saknar verifierade källor kan du korta frågan, kontrollera anslutningen och leverantören och sedan försöka igen. I läget Fråga varje gång granskar och besvarar du behörighetsfrågan."
+        "Öppna Källsökning i ett vanligt fönster. Inställningen Offline blockerar nätverksförfrågningar från sökpanelen.",
+        "Om du vill skicka en fråga väljer du ett onlineläge och kontrollerar leverantören innan du söker.",
+        "Om en tillåten sökning tar för lång tid kan du kontrollera anslutningen och prova en kortare fråga."
       ],
-      "Sökningar från startsidan och adressfältet använder din vanliga sökmotor. AI:s webbsökning är avstängd i privata fönster."
+      "Sökningar i adressfältet och lokala hjälpartiklar fungerar oberoende av inställningen för källsökning."
     ],
     "workspaces-private": [
       "Använd arbetsytor och privata fönster",

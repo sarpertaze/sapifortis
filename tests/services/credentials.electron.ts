@@ -4,7 +4,7 @@ import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { app, BrowserWindow, dialog, session, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, session, WebContentsView, type MessageBoxOptions } from 'electron';
 import { CredentialService } from '../../src/main/services/credentials.js';
 import { BrowserDataStore } from '../../src/main/services/data-store.js';
 import type { ServiceContext } from '../../src/main/services/downloads.js';
@@ -70,6 +70,14 @@ async function checkCsv(root: string, owner: ServiceContext, data: BrowserDataSt
     await assert.rejects(call('importCsvApply', { token: first.token, replaceIds: [] }, owner), /preview expired/u);
     assert.deepEqual(await apply(first.token), { imported: 2, replaced: 0, skipped: 6 });
     await assert.rejects(apply(first.token), /preview expired/u);
+    await active.activeContents!.loadURL(main + '/login');
+    for (let tick = 0; tick < 100 && active.activeContents!.isLoadingMainFrame(); ++tick) await delay(10);
+    const fromCsv = await call('suggestions') as Choices;
+    const imported = fromCsv.passwords.find(item => item.username === 'added-fixture');
+    assert.ok(imported);
+    assert.deepEqual(await call('fill', { type: 'password', id: imported.id, pageToken: fromCsv.pageToken }), { filled: 2 });
+    assert.equal(await active.activeContents!.executeJavaScript(
+      `document.querySelector('#password').value === 'escaped,"fixture"'`), true);
     const second = await preview();
     assert.deepEqual(await apply(second.token, [second.conflicts[0].id]), { imported: 0, replaced: 1, skipped: 7 });
     const stale = await preview();
@@ -101,6 +109,13 @@ async function checkCsv(root: string, owner: ServiceContext, data: BrowserDataSt
     assert.equal((await readFile(destination)).equals(bytes), true);
     await assert.rejects(vault.handle(active, 'exportCsv', {}, () => owner), /active profile changed/u);
     assert.equal(authCount, 3);
+    const bulk = Array.from({ length: 501 }, (_, i) => 'https://bulk' + i + '.invalid/login;demo;" a;""b "');
+    await writeFile(source, Buffer.from('\ufeffWeb sitesi;Kullan\u0131c\u0131 ad\u0131;Parola\r\n' + bulk.join('\r\n'), 'utf16le'));
+    const many = await preview();
+    assert.equal(many.added, 501);
+    assert.deepEqual(await apply(many.token), { imported: 501, replaced: 0, skipped: 0 });
+    assert.equal((await call('list') as Listing).passwords.length, 506);
+    assert.equal((await preview()).duplicate, 501);
     console.log('Password CSV fixture passed: preview, conflict opt-in, stale/private guard, approval, roundtrip, and no overwrite.');
   } finally {
     dialog.showOpenDialog = openDialog;
@@ -108,6 +123,51 @@ async function checkCsv(root: string, owner: ServiceContext, data: BrowserDataSt
     dialog.showMessageBox = message;
     vault.dispose();
   }
+}
+
+async function checkAccess(root: string, data: BrowserDataStore, owner: ServiceContext) {
+  let allow = false;
+  let current = owner;
+  let duringConsent = async () => {};
+  const requests: string[] = [];
+  const vault = new CredentialService(root, data, () => {}, async () => 'tr', async (_, locale, action) => {
+    assert.equal(locale, 'tr');
+    requests.push(action);
+    await duringConsent();
+    return allow;
+  });
+  const call = (action: string, input = {}) => vault.handle(owner, action, input, () => current);
+  const original = clipboard.write;
+  let writes = 0;
+  try {
+    clipboard.write = async items => {
+      ++writes;
+      assert.equal(items.length, 1);
+      assert.equal(await (await items[0].getType('text/plain')).text(), synthetic.password);
+      assert.ok(items[0].types.some(type => type.includes('ExcludeClipboardContentFromMonitorProcessing')));
+    };
+    await call('savePassword', { origin: main, username: synthetic.username, password: synthetic.password });
+    const { id } = (await call('list') as Listing).passwords[0];
+    assert.equal(await call('reveal', { id }), null);
+    assert.equal(await call('copy', { id }), null);
+    assert.equal(writes, 0);
+    allow = true;
+    assert.deepEqual(await call('reveal', { id }), { password: synthetic.password });
+    assert.deepEqual(await call('copy', { id }), { copied: true });
+    assert.deepEqual(requests, ['reveal', 'copy', 'reveal', 'copy']);
+    await assert.rejects(vault.handle({ ...owner, privateMode: true }, 'reveal', { id }, () => owner), /regular window/);
+    duringConsent = async () => { throw new Error('No Windows verification provider'); };
+    assert.deepEqual(await call('reveal', { id }), { verificationFailed: true });
+    assert.deepEqual(await call('copy', { id }), { verificationFailed: true });
+    assert.equal(writes, 1);
+    duringConsent = async () => { current = { ...owner, profileId: 'different' }; };
+    await assert.rejects(call('copy', { id }), /profile changed/);
+    current = owner;
+    duringConsent = async () => { await call('removePassword', { id }); };
+    await assert.rejects(call('reveal', { id }), /password changed/);
+    assert.equal(writes, 1);
+    console.log('PASS individual Windows consent requests, cancellation, copy payload, private/stale/profile protections.');
+  } finally { clipboard.write = original; vault.dispose(); }
 }
 
 async function run() {
@@ -122,10 +182,13 @@ async function run() {
     const target = new URL(request.url);
     assert.ok([main, other].includes(target.origin));
     const page = target.pathname === '/other-action' ? login.replace('<form', `<form action="${other}"`) :
+      target.pathname === '/identity' ? '<form action="/identity"><input id="username" name="identifier" type="text" autocomplete="username webauthn"><input type="password" name="hiddenPassword" hidden><button name="action">Next</button></form>' :
+      target.pathname === '/challenge' ? '<form><input id="password" type="password" autocomplete="current-password"></form>' :
+      target.pathname === '/plain' ? '<form><input name="first_name"><input id="email" type="email"><input name="postalCode"></form>' :
       target.pathname === '/address' ? address : login;
     return new Response('<!doctype html>' + page, { headers: { 'content-type': 'text/html' } });
   });
-  const window = new BrowserWindow({ show: false, webPreferences: { session: ses, sandbox: true, contextIsolation: true } });
+  const window = new BrowserWindow({ show: false, webPreferences: { preload: path.resolve("dist/credential-events.cjs"), session: ses, sandbox: true, contextIsolation: true } });
   // Exercise real Chromium form controls in a hidden temporary window.
   window.isFocused = () => true;
   const data = new BrowserDataStore(root);
@@ -162,6 +225,26 @@ async function run() {
     assert.deepEqual((await listing()).passwords, initial.passwords);
 
     await load(main, '/login');
+    const hints: string[] = [];
+    vault.watch(window.webContents, () => owner, value => hints.push(value), {
+      bounds: () => ({ x: 0, y: 0, width: 800, height: 500 }), manage: () => {},
+    });
+    const popup = () => window.contentView.children.find((view): view is WebContentsView =>
+      view instanceof WebContentsView && view.webContents !== window.webContents);
+    async function openPopup(selector: string) {
+      const wc = window.webContents;
+      wc.debugger.attach();
+      await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      const bottom = await wc.executeJavaScript('(()=>{const f=document.querySelector(' + JSON.stringify(selector) +
+        ');f.focus();return f.getBoundingClientRect().bottom})()');
+      for (let i = 0; i < 100 && !popup(); ++i) await delay(20);
+      const menu = popup();
+      assert.ok(menu, 'field popup was not attached');
+      await delay(120);
+      assert.equal(menu.getBounds().y, Math.round(bottom) + 5);
+      assert.equal(await menu.webContents.executeJavaScript('document.querySelectorAll("button").length'), 2);
+      return menu;
+    }
     const password = await choices();
     assert.ok(password.canCapture && password.pageToken);
     assert.deepEqual(password.passwords, initial.passwords);
@@ -183,6 +266,97 @@ async function run() {
     assert.equal(foreignAction.canCapture, false);
     assert.equal(foreignAction.passwords.length, 0);
 
+    await load(main, '/identity');
+    const menu = await openPopup('#username');
+    const menuText = await menu.webContents.executeJavaScript('document.body.innerText');
+    assert.ok(menuText.includes(synthetic.username) && !menuText.includes(synthetic.password));
+    menu.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', x: 90, y: 52, clickCount: 1 });
+    menu.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', x: 90, y: 52, clickCount: 1 });
+    await delay(250);
+    await checkValue('username', synthetic.username);
+    assert.equal(popup(), undefined);
+    window.webContents.debugger.detach();
+    await load(main, '/identity');
+    const identity = await choices();
+    assert.equal(identity.canCapture, false);
+    assert.deepEqual(await call('fill', { ...fill, pageToken: identity.pageToken }), { filled: 1 });
+    await checkValue('username', synthetic.username);
+    await load(main, '/challenge');
+    const challenge = await choices();
+    assert.equal(challenge.canCapture, true);
+    assert.deepEqual(await call('fill', { ...fill, pageToken: challenge.pageToken }), { filled: 1 });
+    await checkValue('password', synthetic.password);
+
+    const original = dialog.showMessageBox;
+    let offers = 0;
+    try {
+      dialog.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
+        ++offers;
+        assert.equal(options.detail, main + '\n' + synthetic.username);
+        assert.equal(options.buttons?.[1], 'G\u00fcncelle');
+        return { response: 0, checkboxChecked: false };
+      }) as typeof original;
+      const submit = () => window.webContents.executeJavaScript(
+        'document.forms[0].onsubmit=e=>e.preventDefault();document.forms[0].requestSubmit()', true);
+      await submit();
+      await delay(100);
+      assert.equal(offers, 0);
+      window.webContents.debugger.attach();
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await window.webContents.executeJavaScript('document.querySelector("input").value="";document.querySelector("input").focus()', true);
+      await window.webContents.insertText('fixture-updated');
+      window.webContents.debugger.detach();
+      await delay(100);
+      assert.ok(hints.includes('fill'), 'missing fill hint');
+      assert.ok(hints.includes('save'), 'missing save hint');
+      await submit();
+      for (let i = 0; !offers && i < 50; i++) await delay(20);
+      assert.equal(offers, 1);
+      await call('settings', { offerSave: false });
+      await submit();
+      await delay(100);
+      assert.equal(offers, 1);
+      await call('settings', { offerSave: true });
+    } finally { dialog.showMessageBox = original; }
+
+    // New account typed across documents, followed by an immediate cross-origin redirect.
+    await load(main, '/identity');
+    const submitStep = (value: string, redirect = '') => window.webContents.executeJavaScript(
+      'document.querySelector("input").value=' + JSON.stringify(value) +
+      ';document.forms[0].onsubmit=e=>e.preventDefault();document.forms[0].requestSubmit();' + redirect, true);
+    await submitStep('first-time-fixture@example.invalid');
+    await load(main, '/challenge');
+    const prompts: MessageBoxOptions[] = [];
+    try {
+      dialog.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
+        prompts.push(options);
+        return { response: 1, checkboxChecked: false };
+      }) as typeof original;
+      await submitStep('fixture-only', 'location.href="' + other + '/login";void 0');
+      for (let i = 0; (await listing()).passwords.length < 2 && i < 50; ++i) await delay(20);
+      assert.equal(prompts.length, 1);
+      assert.equal(prompts[0].detail, main + '\nfirst-time-fixture@example.invalid');
+      assert.equal(prompts[0].buttons?.[1], 'Kaydet');
+      const added = (await listing()).passwords.find(row => row.username === 'first-time-fixture@example.invalid');
+      assert.ok(added);
+      assert.equal((await choices()).passwords.length, 0);
+      await call('removePassword', { id: added.id });
+    } finally { dialog.showMessageBox = original; }
+
+    await load(main, '/plain');
+    await openPopup('#email');
+    for (const keyCode of ['Down', 'Enter']) {
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode });
+    }
+    await delay(250);
+    await checkValue('email', synthetic.email);
+    assert.equal(popup(), undefined);
+    window.webContents.debugger.detach();
+    await load(main, '/plain');
+    const plain = await choices();
+    assert.deepEqual(await call('fill', { type: 'address', id: plain.addresses[0].id, pageToken: plain.pageToken }), { filled: 3 });
+    await checkValue('email', synthetic.email);
     await load(main, '/address');
     const addresses = await choices();
     assert.equal(addresses.addresses.length, 1);
@@ -216,6 +390,7 @@ async function run() {
     await call('removeAddress', { id: initial.addresses[0].id });
     assert.equal((await listing()).passwords.length, 1);
     assert.equal((await listing()).addresses.length, 0);
+    await checkAccess(root, data, { ...owner, profileId: 'access-fixture' });
     await checkCsv(root, owner, data);
     console.log('Credential fixture passed: encrypted persistence, origin and document binding, one-use selection, private/profile isolation, address fill and consent handling.');
   } finally {

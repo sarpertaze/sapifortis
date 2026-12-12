@@ -1,0 +1,100 @@
+[
+  {
+    "id": "model-hub",
+    "panel": "ai-models",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "47d023ccbbec279eee7c12ded6643958486a5a6f0bbe9ccc08a9e8f3edd06542"
+  },
+  {
+    "id": "model-no-answer",
+    "panel": "ai",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "f08adefa9beb54f45d08d867e8f834914d1e93c051b7d498fd352c73aa7e5e25"
+  },
+  {
+    "id": "ai-web-search",
+    "panel": "research",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "5264646a20a05084afb791a00330a0f813f6197f167691989ac722db93ecb457"
+  },
+  {
+    "id": "download-recovery",
+    "panel": "downloads",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "3c43d97764b506d3dddb68af46236aeae143a992e049b711827e957147208840"
+  },
+  {
+    "id": "download-center",
+    "panel": "downloads",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "8260863e85eb6088a40521545c2ef561a044bcf8133348d7ed1db40471b993a0"
+  },
+  {
+    "id": "download-engine",
+    "panel": "settings",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "f4c49228cd465c32cb9510c7258cf44c38810952d74990a0a7fde60b082e7402"
+  },
+  {
+    "id": "tab-management",
+    "panel": "tabs",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "5959d4514ddd30275b0135cf44e5e920f4dbf5be2fe8b46b43ad839932e6ced4"
+  },
+  {
+    "id": "bookmarks-history",
+    "panel": "bookmarks",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "9336e784c70b7e4a019bc2fb607d737d4a8528f65cf75dc0a7c118baccb60989"
+  },
+  {
+    "id": "resource-monitor",
+    "panel": "resources",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "c665eb9d0bf15e216739f6179e098641745af1333739feb21ed951e7c36f3527"
+  },
+  {
+    "id": "themes-motion",
+    "panel": "settings",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "f971f48b6d84bd3ea7ea5b631a475a869c84a5a138512abf4fec3adc545e1685"
+  },
+  {
+    "id": "display-language",
+    "panel": "languages",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "6ee6b81f3f0061b87613f853cdd1feae198f86564b123e27a19fcc5413fa1ef9"
+  },
+  {
+    "id": "site-privacy",
+    "panel": "privacy",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "f55e85b25049d231e1f6059ec982a8d7c66352a3d65cbb83c2293fa37d6fd7e6"
+  },
+  {
+    "id": "offline-translation",
+    "panel": "languages",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "5c6b2df6f1e6b78ef9828c752fd6715cabd3d21920e2f193088a745e9ee815a9"
+  },
+  {
+    "id": "workspaces-private",
+    "panel": "workspaces",
+    "version": "1.1.0-rc.10",
+    "reviewed": "2026-12-12",
+    "sha256": "b7e4c88d3674296721635dc45d771235e60d5fc3bc1a1d7afba318acb0d26511"
+  }
+]

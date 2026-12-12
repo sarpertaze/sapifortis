@@ -13,7 +13,10 @@ import { createServices } from './services';
 import type { ResearchBrowserSnapshot } from '../shared/research-workspace';
 import { registerShell, shellUrl } from './shell-protocol';
 import { createTranslation } from './translation';
-import { createPasswordExportConsent } from './windows-consent';
+import { widgetData } from './services/widget-data';
+import { createPasswordConsent } from './windows-consent';
+import { Bilgeulak } from './bilgeulak/controller';
+import { AgentBridge } from './agent/bridge';
 
 const applicationId = 'com.sapifortis.browser';
 const temporary = process.argv.includes('--temporary-profile');
@@ -95,32 +98,8 @@ async function start() {
     dataRoot: productRoot, assetRoot: native,
     filterRulesPath: path.join(assets, 'reproducibility', 'sapifortis-network.reference.txt'),
     credentialLocale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
-    credentialAuthorizeExport: createPasswordExportConsent(native),
-    async applyAiProposal(context, proposal) {
-      const sender = webContents.getAllWebContents().find(candidate => platform.owns(candidate) && platform.context(candidate).window.id === context.window.id);
-      if (!sender) throw new Error('The requesting window has closed');
-      const scope = platform.context(sender);
-      if (scope.profileId !== context.profileId || scope.activeContents?.id !== context.activeContents?.id) throw new Error('The requesting tab changed');
-      if (proposal.action === 'open-settings' || proposal.action === 'open-help') {
-        notify(sender, 'browser.command', { command: proposal.action });
-        return { applied: true };
-      }
-      if (proposal.action === 'bookmark-active') {
-        if (!scope.activeContents) throw new Error('Open the page you want to bookmark');
-        return services.handle(scope, 'library.addBookmark', { url: scope.activeContents.getURL(), title: scope.activeContents.getTitle() });
-      }
-      if (proposal.action === 'group-tabs' && typeof proposal.query === 'string' && proposal.query.trim()) {
-        const term = proposal.query.trim().slice(0, 60);
-        const state = await platform.handle(sender, 'browser.state', {}) as { tabs: { id: string; title: string; url: string }[] };
-        const chosen = state.tabs.filter(tab => `${tab.title} ${tab.url}`.toLocaleLowerCase().includes(term.toLocaleLowerCase()));
-        if (!chosen.length) throw new Error('No tabs matched the approved group');
-        for (const tab of chosen) await platform.handle(sender, 'browser.tabAction', { id: tab.id, action: 'group', group: term });
-        return { applied: true, count: chosen.length };
-      }
-      throw new Error('This browser action is unavailable');
-    },
+    credentialConsent: createPasswordConsent(native),
     notify(profile: string, channel: string, value: unknown, windowId?: number) {
-      if ((channel === 'ai.delta' || channel === 'ai.state') && windowId === undefined) return;
       for (const contents of webContents.getAllWebContents()) {
         if (!platform.owns(contents)) continue;
         const context = platform.context(contents);
@@ -129,8 +108,13 @@ async function start() {
     },
   });
   registerShell(session.defaultSession, rendererDir, assets);
+  let assistant:Bilgeulak;
+  let agent:AgentBridge;
   platform = createPlatform({
+    onAgentBoundary: shell => { assistant?.boundary(shell); agent?.disable(shell); },
     dataRoot: productRoot, preloadPath: path.join(__dirname, 'preload.cjs'),
+    credentialPreloadPath: path.join(__dirname, 'credential-events.cjs'),
+    watchCredentials: services.watchCredentials,
     extensionPreloadPath: path.join(__dirname, 'extension-context-menu.cjs'), shellUrl, notify, hiddenTestWindow,
     locale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
     onVisit: visit => services.recordVisit(visit),
@@ -147,6 +131,21 @@ async function start() {
     extensionLibrary: (context, method, args) => services.extensionLibrary(context, method, args),
   });
 
+  assistant = new Bilgeulak(platform, services, preferences, notify,
+    createTranslation(translationRoot, productRoot, path.join(assets, 'languages', 'bergamot-artifacts.reference.json')),
+    catalog.version, native, productRoot);
+  agent=new AgentBridge({platform,preferences,services,assistant,fixture:hiddenTestWindow,
+    changed(profile,prefs) {
+      for (const shell of webContents.getAllWebContents()) {
+        if (!platform.owns(shell)) continue;
+        const context=platform.context(shell);
+        if (context.profileId!==profile || context.privateMode) continue;
+        setWindowCaptionTheme(context.window,prefs.theme);
+        notify(shell,'prefs.state',prefs);
+      }
+    }},productRoot,path.join(app.isPackaged?process.resourcesPath:path.join(root,'.cache'),'agent','SapifortisMCP.exe'),
+    (shell,state)=>notify(shell,'agent.state',state));
+
   ipcMain.handle('sapifortis:invoke', async (event, action: unknown, raw: unknown = {}) => {
     const sender = event.sender;
     if (!event.senderFrame || event.senderFrame !== sender.mainFrame || event.senderFrame.url !== shellUrl || !platform.owns(sender)) {
@@ -155,11 +154,15 @@ async function start() {
     if (!isBridgeAction(action)) throw new Error('Unknown Sapifortis action');
     const payload = payloadObject(raw);
     const context = platform.context(sender);
+    if (action.startsWith('bilgeulak.')) return assistant.local(sender,action,payload);
     const current = () => preferences.read(context.profileId);
     switch (action) {
+      case 'agent.control': return agent.control(sender,payload);
+      case 'widgets.read': return widgetData(context.profileId, payload);
       case 'runtime.info': return { versions: process.versions, arch: process.arch, platform: process.platform, version: app.getVersion() };
       case 'runtime.checkUpdates': return checkBrowserUpdates(app.getVersion());
       case 'runtime.openRelease': return shell.openExternal(releasePage);
+      case 'system.signInOptions': return shell.openExternal('ms-settings:signinoptions');
       case 'system.defaultApps': return shell.openExternal('ms-settings:defaultapps');
       case 'prefs.read': {
         const saved = await current();
@@ -187,9 +190,6 @@ async function start() {
         setWindowCaptionTheme(context.window, prefs.theme);
         syncSession(context.session, prefs);
         await platform.handle(sender, 'browser.sitePolicy', { search: prefs.searchEngine });
-        if (!context.privateMode && ['auto', 'en-US', 'tr', 'sv'].includes(prefs.aiLanguage) && Object.hasOwn(values, 'aiLanguage')) {
-          await services.handle(context, 'ai.settings', { language: prefs.aiLanguage });
-        }
         for (const contents of webContents.getAllWebContents()) {
           if (platform.owns(contents) && platform.context(contents).profileId === context.profileId) {
             notify(contents, 'prefs.state', prefs);
@@ -203,14 +203,6 @@ async function start() {
         if (!platform.owns(sender) || platform.context(sender).profileId !== context.profileId || !prefs.addressSuggestions) return [];
         return services.addressSuggestions(context, payload.query, prefs.locale ?? initialLocale ?? 'en-US',
           prefs.suggestHistory, prefs.suggestBookmarks);
-      }
-      case 'ai.settings': {
-        const result = await services.handle(context, action, payload);
-        if (!context.privateMode && typeof payload.language === 'string' && ['auto', 'en-US', 'tr', 'sv'].includes(payload.language)) {
-          const prefs = await preferences.update(context.profileId, { aiLanguage: payload.language }, false);
-          notify(sender, 'prefs.state', prefs);
-        }
-        return result;
       }
       case 'locale.list': return preferences.list();
       case 'locale.strings': return preferences.strings(payload.locale);
@@ -250,13 +242,18 @@ async function start() {
     }
   });
 
-  app.on('before-quit', () => {
+  // Destroying the last window during disposal also emits window-all-closed.
+  let quitting = false;
+  app.once('before-quit', () => {
+    quitting = true;
+    agent.disable();
     ipcMain.removeHandler('sapifortis:invoke');
+    assistant.dispose();
     translation.dispose();
     platform.dispose();
     services.dispose();
   });
-  app.on('window-all-closed', () => app.quit());
+  app.on('window-all-closed', () => { if (!quitting) app.quit(); });
   if (temporary && path.dirname(productRoot) === tempParent && path.basename(productRoot).startsWith('sapifortis-run-')) {
     app.on('will-quit', () => { void rm(productRoot, { recursive: true, force: true, maxRetries: 2 }); });
   }

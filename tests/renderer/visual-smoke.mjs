@@ -120,10 +120,49 @@ try {
   await click('.onboarding button.primary');
   await until('Home', () => evaluate('document.querySelector(".hero h1")?.textContent === "Sapifortis"'));
   assert.equal(await evaluate('document.querySelector(".terminal-tools select")?.value'), 'google');
-  assert.equal(await evaluate('document.querySelectorAll(".widget").length'), 4);
+  assert.equal(await evaluate('document.querySelectorAll(".widgets > .widget").length'), 10);
   assert.equal(await evaluate('document.querySelector(".home-modes button[aria-pressed=true]")?.textContent'), 'Terminal OS');
+  const openWidgets = () => evaluate('document.querySelectorAll(".widget > h2 > [aria-expanded=true]").length');
+  const secondGap = () => evaluate('(() => {const cards = document.querySelectorAll(".widgets > .widget"); return cards[4].getBoundingClientRect().top - cards[1].getBoundingClientRect().bottom;})()');
+  await click('.widget:nth-child(2) .disclosure-toggle');
+  await until('single widget collapsed', async () => await openWidgets() === 9);
+  assert.ok(Math.abs((await secondGap()) - 11) <= 2);
+  await click('.widget-fold-actions button', 'Collapse all');
+  await until('all widgets collapsed', async () => await openWidgets() === 0);
+  await click('.widget-fold-actions button', 'Expand all');
+  await until('all widgets expanded', async () => await openWidgets() === 10);
+  assert.ok(Math.abs((await secondGap()) - 11) <= 2);
+  results.push('Widget columns closed gaps after individual and group toggle actions.');
+  await evaluate('document.querySelector(".widgets").scrollIntoView({block:"start"})');
+  const dragWidget = async (selector, target, dy = 0) => {
+    const center = sel => evaluate('(()=>{const r=document.querySelector('+JSON.stringify(sel)+').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+    await wait(250);
+    const start = await center(selector);
+    const end = await center(target);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...start});
+    await until('pointer engaged widget',()=>evaluate('!!document.querySelector(".adjusting")'));
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:end.x,y:end.y+dy});
+  };
+  await dragWidget('.widget:first-child .widget-grip','#clock');
+  await until('drag to third',()=>evaluate('document.querySelector(".widget:nth-child(3) h2").id==="calculator"'));
+  await dragWidget('.widget:nth-child(3) .widget-grip','#translator');
+  await until('drag back',()=>evaluate('document.querySelector(".widget:first-child h2").id==="calculator"'));
+  await dragWidget('.widget:first-child .widget-resize','#translator',260);
+  await until('width and height changed',()=>evaluate('!!document.querySelector(".widget:first-child.wide.fixed-height")'));
+  await evaluate('document.querySelector(".widget:first-child .widget-resize").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  await until('natural size restored',()=>evaluate('!document.querySelector(".widget:first-child:is(.wide,.fixed-height)")'));
+  await evaluate('document.querySelector(".home").scrollTop=0');
+  results.push('Pointer drag moved a widget both ways, resized it and reset its dimensions.');
+  if (process.env.SAPIFORTIS_LIVE_MARKET === '1') {
+    const { checkWatchlist } = await import('./watchlist-live.mjs');
+    await checkWatchlist({evaluate, click, selectSettings, until, send, invoke});
+    const { checkRates } = await import('./rates-live.mjs');
+    await checkRates({evaluate, click, selectSettings, until, send, invoke});
+    results.push('Custom currency and metal rows persisted through reorder, reload and base change.');
+    results.push('Five mixed instruments shared one card through reload, selection, duplicate and removal checks.');
+  }
   await capture('02-midnight-home');
-  results.push('Native trusted shell exposed three choices, Terminal OS, Google, and four Home widgets.');
+  results.push('Native trusted shell exposed three choices, Terminal OS, Google, and ten Home widgets.');
 
   try {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
@@ -149,6 +188,34 @@ try {
   await click('.nav-row .icon-button:last-child');
   await click('.browser-menu button[role=menuitem]', 'Settings');
   await until('settings', () => evaluate('!!document.querySelector(".panel-settings")'));
+  for (const shortcut of [false, true]) {
+    const before = await invoke('browser.state');
+    if (shortcut) {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent',
+        { type, modifiers: 2, key: 't', code: 'KeyT', windowsVirtualKeyCode: 84 });
+    } else {
+      const point = await evaluate(`(() => {
+        const el = document.querySelector('.tab-band button[aria-label="New tab"]');
+        const rect = el.getBoundingClientRect();
+        const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        return el.contains(document.elementFromPoint(x,y)) && !el.closest('[inert]') ? { x, y } : null;
+      })()`);
+      assert.ok(point, 'the new-tab button must be reachable from Settings');
+      for (const type of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent',
+        { type, button: 'left', clickCount: 1, ...point });
+    }
+    await until('a single new tab from settings', async () => {
+      const after = await invoke('browser.state');
+      return after.tabs.length === before.tabs.length + 1 && after.activeId !== before.activeId &&
+        after.tabs.some(tab => tab.id === before.activeId) && await evaluate('!document.querySelector(".panel-settings")');
+    });
+    await invoke('browser.close', { id: (await invoke('browser.state')).activeId });
+    await until('original tab restored', async () => (await invoke('browser.state')).activeId === before.activeId);
+    await click('.nav-row .icon-button:last-child');
+    await click('.browser-menu button[role=menuitem]', 'Settings');
+    await until('settings reopened', () => evaluate('!!document.querySelector(".panel-settings")'));
+  }
+  results.push('Pointer click and Ctrl+T each open one tab from Settings and preserve the source tab.');
   const initialSettings = await settingsGeometry();
   assert.ok(initialSettings.startsBelowChrome && initialSettings.endsAboveStatus && initialSettings.cardFits);
   await until('central settings exposes all categories', () => evaluate(
@@ -158,6 +225,14 @@ try {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(query)});
     input.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
+  const openCategories = () => evaluate('document.querySelectorAll(".settings-category:not([hidden]) > h2 > [aria-expanded=true]").length');
+  assert.equal(await openCategories(), 1);
+  await click('.settings-fold-actions button', 'Expand all');
+  await until('all settings expand', async () => await openCategories() === 14);
+  assert.ok(await evaluate('document.querySelector(".browser-transfer .transfer-options").checkVisibility()'));
+  await click('.settings-fold-actions button', 'Collapse all');
+  await until('all settings close', async () => await openCategories() === 0);
+  assert.ok(await evaluate('!document.querySelector(".browser-transfer .transfer-options").checkVisibility()'));
   await searchSettings('Microphone');
   await until('media settings searchable',()=>evaluate('document.querySelectorAll(".settings-category:not([hidden])").length===1 && !document.querySelector("#settings-category-media").parentElement.hidden'));
   assert.ok(await evaluate('document.getElementById("settings-category-media").parentElement.innerText.includes("Test devices")'));
@@ -169,8 +244,9 @@ try {
     'document.querySelectorAll(".settings-category:not([hidden])").length === 1 && !document.getElementById("settings-category-form-information").parentElement.hidden'));
   await click('.settings-catalog-reset');
   await until('all categories after clearing search', () => evaluate('document.querySelectorAll(".settings-category:not([hidden])").length === 14'));
+  assert.equal(await openCategories(), 0);
   await click('.settings-catalog-sidebar nav button', 'Downloads');
-  await until('category navigation focuses a section', () => evaluate('document.activeElement?.id === "settings-category-downloads"'));
+  await until('category navigation focuses a section', () => evaluate('document.activeElement?.parentElement?.id === "settings-category-downloads" && document.activeElement.ariaExpanded === "true"'));
   await click('.settings-catalog-reset');
   results.push('Central settings exposes 14 categories and finds password and form information settings separately.');
   await searchSettings('password CSV');
@@ -178,7 +254,7 @@ try {
     const central = document.querySelector('.settings-category:not([hidden]) .browser-transfer');
     const password = document.querySelector('.settings-category:not([hidden]) .credential-settings .password-transfer');
     const labels = [...(central?.querySelectorAll('button') ?? [])].map(node => node.textContent.trim());
-    return !!password && !!central?.querySelector('.transfer-destination strong')?.textContent &&
+    return password?.checkVisibility() && central?.querySelector(".transfer-options")?.checkVisibility() && !!central?.querySelector('.transfer-destination strong')?.textContent &&
       ['Import password CSV', 'Export password CSV', 'Import from Microsoft Edge', 'Import bookmark HTML', 'Export bookmarks as HTML']
         .every(label => labels.includes(label));
   })()`));
@@ -188,6 +264,8 @@ try {
     'document.querySelectorAll(".settings-category:not([hidden]) .bookmark-transfer").length === 2)'));
   await click('.settings-catalog-reset');
   results.push('Settings exposes both browser data transfer groups, identifies the destination profile, and finds CSV and HTML actions by search.');
+  await click('.settings-fold-actions button', 'Expand all');
+  await until('password controls visible', () => evaluate('document.querySelector(".password-transfer button")?.checkVisibility()'));
   const credentialSection = '[aria-labelledby="settings-category-passwords"] .credential-settings';
   const addressSection = '[aria-labelledby="settings-category-form-information"] .credential-settings';
   const credentialForm = (inputs, section = credentialSection) => evaluate(`(() => {
@@ -206,7 +284,16 @@ try {
   const passwordList = (await invoke('credentials.list')).passwords;
   assert.equal(passwordList.length, 1);
   assert.deepEqual(Object.keys(passwordList[0]).sort(), ['id', 'origin', 'username']);
+  assert.equal(await evaluate('document.querySelector(".credential-mask")?.textContent'), '\u2022'.repeat(8));
+  for (const label of ['Show password', 'Copy password']) {
+    assert.ok(await evaluate(`(() => {
+      const button = document.querySelector('.credential-secret button[aria-label="${label}"]');
+      return !!button && !button.disabled && button.getBoundingClientRect().width >= 30;
+    })()`));
+  }
   await click(credentialSection + ' button', 'Edit');
+  await until('saved password is masked without placing its value in the editor', () => evaluate(
+    'document.querySelector(".credential-form input[name=password]")?.placeholder.length === 8 && document.querySelector(".credential-form input[name=password]").value === ""'));
   assert.ok(await credentialForm({ username: 'updated-visual-fixture' }));
   await click(credentialSection + ' button', 'Save login');
   await until('credential updated without reopening its secret', () => evaluate(
@@ -258,6 +345,7 @@ try {
   await click('.nav-row .icon-button:last-child');
   await click('.browser-menu button[role=menuitem]', 'Settings');
   results.push('Full-width settings occupies only the content row. Search, HTTPS, wallpaper and the Language Manager route use the real controls.');
+  await click('.settings-fold-actions button', 'Expand all');
   await click('[data-choice=nordic]');
   await until('Nordic theme', () => evaluate('document.documentElement.dataset.theme === "nordic"'));
   await capture('03-nordic-settings');
@@ -313,9 +401,11 @@ try {
   await click('.nav-row .icon-button:last-child');
   await click('.browser-menu button[role=menuitem]', 'Settings');
   await until('Settings covers the native site', async () => !(await invoke('browser.state')).pageVisible);
+  await click('.settings-fold-actions button', 'Expand all');
+  await until('expanded at scaled size', async () => await openCategories() === 14);
   const scaledSettings = await settingsGeometry();
   assert.ok(scaledSettings.startsBelowChrome && scaledSettings.endsAboveStatus && scaledSettings.cardFits && scaledSettings.scrolls);
-  await until('permission controls',()=>evaluate('document.querySelectorAll("#settings-category-privacy + .stack .guard-fields select").length===5'));
+  await until('permission controls',()=>evaluate('document.querySelectorAll("#settings-category-privacy + .disclosure-body .stack .guard-fields select").length===5'));
   assert.equal(await evaluate('[...document.querySelectorAll(".guard")].every(node=>node.scrollWidth<=node.clientWidth+2)'),true);
   const shield = await invoke('privacy.status');
   await until('Privacy Shield control in Settings', () => evaluate('!!document.querySelector("[data-privacy-shield]")'));
@@ -462,7 +552,7 @@ try {
   await click('.profile-editor-actions button:first-child');
   await click('.profiles-quick .profile-footer button:last-child');
   await until('profile settings opens full manager', () =>
-    evaluate('!!document.querySelector("#settings-category-profiles + .browser-profiles select")'));
+    evaluate('!!document.querySelector("#settings-category-profiles + .disclosure-body .browser-profiles select")'));
   await click('.panel-settings .panel-header .icon-button');
   results.push('Profile switching leaves the site visible, offers an aligned profile form, and opens startup preferences in Settings.');
   await invoke('browser.tabAction', { action: 'vertical' });

@@ -1,11 +1,13 @@
+import { Disclosure } from "./disclosure";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Inspection, Security } from "./security";
-import { ModelHub, Research } from "./ai";
+import { BilgeulakSettings, Research } from "./ai";
 import { BookmarkTransfer, BrowserDataTransfer } from "./browser-transfer";
 import { CredentialSettings } from "./credential-settings";
 import { WidgetArrangement } from "./home";
 import { History } from "./history";
 import { SettingsCatalog, settingsSections, type SettingsCategory } from "./settings-catalog";
+import { AgentSettings } from "./agent-control";
 import type { ReleaseCheck } from "../shared/bridge";
 import { bookmarkAddress } from "../shared/bookmark-url";
 import {
@@ -68,8 +70,7 @@ export function Settings({
     </section> },
   { ...settingsSections.appearance,
     content: <>
-    <section className="settings-card" aria-labelledby="appearance-settings">
-      <h2 id="appearance-settings">{t("Appearance")}</h2>
+    <Disclosure className="settings-card" sectionId="appearance-settings" title={t("Appearance")}>
       <div className="form-row theme-options" role="group" aria-label={t("Theme")}>
         {Object.entries(themeLabels).map(([id, label]) => <button type="button" key={id} data-choice={id}
           aria-pressed={prefs.theme === id} onClick={() => change({ theme: id as Theme })}>
@@ -88,9 +89,8 @@ export function Settings({
           <option value="system">{t("System motion")}</option><option value="full">{t("Full motion")}</option><option value="off">{t("Motion off")}</option>
         </select></Field>
       </div>
-    </section>
-    <section className="settings-card" aria-labelledby="home-settings">
-      <h2 id="home-settings">{t("Customize Home")}</h2>
+    </Disclosure>
+    <Disclosure className="settings-card" sectionId="home-settings" title={t("Customize Home")}>
       <div className="settings-home-options">
         <fieldset><legend>{t("Appearance")}</legend>
           <label className="check"><input type="checkbox" checked={prefs.wallpaper} onChange={(event) =>
@@ -107,7 +107,7 @@ export function Settings({
             onChange={(event) => change({ homeMode: event.currentTarget.value as Preferences["homeMode"] })}>
             <option value="terminal">{t("Terminal OS")}</option>
             <option value="search">{t("Web Search")}</option>
-            <option value="ai">{t("Sapifortis AI")}</option>
+            <option value="ai">{t("Sapifortis Bilgeulak")}</option>
           </select></Field>
           <Field label={t("Widget columns")}><select id="settings-home-columns" value={homeLayout.columns} disabled={prefs.minimalHome}
             onChange={(event) => change({ homeLayout: { ...homeLayout, columns: Number(event.currentTarget.value) } })}>
@@ -121,19 +121,18 @@ export function Settings({
       </div>
       <WidgetArrangement layout={homeLayout} disabled={prefs.minimalHome} change={(layout) => change({ homeLayout: layout })} />
       <button type="button" disabled={prefs.minimalHome} onClick={() => change({ homeLayout: DEFAULT_LAYOUT })}>{t("Reset layout")}</button>
-    </section>
+    </Disclosure>
     </> },
   { ...settingsSections.tabs,
     content: <>
-      <section className="settings-card" aria-labelledby="browser-tools-heading">
-        <h2 id="browser-tools-heading">{t("Browser tools")}</h2>
+      <Disclosure className="settings-card" sectionId="browser-tools-heading" title={t("Browser tools")}>
         <Field label={t("Tab layout")}><select id="settings-tab-layout" value={state.vertical ? "vertical" : "horizontal"}
           onChange={() => run("browser.tabAction", { action: "vertical" })}>
           <option value="horizontal">{t("Horizontal tabs")}</option><option value="vertical">{t("Vertical tabs")}</option>
         </select></Field>
         <SettingsTabActions state={state} run={run} />
         {tabs}
-      </section>
+      </Disclosure>
       {!state.privateMode && <Workspaces browser={browser} />}
     </> },
   { ...settingsSections.privacy,
@@ -171,36 +170,33 @@ export function Settings({
     content: state.privateMode ? privateNotice : <Extensions currentUrl={state.url} leave={leave} browser={browser} /> },
   { ...settingsSections.ai,
     content: state.privateMode ? privateNotice : <>
-      <ModelHub open={open} settings language={prefs.aiLanguage} updateLanguage={(aiLanguage) => update({ aiLanguage })} />
+      <AgentSettings />
+      <BilgeulakSettings />
       <Research open={open} />
     </> },
   { ...settingsSections.library,
     content: state.privateMode ? privateNotice : <>
-    <section className="settings-card">
-      <h2>{t("Bookmarks")}</h2>
+    <Disclosure className="settings-card" title={t("Bookmarks")}>
       <Library browser={browser} open={open} active={active} privateMode={false} expandBackup profile={currentProfile} profileKey={state.profileId} />
-    </section>
-    <section className="settings-card">
-      <h2>{t("History")}</h2>
+    </Disclosure>
+    <Disclosure className="settings-card" title={t("History")}>
       <History mode="settings" scopedProfile={state.profileId} open={open} />
-    </section>
+    </Disclosure>
     </> },
   { ...settingsSections.system,
     content: <>
-    <section className="settings-card" aria-labelledby="default-browser-heading">
-      <h2 id="default-browser-heading">{t("Default browser")}</h2>
+    <Disclosure className="settings-card" sectionId="default-browser-heading" title={t("Default browser")}>
       <div className="form-row">
         <button type="button" onClick={() => run("system.defaultApps")}>{t("Open Windows default apps")}</button>
         {!state.privateMode && state.recoveryEnabled !== false && !state.tabs.find(tab => tab.id === state.activeId)?.isolated &&
           <button type="button" onClick={() => openPanel("recovery")}>{t("Session recovery")}</button>}
         <button type="button" onClick={() => openPanel("help")}>{t("Help")}</button>
       </div>
-    </section>
-    {runtime && <section className="settings-card" aria-labelledby="browser-version-heading">
-      <h2 id="browser-version-heading">{t("About Sapifortis")}</h2>
+    </Disclosure>
+    {runtime && <Disclosure className="settings-card" sectionId="browser-version-heading" title={t("About Sapifortis")}>
       <p dir="ltr">Sapifortis {runtime.version} · Chromium {runtime.versions.chrome} · Electron {runtime.versions.electron}</p>
       <UpdateControls />
-    </section>}
+    </Disclosure>}
     {resources}
     </> },
   ];
@@ -330,8 +326,7 @@ export function Languages({ prefs, update }: { prefs: Preferences; update: Updat
     finally { setPairPending(null); }
   }
   return <div className="stack">
-    <section className="settings-card" id="browser-display-language">
-      <h2>{t("Language settings")}</h2>
+    <Disclosure className="settings-card" id="browser-display-language" title={t("Language settings")}>
       <div className="paired">
         <Field label={t("Browser display language")}><select value={picked}
           onChange={(event) => { void change({ locale: event.currentTarget.value }); }}>
@@ -340,11 +335,6 @@ export function Languages({ prefs, update }: { prefs: Preferences; update: Updat
         <Field label={t("Website language")}><select value={prefs.websiteLocale}
           onChange={(event) => { void change({ websiteLocale: event.currentTarget.value }); }}>
           {Object.entries(localeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select></Field>
-        <Field label={t("AI response language")}><select value={prefs.aiLanguage}
-          onChange={(event) => { void change({ aiLanguage: event.currentTarget.value }); }}>
-          <option value="auto">{t("Automatic")}</option>
-          {coreLocales.map((id) => <option key={id} value={id}>{localeLabels[id]}</option>)}
         </select></Field>
       </div>
       <fieldset><legend>{t("Spellcheck languages")}</legend>
@@ -355,9 +345,8 @@ export function Languages({ prefs, update }: { prefs: Preferences; update: Updat
           }} />{label}
         </label>)}</div>
       </fieldset>
-    </section>
-    <section className="settings-card">
-      <h2>{t("Optional language packs")}</h2>
+    </Disclosure>
+    <Disclosure className="settings-card" count={data.optional.length} initial={false} title={t("Optional language packs")}>
       {data.optional.map((entry) => {
         const id = entry.locale;
         const installed = displayLocales.includes(id);
@@ -377,9 +366,8 @@ export function Languages({ prefs, update }: { prefs: Preferences; update: Updat
           </div>
         </div>;
       })}
-    </section>
-    <section className="settings-card" id="offline-translation-pairs">
-      <h2>{t("Offline translation")}</h2>
+    </Disclosure>
+    <Disclosure className="settings-card" id="offline-translation-pairs" count={translations.data.pairs.length} initial={false} title={t("Offline translation")}>
       <p>{t(translations.data.available ? "Available offline" : "Offline translation unavailable")}</p>
       {translations.data.pairs.map(({ pair, installed, included }) => {
         const languageNames = pair.split("-").map((id) => localeLabels[id === "en" ? "en-US" : id] ?? id);
@@ -397,7 +385,7 @@ export function Languages({ prefs, update }: { prefs: Preferences; update: Updat
         </div>;
       })}
       <ErrorLine error={translations.error ? t(translations.error) : ""} />
-    </section>
+    </Disclosure>
     <ErrorLine error={error} />
   </div>;
 }
@@ -518,7 +506,8 @@ export function Downloads({ browser, targetId, compact }: { browser: Do; targetI
     finally { setPending(false); }
   }
   return <div className="stack">
-    {!compact && <form className="settings-card" onSubmit={(event) => {
+    {!compact && <Disclosure title={t("Download route")} className="settings-card">
+      <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       const address = webUrl(url);
       if (!address) return;
@@ -532,7 +521,7 @@ export function Downloads({ browser, targetId, compact }: { browser: Do; targetI
         onChange={(event) => setSpeed(event.currentTarget.value)} /></Field>
       <button type="submit" className="primary" disabled={pending || !webUrl(url)}>{t("Download")}</button></div>
       <label className="check"><input type="checkbox" checked={autoResume} onChange={(event) => setAutoResume(event.currentTarget.checked)} />{t("Auto-resume downloads")}</label>
-    </form>}
+    </form></Disclosure>}
     {!data.length && !error && <p className="muted">{t("No downloads yet")}</p>}
     {data.map((item) => <article className="item-row transfer" key={item.id} tabIndex={item.id === targetId ? -1 : undefined} data-target={item.id === targetId}>
       <div><h3 dir="auto">{item.name}</h3><p className="muted">{t(item.state)} · <span dir="ltr">{item.route}</span></p>
@@ -679,6 +668,16 @@ export function Extensions({ leave, currentUrl, browser }: { leave: () => void; 
           <p>{t("Optional permissions")} · {[...extension.optionalPermissions ?? [],...extension.optionalHosts ?? []].join(", ") || "—"}</p>
           <p>{t("Declared permissions are not proof of access.")}</p>
         </details>
+        {!!extension.debuggerGrants?.length && <details className="guard">
+          <summary>{t("Remembered tab permissions")} ({extension.debuggerGrants.length})</summary>
+          {extension.debuggerGrants.map(([origin,mode]) => <div key={origin} className="form-row">
+            <bdi dir="ltr" className="raw-url">{origin}</bdi>
+            <span>{t(mode === "control" ? "Tab control" : "Read only")}</span>
+            <button type="button" disabled={working} onClick={() => void invoke("forgetDebuggerSite", { id: extension.id, origin })}>
+              {t("Forget permission")}
+            </button>
+          </div>)}
+        </details>}
         {extension.compatibility && <ExtensionCompatibility report={extension.compatibility} />}
         {extension.active && Boolean(extension.commands?.length) && <details className="extension-compatibility">
           <summary>{t("Extension commands")}</summary>
@@ -741,8 +740,7 @@ export function Privacy({ state, browser, settings }: { state: BrowserState; bro
         </label>}
       </div>
     </section>
-    {data && <section className="settings-card">
-      <h2>{t("Tracking protection")}</h2>
+    {data && <Disclosure className="settings-card" title={t("Tracking protection")}>
       <p>{t(data.available ? "Tracking protection available" : "Tracking protection unavailable")}</p>
       <p className="muted">{data.blocked} · {data.backend}</p>
       <label className="check"><input data-privacy-shield disabled={!data.available} type="checkbox" checked={data.enabled}
@@ -750,7 +748,7 @@ export function Privacy({ state, browser, settings }: { state: BrowserState; bro
       {site && <label className="check"><input data-tracking-exception type="checkbox" checked={excepted} disabled={!data.available}
         onChange={(event) => { void change({ exception: event.currentTarget.checked }); }} />
         {t("Allow trackers on this site")} <bdi>{site.host}</bdi></label>}
-    </section>}
+    </Disclosure>}
     </>}
     <ErrorLine error={error} />
   </div>;
@@ -768,14 +766,15 @@ export function Workspaces({ browser }: { browser: Do }) {
     catch (failure) { setError(errorText(failure)); }
   }
   return <div className="stack">
-    <form className="settings-card" onSubmit={(event) => {
+    <Disclosure title={t("Create workspace")} className="settings-card">
+    <form className="stack" onSubmit={(event) => {
       event.preventDefault(); if (label.trim()) void change("create", { label, isolated }); setLabel("");
     }}>
       <Field label={t("New workspace name")}><input value={label} maxLength={100} onChange={(event) => setLabel(event.currentTarget.value)} /></Field>
       <div className="form-row"><label className="check"><input checked={isolated} type="checkbox"
         onChange={(event) => setIsolated(event.currentTarget.checked)} />{t("Separate website data")}</label>
         <button type="submit" disabled={!label.trim()}>{t("Create workspace")}</button></div>
-    </form>
+    </form></Disclosure>
     {data.workspaces.map((entry) => <article className="item-row" key={entry.id}>
       <div><strong dir="auto">{entry.label}</strong><p className="muted">{t(entry.isolated ? "Isolated profile" : "Shared profile")}</p></div>
       {editing === entry.id ? <form className="form-row" onSubmit={(event) => {

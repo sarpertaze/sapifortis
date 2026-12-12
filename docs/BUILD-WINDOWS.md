@@ -19,9 +19,12 @@ npm.cmd ci
 npm.cmd run verify:engine
 npm.cmd run build:native
 npm.cmd run prepare:translation
+pwsh -NoProfile -File training/bilgeulak/build-worker.ps1 -ProvisionHeaders
 pwsh -NoProfile -File tests/services/provision-llama.ps1
 pwsh -NoProfile -File tests/services/provision-llama.ps1 -Vulkan
 ```
+
+The MCP helper uses the Windows x64 .NET Framework compiler. The Bilgeulak worker build uses pinned llama.cpp headers and the MSVC x64 toolchain. Packaging checks its binary against `training/bilgeulak/worker.lock.json`. Compiler versions can affect the result. See [plugin build and setup](agent/SETUP.md).
 
 The CPU worker is required for packaging. The Vulkan worker is optional and was included in the published Full build. Generative model weights are acquired separately through Model Hub. The default translation data covers English in both directions with Turkish and Swedish.
 
@@ -40,6 +43,7 @@ The development launcher and prototype checks use temporary profiles. You can ru
 ## Package the Windows installer
 
 ```powershell
+npm.cmd run package:plugin
 npm.cmd run package:win
 ```
 

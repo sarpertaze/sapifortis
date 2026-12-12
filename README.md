@@ -21,6 +21,12 @@
 | `Ctrl + 1` through `Ctrl + 8` | Select a tab by position |
 | `Ctrl + 9` | Select the last tab |
 
+## Agent Control and MCP
+
+Use the [Windows setup guide](docs/agent/SETUP.md) to pair Sapifortis with a local client. The [release](https://github.com/sarpertaze/sapifortis/releases/tag/v1.1.0-rc.10) includes a local Codex marketplace ZIP, a portable plugin ZIP and a standalone MCP executable. Choose one integration. All three use the same helper. Earlier installers marked 1.1.0-rc.10 may lack Agent Control. Verify your download against the current `SHA256SUMS.txt`.
+
+The [MCP server](integration/mcp) and [plugin](integration/plugin) share a [catalog](src/shared/agent-catalog.ts) of 53 tools. Local access requires browser approval. Optional Bilgeulak tools support Help search and command previews.
+
 ## Run from source
 
 The [Windows build guide](docs/BUILD-WINDOWS.md) covers the toolchain, pinned runtime downloads, tests, and installer. The tracked assets are ready to use. You do not need a separate artwork archive.
@@ -33,6 +39,7 @@ npm.cmd ci
 npm.cmd run verify:engine
 npm.cmd run build:native
 npm.cmd run prepare:translation
+pwsh -NoProfile -File training/bilgeulak/build-worker.ps1 -ProvisionHeaders
 pwsh -NoProfile -File tests/services/provision-llama.ps1
 npm.cmd run build
 npm.cmd start

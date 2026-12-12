@@ -63,8 +63,7 @@
       "panel": "privacy"
     },
     "research": {
-      "heading": "ai-internet-heading",
-      "panel": "ai",
+      "panel": "research",
       "regularOnly": true
     },
     "resources": {

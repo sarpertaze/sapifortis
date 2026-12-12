@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Disclosure, SectionVisible } from "./disclosure";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { call, receive, type BrowserProfile } from "./api";
 import { PasswordTransfer } from "./browser-transfer";
 import { ErrorLine, Field, IconButton, errorText, useLocale } from "./ui";
 import "./credential-settings.css";
 
-interface SavedPassword { id: string; origin: string; username: string }
+interface SavedPassword { id: string; origin: string; username: string; missing?: boolean }
 const addressFields = {
   name: "Full name",
   email: "Email address",
@@ -66,12 +67,82 @@ export function CredentialSettings({ section, privateMode, profile }: {
   const [passwordEditor, setPasswordEditor] = useState<SavedPassword | "new">();
   const [addressEditor, setAddressEditor] = useState<SavedAddress | "new">();
   const [query, setQuery] = useState("");
+  const [importRevision, setImportRevision] = useState(0);
   const request = useRef(0);
   const formMode = useRef(false);
+  const [shown, setShown] = useState<{ id: string; password: string }>();
+  const [accessing, setAccessing] = useState("");
+  const [feedback, setFeedback] = useState<{ id: string; message: string; signIn?: boolean }>();
+  const access = useRef(0);
+  const sectionVisible = useContext(SectionVisible);
+  useEffect(() => {
+    if (!sectionVisible) {
+      ++access.current;
+      setShown(undefined);
+      setAccessing("");
+    }
+  }, [sectionVisible]);
+
+  useEffect(() => {
+    const hide = () => setShown(undefined);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") hide();
+    };
+    window.addEventListener("blur", hide);
+    window.addEventListener("keydown", escape, true);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      ++access.current;
+      window.removeEventListener("blur", hide);
+      window.removeEventListener("keydown", escape, true);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shown) return;
+    const timer = window.setTimeout(() => setShown(undefined), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [shown]);
+  useEffect(() => {
+    if (!feedback || feedback.signIn) return;
+    const timer = window.setTimeout(() => setFeedback(undefined), 3500);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  async function accessPassword(id: string, action: "reveal" | "copy") {
+    setShown(undefined);
+    setFeedback(undefined);
+    if (accessing || pending || privateMode || (action === "reveal" && shown?.id === id)) return;
+    const ticket = ++access.current;
+    setAccessing(id);
+    try {
+      const result = await call<{ password?: string; copied?: boolean; verificationFailed?: boolean } | null>("credentials." + action, { id });
+      // Windows can finish verification just before the shell regains focus.
+      if (result?.password) {
+        for (let i = 0; i < 12 && ticket === access.current && !document.hasFocus(); i++) {
+          await new Promise(resolve => window.setTimeout(resolve, 50));
+        }
+      }
+      if (ticket !== access.current) return;
+      if (result?.verificationFailed) {
+        setFeedback({ id, signIn: true, message: t("Windows could not verify the current account. Check your sign-in options.") });
+      } else if (action === "reveal" && result?.password && !document.hidden && document.hasFocus()) {
+        setShown({ id, password: result.password });
+      } else {
+        setFeedback({ id, message: t(result?.copied ? "Password copied" : "Verification cancelled") });
+      }
+    } catch {
+      if (ticket === access.current) setFeedback({ id, message: t("The saved password could not be accessed. Try again.") });
+    } finally {
+      if (ticket === access.current) setAccessing("");
+    }
+  }
 
   useEffect(() => {
     if (privateMode) return;
     const refresh = () => {
+      setShown(undefined);
       if (formMode.current) return;
       const current = ++request.current;
       void call<VaultStatus>("credentials.list").then(
@@ -82,10 +153,11 @@ export function CredentialSettings({ section, privateMode, profile }: {
     refresh();
     const unsubscribe = receive("credentials.state", refresh);
     return () => { unsubscribe(); ++request.current; formMode.current = false; };
-  }, [privateMode]);
+  }, [privateMode, importRevision]);
 
   async function change(action: string, values: Record<string, unknown>, complete?: () => void) {
     if (formMode.current || privateMode) return;
+    setShown(undefined);
     formMode.current = true;
     const current = ++request.current;
     setPending(true);
@@ -152,12 +224,16 @@ export function CredentialSettings({ section, privateMode, profile }: {
     </fieldset>
     {managesPasswords && <section className="stack" aria-labelledby={`${prefix}-passwords`}>
       <div className="credential-heading">
-        <h3 id={`${prefix}-passwords`}>{t("Saved passwords")}</h3>
-        <button type="button" disabled={pending || passwordEditor === "new"} onClick={() => setPasswordEditor("new")}>{t("Add password")}</button>
+        <h3 id={`${prefix}-passwords`}>{t("Saved passwords")} ({status.passwords.length})</h3>
+        <button type="button" disabled={pending || passwordEditor === "new"} onClick={() => { setShown(undefined); setPasswordEditor("new"); }}>{t("Add password")}</button>
       </div>
-      <PasswordTransfer profile={profile} showDestination disabled={pending} />
+      <PasswordTransfer profile={profile} showDestination disabled={pending} onImported={() => {
+        setQuery("");
+        setError("");
+        setImportRevision(value => value + 1);
+      }} />
       {status.passwords.length > 0 && <Field label={t("Search saved logins")}>
-        <input type="search" value={query} maxLength={256} onChange={(event) => setQuery(event.currentTarget.value)} />
+        <input type="search" value={query} maxLength={256} onChange={(event) => { setShown(undefined); setQuery(event.currentTarget.value); }} />
       </Field>}
       {passwordEditor && <form className="credential-form" key={editingPassword?.id ?? "new-password"} onSubmit={savePassword} autoComplete="off">
         <div className="credential-fields">
@@ -170,7 +246,8 @@ export function CredentialSettings({ section, privateMode, profile }: {
               defaultValue={editingPassword?.username} disabled={pending} dir="auto" />
           </Field>
           <Field label={t(editingPassword ? "New password (leave blank to keep current)" : "Password")}>
-            <input name="password" type="password" autoComplete="new-password" required={!editingPassword} maxLength={4096} disabled={pending} />
+            <input name="password" type="password" autoComplete="new-password" required={!editingPassword || editingPassword.missing} maxLength={4096}
+              placeholder={editingPassword && !editingPassword.missing ? "\u2022".repeat(8) : undefined} disabled={pending} />
           </Field>
         </div>
         <div className="form-row">
@@ -182,10 +259,29 @@ export function CredentialSettings({ section, privateMode, profile }: {
       {!!status.passwords.length && !passwords.length && <p className="muted">{t("No matching items")}</p>}
       {!!passwords.length && <ul className="credential-list">
         {passwords.map((entry) => <li key={entry.id} className="credential-row">
-          <div><strong dir="ltr">{entry.origin}</strong>{entry.username && <span dir="auto">{entry.username}</span>}</div>
+          <div><strong dir="ltr">{entry.origin}</strong>{entry.username && <span dir="auto">{entry.username}</span>}
+            <div className="credential-secret">
+              <bdi className="credential-mask" dir="ltr" aria-label={t("Password")}>
+                {entry.missing ? t("No saved passwords") : sectionVisible && shown?.id === entry.id ? shown.password : "\u2022".repeat(8)}
+              </bdi>
+              <IconButton icon={shown?.id === entry.id ? "eye-off" : "eye"}
+                label={t(shown?.id === entry.id ? "Hide password" : "Show password")}
+                aria-pressed={shown?.id === entry.id} disabled={pending || !!accessing || entry.missing}
+                onClick={() => void accessPassword(entry.id, "reveal")} />
+              <IconButton icon="copy" label={t("Copy password")} disabled={pending || !!accessing || entry.missing}
+                onClick={() => void accessPassword(entry.id, "copy")} />
+            </div>
+            {accessing === entry.id && <span role="status">{t("Waiting for Windows verification")}</span>}
+            {feedback?.id === entry.id && <span role="status">{feedback.message}
+              {feedback.signIn && <button type="button" className="link-button" onClick={() =>
+                void call("system.signInOptions").catch(() => setError(t("Check Windows sign-in and try again.")))}>
+                {t("Open Windows sign-in options")}
+              </button>}
+            </span>}
+          </div>
           <div className="form-row">
             <button type="button" disabled={pending} aria-label={t("Edit login for {site}", { site: entry.origin })}
-              onClick={() => setPasswordEditor(entry)}>{t("Edit")}</button>
+              onClick={() => { setShown(undefined); setPasswordEditor(entry); }}>{t("Edit")}</button>
             <button type="button" disabled={pending} aria-label={t("Remove login for {site}", { site: entry.origin })}
               onClick={() => {
                 if (window.confirm(t("Remove the saved login for {site}?", { site: entry.origin }))) {
@@ -237,8 +333,7 @@ export function CredentialSettings({ section, privateMode, profile }: {
         </li>)}
       </ul>}
     </section>}
-    {!managesPasswords && <section className="stack" aria-labelledby={`${prefix}-exceptions`}>
-      <h3 id={`${prefix}-exceptions`}>{t("Site exceptions")}</h3>
+    {!managesPasswords && <Disclosure className="stack" level={3} title={t("Site exceptions")} count={status.exclusions.length} initial={false}>
       <p className="muted">{t("On these sites, skip password save offers and autofill for passwords and addresses.")}</p>
       <form className="form-row credential-exclusion" autoComplete="off" onSubmit={addExclusion}>
         <Field label={t("Website origin")}>
@@ -253,7 +348,7 @@ export function CredentialSettings({ section, privateMode, profile }: {
             onClick={() => { void change("credentials.removeExclusion", { origin }); }}>{t("Remove")}</button>
         </li>)}
       </ul>}
-    </section>}
+    </Disclosure>}
     <ErrorLine error={error} />
   </div>;
 }
@@ -274,7 +369,34 @@ export function CredentialFill({ privateMode, url, contextKey, open, onOpenChang
   const [loading, setLoading] = useState(false);
   const [filling, setFilling] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [hint, setHint] = useState("");
   const supported = !privateMode && /^https:\/\//i.test(url);
+
+  useEffect(() => {
+    setHint("");
+    setError("");
+    if (supported) return receive<string>("credentials.hint", setHint);
+  }, [supported, contextKey]);
+
+  async function saveCurrent() {
+    if (activeFill.current) return;
+    const generation = current.current;
+    activeFill.current = true;
+    setFilling(true);
+    try {
+      const next = await call<FillOptions>("credentials.suggestions");
+      if (current.current !== generation || !next.canCapture || !next.pageToken) return;
+      const response = await call<{ saved: boolean }>("credentials.capture", { pageToken: next.pageToken });
+      if (current.current === generation && response.saved) {
+        setHint("");
+        setResult(t("Login saved."));
+      }
+    } catch (failure) {
+      if (current.current === generation) { setError(errorText(failure)); onOpenChange(true); }
+    } finally {
+      if (current.current === generation) { activeFill.current = false; setFilling(false); }
+    }
+  }
 
   useEffect(() => {
     const generation = ++current.current;
@@ -326,6 +448,7 @@ export function CredentialFill({ privateMode, url, contextKey, open, onOpenChang
         return;
       }
       if (action === "capture" && !response.saved) { setRetry((value) => value + 1); return; }
+      setHint("");
       setResult(t(action === "capture" ? "Login saved." : "Form fields filled."));
       onOpenChange(false);
     } catch (failure) {
@@ -346,7 +469,11 @@ export function CredentialFill({ privateMode, url, contextKey, open, onOpenChang
   }} onBlur={(event) => {
     if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) onOpenChange(false);
   }}>
-    <IconButton icon="private" label={t("Fill saved information")} aria-expanded={open} aria-controls={open ? regionId : undefined}
+    {!open && hint && <button className="primary credential-action" type="button" disabled={filling}
+      onClick={() => hint === "save" ? void saveCurrent() : onOpenChange(true)}>
+      {t(hint === "save" ? "Save password" : "Autofill")}
+    </button>}
+    <IconButton icon="private" disabled={filling} label={t("Fill saved information")} aria-expanded={open} aria-controls={open ? regionId : undefined}
       onClick={(event) => { button.current = event.currentTarget; setError(""); onOpenChange(!open); }} />
     {!!result && <span className="credential-fill-status" role="status">{result}</span>}
     {open && <div className="credential-fill-popover stack" id={regionId} role="region" aria-label={t("Fill saved information")}

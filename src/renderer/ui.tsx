@@ -7,7 +7,7 @@ export const useLocale = () => useContext(LocaleContext);
 export const WindowVisibleContext = createContext(true);
 export const useWindowVisible = () => useContext(WindowVisibleContext);
 
-export type IconName = "ai-core" | "back" | "bookmark" | "close" | "devtools" | "download" |
+export type IconName = "eye" | "eye-off" | "copy" | "ai-core" | "back" | "bookmark" | "close" | "devtools" | "download" |
   "extensions" | "forward" | "history" | "languages" | "memory" | "model-hub" | "molecule" |
   "more" | "new-tab" | "new-window" | "orbital" | "pdf" | "plus" | "private" | "reader" |
   "reload" | "search" | "settings" | "shield" | "sidebar" | "tabs" | "terminal" | "theme" | "workspace";

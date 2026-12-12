@@ -218,6 +218,10 @@ export class ExtensionSidePanels {
     }
   }
 
+  opensOnAction(session: Session, id: string) {
+    return this.sessions.get(session)?.get(id)?.openOnClick === true;
+  }
+
   openFromChrome(owner: SidePanelWindow, id: string) {
     const extension = this.extension(owner, id);
     this.open(owner, extension, this.config(owner, extension), owner.activeTabId);
@@ -226,7 +230,7 @@ export class ExtensionSidePanels {
   actionClick(owner: SidePanelWindow, id: string): boolean {
     const extension = owner.session.extensions.getExtension(id);
     if (!extension || !Object.hasOwn(extension.manifest, 'action') ||
-      !this.sessions.get(owner.session)?.get(id)?.openOnClick) return false;
+      !this.opensOnAction(owner.session, id)) return false;
     if (this.state(owner)?.extensionId === id) this.closeFromChrome(owner);
     else this.openFromChrome(owner, id);
     return true;

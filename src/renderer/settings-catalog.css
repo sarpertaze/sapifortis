@@ -55,7 +55,10 @@
   display: grid;
   min-inline-size: 0;
   gap: 10px;
-  padding-block: 0 16px;
+  border: var(--hairline);
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 4px;
   scroll-margin-block-start: 10px;
 }
 
@@ -64,7 +67,22 @@
 }
 
 .settings-category > h2 {
-  margin-block: 0 4px;
+  margin: 0;
+  font-size: 1.07rem;
+}
+
+.settings-category > h2 > button.disclosure-toggle {
+  padding: 11px 13px;
+  color: var(--text);
+}
+.settings-category > h2 > button[aria-expanded=true] { color: var(--accent); }
+.settings-category > .disclosure-body { padding: 0 8px 8px; }
+.settings-fold-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.settings-fold-actions button {
+  flex: 1 1 85px;
+  font-size: .84rem;
+  padding: 6px;
+  white-space: normal;
 }
 
 .settings-category .arrangement {

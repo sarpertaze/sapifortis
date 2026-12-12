@@ -12,13 +12,14 @@ export interface TranslationRegistry {
 }
 const included = ['en-tr', 'tr-en', 'en-sv', 'sv-en'];
 const additional = ['de-en', 'en-de'];
+const evaluationPairs = ['fr','es','it','ru','ar','zh'].flatMap(code=>[code+'-en','en-'+code]);
 const language = (locale: unknown) => typeof locale === 'string' ? locale.split('-')[0].toLowerCase() : '';
 export const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-function direction(source: string, target: string) {
+function direction(source: string, target: string, pairs: string[]) {
   if (!source || !target || source === target) return [];
   const direct = `${source}-${target}`;
-  if ([...included, ...additional].includes(direct)) return [direct];
+  if (pairs.includes(direct)) return [direct];
   if ((source === 'tr' && target === 'sv') || (source === 'sv' && target === 'tr')) return [`${source}-en`, `en-${target}`];
   return [];
 }
@@ -54,7 +55,9 @@ async function artifactBytes(entry: TranslationArtifact) {
   return content;
 }
 
-export function createTranslation(runtimeRoot: string, dataRoot: string, registryFile: string) {
+export function createTranslation(runtimeRoot: string, dataRoot: string, registryFile: string, evaluation=false) {
+  // Additional language trials use the isolated test root and never expand install/remove privileges.
+  const supported=[...included,...additional,...(evaluation?evaluationPairs:[])];
   const optionalRoot = path.join(dataRoot, 'Translation');
   const installing = new Set<string>();
   let registryPromise: Promise<TranslationRegistry> | undefined;
@@ -131,13 +134,13 @@ export function createTranslation(runtimeRoot: string, dataRoot: string, registr
   return {
     async status() {
       const available = await hasRuntime();
-      const pairs = await Promise.all([...included, ...additional].map(async pair => ({ pair, included: included.includes(pair), installed: await hasPair(pair) })));
+      const pairs = await Promise.all(supported.map(async pair => ({ pair, included: included.includes(pair), installed: await hasPair(pair) })));
       return { available, backend: 'Bergamot / WebAssembly', pairs, installed: pairs.filter(item => item.installed).map(item => item.pair) };
     },
     async translate(payload: Record<string, unknown>) {
       const source = language(payload.source);
       const target = language(payload.target);
-      const pairs = direction(source, target);
+      const pairs = direction(source, target, supported);
       if (pairs.length === 0) throw new Error('This translation direction is unavailable');
       if (typeof payload.text !== 'string' || !payload.text.trim() || payload.text.length > 4000) throw new Error('Enter up to 4,000 characters to translate');
       if (!(await hasRuntime()) || !(await Promise.all(pairs.map(hasPair))).every(Boolean)) throw new Error('Install the required offline translation package');

@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain, webContents } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, ServiceWorkerMain, Session, WebContents, WebFrameMain } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -21,7 +21,7 @@ const auxiliaryMethods = new Map<string, CompatPermission>([
 ]);
 const contextLimit = 96;
 
-export type CompatPermission = 'contextMenus' | 'tabs' | 'sidePanel' | 'history' | 'bookmarks' | 'debugger' | 'webNavigation' | 'downloads';
+export type CompatPermission = 'contextMenus' | 'tabs' | 'sidePanel' | 'history' | 'bookmarks' | 'debugger' | 'webNavigation' | 'downloads' | 'offscreen';
 const browserEventPermissions = {
   'commands.onCommand': undefined,
   'sidePanel.onOpened': 'sidePanel',
@@ -512,7 +512,26 @@ export class ExtensionContextMenu {
         history: Boolean(this.options.auxiliary) && this.approved(sender, 'history'),
         bookmarks: Boolean(this.options.auxiliary) && this.approved(sender, 'bookmarks'), windows, webNavigation,
         readNavigation: webNavigation && Boolean(this.options.navigation), downloads, commands: true, tabLookup: Boolean(this.options.tabs),
+        kernelPort: this.canClassifySidePanelPort(sender) && this.approved(sender, 'offscreen') ? 'browser-use-kernel:' : undefined,
         sidePanelPort: this.canClassifySidePanelPort(sender) ? chatGptTabMentions.port : undefined };
+    }
+    // Electron assigns a synthetic tab to an offscreen document. Verify its live
+    // frame tree before representing the kernel port as a non-tab connection.
+    if (method === 'runtime.kernelPortSender') {
+      if (!this.canClassifySidePanelPort(sender) || !this.approved(sender, 'offscreen') ||
+        typeof args[0] !== 'string' || !args[0].startsWith('browser-use-kernel:')) return false;
+      const { tabId, frameId, id: nativeId, url, origin, documentLifecycle } = object(args[1]);
+      if (typeof tabId !== 'number' || !Number.isSafeInteger(tabId) || tabId < 1 ||
+        nativeId !== id || origin !== `chrome-extension://${id}` || documentLifecycle !== 'active' ||
+        typeof url !== 'string' || url.length > 16384) return false;
+      const scope = args[0].slice('browser-use-kernel:'.length);
+      if (!scope || url !== `${origin}/js-kernel-host.html?scopeId=${encodeURIComponent(scope)}`) return false;
+      const contents = webContents.fromId(tabId);
+      if (!contents || contents.isDestroyed() || contents.session !== sender.session ||
+        contents.getType() !== 'remote' || contents.getURL() !== `${origin}/js-kernel-offscreen.html`) return false;
+      const parent = contents.mainFrame;
+      return parent.origin === origin && parent.frames.some(frame => !frame.detached && !frame.isDestroyed() &&
+        frame.parent === parent && frame.frameTreeNodeId === frameId && frame.url === url && frame.origin === origin);
     }
     if (method === 'runtime.sidePanelPortSender') {
       if (!this.canClassifySidePanelPort(sender) || args.length !== 2 || args[0] !== chatGptTabMentions.port) return false;
@@ -805,7 +824,8 @@ export class ExtensionContextMenu {
     void delivery().then((delivered) => { if (!delivered) close.settle(false); }, () => close.settle(false));
   }
 
-  async dispatchCommand(session: Session, id: string, name: string, contents: WebContents, waitForPanelClose = false) {
+  async dispatchCommand(session: Session, id: string, name: string, contents: WebContents, waitForPanelClose = false,
+      panelReady?: () => boolean) {
     const state = this.sessions.get(session);
     const extension = session.extensions.getExtension(id);
     const commands = extension?.manifest.commands;
@@ -839,6 +859,13 @@ export class ExtensionContextMenu {
       if ((worker && registered(id, worker.versionId)) ||
         [...state.frames].some(([frame, source]) => source.id === id && !source.contents.isDestroyed() &&
           !frame.isDestroyed() && !frame.detached && originId(frame.origin) === id && registered(frame))) {
+        if (panelReady) {
+          const until = Math.min(expires - 100, Date.now() + 650);
+          while (!panelReady() && Date.now() < until) {
+            await delay(20);
+            if (!current()) return false;
+          }
+        }
         return this.emitBrowserEvent(session, event, [name, this.readTab({ session, id }, tab)], id, tab.id, current);
       }
       if (!worker && !startingWorker) {

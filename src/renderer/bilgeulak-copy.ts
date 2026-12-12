@@ -1,0 +1,76 @@
+const labels: Record<string, [string, string]> = {
+  "Sapifortis Bilgeulak settings": ["Sapifortis Bilgeulak ayarları", "Inställningar för Sapifortis Bilgeulak"],
+  "Use Sapifortis Bilgeulak": ["Sapifortis Bilgeulak’ı kullan", "Använd Sapifortis Bilgeulak"],
+  "Enable Sapifortis Bilgeulak": ["Sapifortis Bilgeulak’ı etkinleştir", "Aktivera Sapifortis Bilgeulak"],
+  "Input language": ["Giriş dili", "Inmatningsspråk"],
+  "Response language": ["Yanıt dili", "Svarsspråk"],
+  "Local commands and help": ["Yerel komutlar ve yardım", "Lokala kommandon och hjälp"],
+  "Available offline": ["Çevrimdışı kullanılabilir", "Tillgängligt offline"],
+  "English runs directly. Other languages need an installed translation direction.": [
+    "İngilizce doğrudan işlenir. Diğer dillerde gereken çeviri yönü kurulu olmalıdır.",
+    "Engelska hanteras direkt. För andra språk behöver den aktuella översättningsriktningen vara installerad."],
+  "Missing language pack": ["Dil paketi eksik", "Språkpaket saknas"],
+  "Installed translation directions": ["Kurulu çeviri yönleri", "Installerade översättningsriktningar"],
+  "No translation packs installed": ["Kurulu çeviri paketi yok", "Inga översättningspaket är installerade"],
+  "Allow paired agents to request help": ["Eşleştirilmiş ajanların yardım istemesine izin ver", "Tillåt parkopplade agenter att begära hjälp"],
+  "Agent Control manages pairing and permissions. An external client can use network services.": [
+    "Eşleştirme ve izinler Ajan Denetimi’nden yönetilir. Harici istemci ağ hizmetleri kullanabilir.",
+    "Parkoppling och behörigheter hanteras i Agentkontroll. En extern klient kan använda nätverkstjänster."],
+  "The Nano LLM is unavailable. This pilot uses fixed command patterns and local Help articles.": [
+    "Nano LLM kullanılamıyor. Bu pilot sürüm belirli komut kalıplarını ve yerel yardım makalelerini kullanır.",
+    "Nano LLM är inte tillgänglig. Den här pilotversionen använder fasta kommandomönster och lokala hjälpartiklar."],
+  "Requests stay on this device. Review each proposed change before you approve it.": [
+    "İstekler bu cihazda kalır. Onaylamadan önce önerilen her değişikliği inceleyin.",
+    "Förfrågningarna stannar på den här enheten. Granska varje föreslagen ändring innan du godkänner den."],
+  "Closed or expired previews require a new request.": [
+    "Kapatılan veya süresi dolan önizlemeler için yeni istek gerekir.",
+    "Om förhandsgranskningen stängts eller gått ut behövs en ny begäran."],
+  "Open settings": ["Ayarları aç", "Öppna inställningar"],
+  "Open Help Center": ["Yardım merkezini aç", "Öppna hjälpcentret"],
+  "Bookmark this page": ["Bu sayfayı yer imlerine ekle", "Bokmärk den här sidan"],
+  "Group matching tabs": ["Eşleşen sekmeleri grupla", "Gruppera matchande flikar"],
+  "Close selected tabs": ["Seçilen sekmeleri kapat", "Stäng valda flikar"],
+  "Mute selected tabs": ["Seçilen sekmelerin sesini kapat", "Stäng av ljudet på valda flikar"],
+  "About to change": ["Değişecekler", "Kommer att ändras"],
+  "Keep unchanged": ["Korunacaklar", "Lämnas oförändrade"],
+  "In this window": ["Bu pencerede", "I det här fönstret"],
+  "Group name": ["Grup adı", "Gruppnamn"],
+  "Review the targets. Unsaved changes in closed tabs may be lost.": [
+    "Hedefleri inceleyin. Kapanan sekmelerdeki kaydedilmemiş değişiklikler kaybolabilir.",
+    "Granska flikarna. Osparade ändringar i stängda flikar kan gå förlorade."],
+  "Nothing changed.": ["Değişiklik yapılmadı.", "Ingenting ändrades."],
+  "The operation failed.": ["İşlem başarısız oldu.", "Åtgärden misslyckades."],
+  "Canceled": ["İptal edildi", "Avbrutet"],
+  "Completed": ["Tamamlandı", "Klart"],
+  "Partially completed": ["Kısmen tamamlandı", "Delvis klart"],
+  "Confirmed changes": ["Doğrulanan değişiklikler", "Bekräftade ändringar"],
+  "The outcome is unknown. Check the browser before trying again.": [
+    "İşlemin sonucu bilinmiyor. Tekrar denemeden önce tarayıcıyı kontrol edin.",
+    "Utfallet är okänt. Kontrollera webbläsaren innan du försöker igen."],
+  "The preview expired. Review a new request.": [
+    "Önizlemenin süresi doldu. Yeni bir istek oluşturup inceleyin.", "Förhandsgranskningen har gått ut. Granska en ny begäran."],
+  "Ask about Sapifortis": ["Sapifortis hakkında soru sorun", "Fråga om Sapifortis"],
+  "Enter a command or question": ["Bir komut veya soru yazın", "Skriv ett kommando eller en fråga"],
+  "Help articles": ["Yardım makaleleri", "Hjälpartiklar"],
+  "Command examples": ["Komut örnekleri", "Exempel på kommandon"],
+  "Review first": ["Önce inceleyin", "Granska först"],
+  "Checking…": ["Kontrol ediliyor…", "Kontrollerar…"],
+  "Send": ["Gönder", "Skicka"],
+  "Use a regular window.": ["Normal pencere kullanın.", "Använd ett vanligt fönster."],
+  "Try a more specific request.": ["İsteğinizi biraz daha ayrıntılı yazın.", "Precisera din begäran."],
+  "This request is unsupported.": ["Bu istek desteklenmiyor.", "Den här begäran stöds inte."],
+  "No matching tabs.": ["Eşleşen sekme yok.", "Inga matchande flikar."],
+  "Another request is running.": ["Başka bir istek işleniyor.", "En annan begäran pågår."],
+  "This page is already bookmarked.": ["Bu sayfa zaten yer imlerinde.", "Sidan finns redan bland dina bokmärken."],
+  "No exception matched. No tabs were closed.": ["İstisnayla eşleşen sekme yok. Hiçbir sekme kapatılmadı.", "Inget undantag matchade. Inga flikar stängdes."],
+  "This translation could not be verified.": ["Bu çeviri doğrulanamadı.", "Översättningen kunde inte verifieras."],
+  "No verified article was found. Try searching Help Center.": [
+    "Doğrulanmış makale bulunamadı. Yardım merkezinde arama yapmayı deneyin.", "Ingen verifierad artikel hittades. Försök att söka i hjälpcentret."],
+  "Sapifortis Bilgeulak is off.": ["Sapifortis Bilgeulak kapalı.", "Sapifortis Bilgeulak är avstängd."],
+  "Cannot load Sapifortis Bilgeulak.": ["Sapifortis Bilgeulak yüklenemiyor.", "Det går inte att läsa in Sapifortis Bilgeulak."],
+  "The Nano LLM is unavailable.": ["Nano LLM kullanılamıyor.", "Nano LLM är inte tillgänglig."],
+  "Could not save these settings.": ["Bu ayarlar kaydedilemedi.", "Det gick inte att spara inställningarna."],
+};
+
+const translated = (index: 0 | 1) => Object.fromEntries(Object.entries(labels).map(([key, pair]) => [key, pair[index]]));
+export const bilgeulakCopy = { tr: translated(0), sv: translated(1) };

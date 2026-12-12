@@ -53,9 +53,14 @@ type Running = {
   fallbackReason?: string;
 };
 
-export async function diskSha256(file: string) {
+export async function diskSha256(file: string, progress?: (bytes: number) => void) {
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  let bytes = 0;
+  for await (const chunk of createReadStream(file, { highWaterMark: 1024 * 1024 })) {
+    hash.update(chunk);
+    bytes += chunk.length;
+    progress?.(bytes);
+  }
   return hash.digest('hex');
 }
 

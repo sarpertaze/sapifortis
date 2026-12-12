@@ -2,7 +2,9 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { createRoot } from "react-dom/client";
 import { call, DEFAULT_PREFS, perform, receive, type BrowserState, type Panel, type Preferences, type ReaderContent, type Tab, type Theme } from "./api";
 import type { AddressSuggestion } from "../shared/bridge";
-import { AiComposer, AiProvider, ModelHub, Research } from "./ai";
+import { AiComposer, AiProvider, BilgeulakSettings, Research } from "./ai";
+import { AgentBar, AgentProvider, useAgentBarVisible } from "./agent-control";
+import { SettingsSession } from "./settings-catalog";
 import { ShieldButton } from "./security";
 import { useBookmarked } from "./bookmark-state";
 import { matchesSearch } from "./browser-search";
@@ -27,6 +29,7 @@ import "./shell.css";
 const PdfStudio = lazy(() => import("./pdf-studio").then(({ PdfStudio }) => ({ default: PdfStudio })));
 const Reader = lazy(() => import("./documents").then(({ Reader }) => ({ default: Reader })));
 const INITIAL_BROWSER: BrowserState = { tabs: [], activeId: null, url: "", canBack: false, canForward: false, privateMode: false };
+const isSettingsPage = (panel: Panel | null) => panel === "settings" || panel === "ai-models";
 
 function useSystemMedia(query: string) {
   const [value, setValue] = useState(() => window.matchMedia(query).matches);
@@ -65,6 +68,7 @@ function App() {
   const [tabMenu, setTabMenu] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [reader, setReader] = useState<ReaderContent | null>(null);
+  const [requestedPanel, setRequestedPanel] = useState<{ requestId: string; panel: "settings" | "help" }>();
   const [panelTarget, setPanelTarget] = useState<string>();
   const [dockTool, setDockTool] = useState<DockTool | null>(null);
   const previousTool = useRef<DockTool>("bookmarks");
@@ -99,7 +103,7 @@ function App() {
   const onboard = bootstrapped && !state.privateMode && prefs.locale === null;
   const historyQuick = panel === "history" && !historyFull;
   const profileQuick = panel === "profiles";
-  const modalPanel = Boolean(panel) && panel !== "history" && !profileQuick;
+  const modalPanel = Boolean(panel) && !isSettingsPage(panel) && panel !== "history" && !profileQuick;
   const palette = panel === "commands";
   const pageCovered = !bootstrapped || onboard || (Boolean(panel) && !historyQuick && !profileQuick && !palette);
   const pageOverlay = !home && !pageCovered && (menu || Boolean(tabMenu) || suggesting || credentialOpen || historyQuick || profileQuick || palette);
@@ -114,7 +118,7 @@ function App() {
   }, [state.profileId]);
 
   useLayoutEffect(() => {
-    if (restricted && (panel === "recovery" || panel === "research")) setPanel(null);
+    if (restricted && (panel === "recovery" || panel === "research" || panel === "ai" || panel === "ai-models")) setPanel(null);
     if (restricted && dockTool && !toolAvailable(dockTool, true)) setDockTool("tabs");
   }, [restricted]);
 
@@ -221,7 +225,7 @@ function App() {
 
   function openPanel(picked: Panel | null, topic?: string) {
     setMenu(false); setTabMenu(null); setSuggesting(false); setError(""); setPanelTarget(topic);
-    if (picked === "recovery" && !recoveryEnabled || picked === "research" && restricted) return;
+    if (picked === "recovery" && !recoveryEnabled || (picked === "research" || picked === "ai" || picked === "ai-models") && restricted) return;
     if (picked && state.privateMode && regularPanels.has(picked)) {
       setError(t("The requested panel is unavailable in a private window."));
       return;
@@ -336,6 +340,8 @@ function App() {
       case "forward": act("browser.forward"); break;
       case "fullscreen": if (active) act("browser.tabAction", { id: active.id, action: "fullscreen" }); break;
       case "devtools": if (active) act("browser.tabAction", { id: active.id, action: "devtools" }); break;
+      case "manage-passwords": openPanel("settings", "passwords"); break;
+      case "manage-addresses": openPanel("settings", "form-information"); break;
       case "open-settings": openPanel("settings"); break;
       case "open-help": openPanel("help"); break;
       case "zoom-in": case "zoom-out": case "zoom-reset": if (active) act("browser.tabAction", { id: active.id, action: key }); break;
@@ -358,7 +364,11 @@ function App() {
       "r": "reload", "shift+r": "hard-reload", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out",
       "0": "zoom-reset", tab: "next-tab", "shift+tab": "previous-tab",
     };
-    const remote = receive<{ command: string }>("browser.command", ({ command }) => {
+    const remote = receive<{ command: string; bilgeulakId?: string }>("browser.command", ({ command, bilgeulakId }) => {
+      if (bilgeulakId && (command === "open-help" || command === "open-settings")) {
+        if (restricted || !bootstrapped || onboard) return;
+        setRequestedPanel({ requestId: bilgeulakId, panel: command === "open-help" ? "help" : "settings" });
+      }
       currentShortcut.current(command === "focus-address" ? "location" : command);
     });
     function keydown(event: KeyboardEvent) {
@@ -385,7 +395,16 @@ function App() {
     }
     window.addEventListener("keydown", keydown);
     return () => { remote(); window.removeEventListener("keydown", keydown); };
-  }, [onboard, bootstrapped, tabMenu, menu, panel, finding, closeFind]);
+  }, [onboard, bootstrapped, tabMenu, menu, panel, finding, closeFind, restricted]);
+
+  // A dispatched shortcut may be vetoed (for example, by an unsaved PDF).
+  useEffect(() => {
+    if (!requestedPanel) return;
+    setRequestedPanel(undefined);
+    if (!restricted && panel === requestedPanel.panel && document.querySelector(".panel-" + panel + " .panel-body")) {
+      void call("bilgeulak.panelReady", requestedPanel).catch(() => {});
+    }
+  }, [requestedPanel, panel, restricted]);
 
   const contextTab = state.tabs.find(({ id }) => id === tabMenu);
   const showHome = home && (!panel || palette) && !onboard;
@@ -401,7 +420,9 @@ function App() {
 
   return <LocaleContext.Provider value={{ locale, t }}>
     <WindowVisibleContext.Provider value={windowVisible}>
-    <AiProvider key={state.profileId ?? "initial"} allowed={bootstrapped && !onboard && !state.privateMode}>
+    <AiProvider key={privacyKey} allowed={bootstrapped && !onboard && !restricted}>
+    <AgentProvider available={bootstrapped && !onboard && !state.privateMode && !state.guestMode} profile={currentProfileLabel}>
+    <SettingsSession>
       <div className="app-shell" data-density={prefs.density} data-animate={animate} data-page={!home} data-page-overlay={pageOverlay}
         style={{
           "--shell-zoom": prefs.shellZoom / 100, "--wallpaper-opacity": prefs.wallpaperOpacity / 100,
@@ -419,7 +440,7 @@ function App() {
               onClick={() => act("browser.tabAction", { id: active?.id, action: "vertical" })} />
             {state.privateMode && <span className="private-indicator"><Icon name="private" />{t(state.guestMode ? "Guest window" : "Private window")}</span>}
           </div>
-          <div className="nav-row">
+          <div className="nav-row" inert={isSettingsPage(panel)}>
             <IconButton icon="back" label={t("Back")} disabled={!state.canBack} onClick={() => act("browser.back")} />
             <IconButton icon="forward" label={t("Forward")} disabled={!state.canForward} onClick={() => act("browser.forward")} />
             <IconButton icon={active?.loading ? "close" : "reload"} label={t(active?.loading ? "Stop" : "Reload")} disabled={home}
@@ -437,7 +458,7 @@ function App() {
               onClick={() => openPanel("history")} />
             <IconButton icon="extensions" className="optional-toolbar" label={t("Extension Hub")} disabled={state.privateMode} onClick={() => openPanel("extensions")} />
             {state.extensionSidePanel && <IconButton icon="close" label={t("Close extension side panel")} onClick={() => act("extensions.closeSidePanel")} />}
-            <IconButton icon="orbital" className="narrow-secondary" label={t("Sapifortis AI")} disabled={state.privateMode} onClick={() => openPanel("ai")} />
+            <IconButton icon="orbital" className="narrow-secondary" label={t("Sapifortis Bilgeulak")} disabled={restricted} onClick={() => openPanel("ai")} />
             <IconButton icon="sidebar" className="dock-toggle" label={t(dock ? "Close side panel" : "Open side panel")}
               aria-expanded={!!dock} aria-controls={dock ? "tools-dock" : undefined} onClick={toggleDock} />
             <ShieldButton key={state.profileId} state={state} open={()=>openPanel("privacy")} />
@@ -473,7 +494,7 @@ function App() {
             <button type="button" className="new-rail-tab" onClick={() => shortcut("new-tab")}><Icon name="plus" />{t("New tab")}</button>
           </aside>}
           <main className="page-anchor" ref={content} id="browser-content">
-            {showHome && <Home prefs={prefs} theme={theme} update={changePreferences}
+            {showHome && <Home key={state.profileId} profile={state.profileId ?? ""} privateMode={state.privateMode} prefs={prefs} theme={theme} update={changePreferences}
               openPanel={(picked) => openPanel(picked, picked === "help" ? "browser-commands" : undefined)}
               onSearch={search} showError={setError} ai={<AiComposer openPanel={openPanel} />} />}
             {!home && state.error && <div className="page-message">
@@ -507,6 +528,7 @@ function App() {
           {state.unusual && <strong>{t("Review this address")}</strong>}
           {state.tabs.some(tab=>tab.access?.length) && <button className="link-button" type="button" onClick={()=>openPanel("privacy")}>{t("Media access granted")}</button>}
         </footer>
+        <AgentBar />
         {error && !panel && <div className="app-error"><ErrorLine error={t(error)} />
           <IconButton icon="close" label={t("Close")} onClick={() => setError("")} /></div>}
         {menu && <BrowserMenu state={state} active={active} close={() => setMenu(false)} toggleDock={toggleDock} docked={!!dock}
@@ -538,13 +560,13 @@ function App() {
             {panel === "downloads" && <Downloads browser={browser} targetId={panelTarget} />}
             {panel === "extensions" && <Extensions currentUrl={state.url} leave={() => setPanel(null)} browser={browser} />}
             {panel === "ai" && <AiComposer openPanel={openPanel} />}
-            {panel === "ai-models" && <ModelHub open={openUrl} settings language={prefs.aiLanguage} updateLanguage={(aiLanguage) => changePreferences({ aiLanguage })} />}
+            {panel === "ai-models" && <BilgeulakSettings />}
             {panel === "research" && !restricted && <div className="stack">
               <ResearchWorkspace key={state.profileId} state={state} view="all" close={closePanel} />
               <Research open={openUrl} />
             </div>}
             {panel === "recovery" && <RecoveryCenter state={state} close={closePanel} />}
-            {panel === "help" && <Help active={catalog} english={english} openPanel={openPanel} privateMode={state.privateMode} initialTopic={panelTarget} />}
+            {panel === "help" && <Help active={catalog} english={english} openPanel={openPanel} privateMode={restricted} initialTopic={panelTarget} />}
             {panel === "reader" && <Reader content={reader} close={closePanel} />}
             {panel === "pdf" && <PdfStudio actions={pdfActions} />}
             {panel === "privacy" && <Privacy state={state} browser={browser} />}
@@ -554,6 +576,8 @@ function App() {
           </Suspense>
         </PanelFrame>}
       </div>
+    </SettingsSession>
+    </AgentProvider>
     </AiProvider>
     </WindowVisibleContext.Provider>
   </LocaleContext.Provider>;
@@ -834,7 +858,7 @@ function BrowserMenu({ state, active, close, perform: run, openPanel, find, togg
     <hr />
     {names.map((panel) => <button role="menuitem" type="button" key={panel} disabled={state.privateMode && regularPanels.has(panel) ||
       panel === "recovery" && (state.recoveryEnabled === false || !!active?.isolated || !!state.guestMode) ||
-      panel === "research" && (!!active?.isolated || !!state.guestMode) ||
+      (panel === "research" || panel === "ai" || panel === "ai-models") && (!!active?.isolated || !!state.guestMode) ||
       panel === "reader" && !webUrl(active?.url)} onClick={() => openPanel(panel)}><Icon name={panelIcons[panel]} />{t(panelNames[panel])}</button>)}
     <hr />
     {button("devtools", "Developer Tools", () => run("browser.tabAction", { id: active?.id, action: "devtools" }), !webUrl(active?.url))}
@@ -886,32 +910,35 @@ function Menu({ children, close, label, className = "" }: {
   </div>;
 }
 
-function Modal({ children, label, className }: { children: ReactNode; label: string; className: string }) {
+function Modal({ children, label, className, modal = true }: { children: ReactNode; label: string; className: string; modal?: boolean }) {
   const ref = useRef<HTMLElement>(null);
+  const agentVisible = useAgentBarVisible();
   useEffect(() => {
     const last = document.activeElement as HTMLElement | null;
-    (ref.current?.querySelector<HTMLElement>(".command-query input, .panel-tabs .tab-list-search input") ??
+    if (!ref.current?.contains(last)) (ref.current?.querySelector<HTMLElement>(".command-query input, .panel-tabs .tab-list-search input") ??
       ref.current?.querySelector<HTMLElement>("button, select, input"))?.focus();
     return () => { if (last?.isConnected && document.activeElement === document.body) last.focus(); };
   }, []);
-  return <section ref={ref} role="dialog" aria-modal="true" aria-label={label} className={className} onKeyDown={(event) => {
-    if (event.key !== "Tab") return;
+  return <section ref={ref} role={modal ? "dialog" : "region"} aria-modal={modal || undefined} aria-label={label}
+    aria-owns={modal && agentVisible ? "agent-bar" : undefined} className={className} onKeyDown={(event) => {
+    if (!modal || event.key !== "Tab") return;
     const focusable = [...(ref.current?.querySelectorAll<HTMLElement>(
       'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"],summary',
     ) ?? [])].filter((item) => item.getClientRects().length > 0);
+    const agent = document.querySelectorAll<HTMLButtonElement>("#agent-bar button:not(:disabled)");
     if (event.shiftKey && document.activeElement === focusable[0]) {
-      event.preventDefault(); focusable.at(-1)?.focus();
+      event.preventDefault(); (agent[agent.length - 1] ?? focusable.at(-1))?.focus();
     } else if (!event.shiftKey && document.activeElement === focusable.at(-1)) {
-      event.preventDefault(); focusable[0]?.focus();
+      event.preventDefault(); (agent[0] ?? focusable[0])?.focus();
     }
   }}>{children}</section>;
 }
 
 function PanelFrame({ panel, close, error, children }: { panel: Panel; close: () => void; error: string; children: ReactNode }) {
   const { t } = useLocale();
-  return <div className={`panel-scrim${panel === "settings" ? " settings-page" : ""}`}
+  return <div className={`panel-scrim${isSettingsPage(panel) ? " settings-page" : ""}`}
     onPointerDown={(event) => { if (event.currentTarget === event.target) close(); }}>
-    <Modal key={panel} className={`browser-panel panel-${panel}`} label={t(panelNames[panel])}>
+    <Modal key={panel} modal={!isSettingsPage(panel)} className={`browser-panel panel-${panel}`} label={t(panelNames[panel])}>
       <header className="panel-header">
         <span className="panel-icon"><Icon name={panelIcons[panel]} size={20} /></span><h1>{t(panelNames[panel])}</h1>
         <IconButton icon="close" label={t("Close")} onClick={close} />

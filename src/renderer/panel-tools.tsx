@@ -4,7 +4,7 @@ import { IconButton, useLocale, type IconName } from "./ui";
 
 export const panelNames: Record<Panel, string> = {
   settings: "Settings", languages: "Language Manager", history: "History", bookmarks: "Bookmarks",
-  downloads: "Downloads", extensions: "Extension Hub", ai: "Sapifortis AI", "ai-models": "Model Hub",
+  downloads: "Downloads", extensions: "Extension Hub", ai: "Sapifortis Bilgeulak", "ai-models": "Sapifortis Bilgeulak settings",
   help: "Help Center", reader: "Reader", pdf: "PDF Studio", privacy: "Privacy Shield", workspaces: "Workspaces",
   tabs: "Tabs", resources: "Resources", research: "Source research", profiles: "Profiles",
   recovery: "Session recovery", commands: "Search the browser",
@@ -23,7 +23,7 @@ export const dockTools = [
   { id: "downloads", label: "Downloads", icon: "download" },
   { id: "notes", label: "Notes", icon: "reader" },
   { id: "translation", label: "Translation", icon: "languages" },
-  { id: "ai", label: "AI Assistant", icon: "orbital" },
+  { id: "ai", label: "Sapifortis Bilgeulak", icon: "orbital" },
   { id: "sources", label: "Research sources", icon: "search" },
   { id: "tabs", label: "Tab list", icon: "tabs" },
 ] as const;

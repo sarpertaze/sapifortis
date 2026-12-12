@@ -1,3 +1,5 @@
+import { AiComposer } from "./ai";
+import { Disclosure } from "./disclosure";
 import { useEffect, useRef, useState } from "react";
 import type { Panel } from "./api";
 import { localizedSearch, type Catalog } from "./logic";
@@ -15,7 +17,7 @@ type Article = [string, string, string, string[], string];
 const categoryLabels: Record<string, string> = {
   setup: "Getting started", home: "Home", tabs: "Tabs and workspaces", data: "Browser data",
   appearance: "Appearance", downloads: "Downloads", privacy: "Privacy", extensions: "Extensions",
-  ai: "Local AI", research: "Research", translation: "Languages and translation", tools: "Tools", reference: "Reference",
+  ai: "Sapifortis Bilgeulak", research: "Research", translation: "Languages and translation", tools: "Tools", reference: "Reference",
 };
 
 const supportedPanels = new Set<Panel>([
@@ -78,7 +80,7 @@ export function Help({ active, english, openPanel, privateMode, initialTopic }: 
   const article = articleOf(topic);
   const details = topics[topic];
   const target = details?.target ? routing?.helpTargets[details.target] : undefined;
-  const link = target?.panel === "ai" && details?.target === "research" ? "research" : target?.panel;
+  const link = target?.panel;
 
   return <div className="stack help-center">
     <div className="form-row help-navigation">
@@ -90,6 +92,9 @@ export function Help({ active, english, openPanel, privateMode, initialTopic }: 
       }} /></Field>
     </div>
     <ErrorLine error={error} />
+    {!privateMode && !topic && <Disclosure title="Sapifortis Bilgeulak" initial={false}>
+      <AiComposer helpOnly openPanel={openPanel} openArticle={openTopic} />
+    </Disclosure>}
     {topic && article ? <article className="help-article">
       <h2 ref={heading} tabIndex={-1}>{article[0]}</h2><p>{article[1]}</p>
       {topic === "browser-commands" ? <ul className="command-list" dir="ltr">
@@ -106,15 +111,14 @@ export function Help({ active, english, openPanel, privateMode, initialTopic }: 
       {routing && !filtered.length && <p className="muted" role="status">{t("No matching items")}</p>}
       {routing?.helpCategories.map((category) => {
         const entries = filtered.filter((id) => topics[id]?.category === category);
-        return entries.length ? <section className="settings-card help-category" key={category}>
-          <h2>{t(categoryLabels[category] ?? category)}</h2>
+        return entries.length ? <Disclosure className="settings-card help-category" key={category + (needle ? "-search" : "")} title={t(categoryLabels[category] ?? category)} count={entries.length}>
           {entries.map((id) => {
             const data = articleOf(id);
             return data && <button type="button" key={id} className="help-topic" onClick={() => openTopic(id)}>
               <strong>{data[0]}</strong><span>{data[1]}</span>
             </button>;
           })}
-        </section> : null;
+        </Disclosure> : null;
       })}
     </>}
   </div>;

@@ -60,7 +60,7 @@ interface InstalledPackage {
   error?: string;
 }
 interface VerifiedPackage { manifest: ExtensionManifest; files: PackageFiles; publisherKey?: Buffer }
-interface RuntimeAuthority { manifest: ExtensionManifest; revision: string }
+interface RuntimeAuthority { manifest: ExtensionManifest; revision: string; loaded: boolean }
 
 const validId = /^[a-p]{32}$/u;
 const validDigest = /^[a-f\d]{64}$/u;
@@ -134,11 +134,43 @@ export class ExtensionHub {
   private readonly pending = new Set<string>();
   private readonly sessions = new Map<string, Session>();
   private readonly authorities = new Map<string, Map<string, RuntimeAuthority>>();
+  private readonly unloadListeners = new Map<Session, (event: Electron.Event, extension: Electron.Extension) => void>();
   private disposed = false;
 
   constructor(private readonly dataRoot: string, private readonly db: PlatformState,
     private readonly onRevoke: (profileId: string, id: string) => void,
     private readonly onInstall: (session: Session, id: string, previousVersion?: string) => Promise<boolean>) {}
+
+  private debuggerKey(profile: string, id: string) {
+    return `extension-debugger:${profile}:${id}`;
+  }
+
+  debuggerAccess(profile: string, session: Session, id: string) {
+    const authority = this.runtimeAuthority(profile, session, id);
+    if (!authority?.manifest.permissions.includes('debugger')) return;
+    const key = this.debuggerKey(profile, id);
+    const saved = this.db.get(key) as {revision?: string; grants?: unknown[]} | undefined;
+    const grants = new Map<string, 'read' | 'control'>();
+    if (saved?.revision === authority.revision && Array.isArray(saved.grants)) {
+      for (const item of saved.grants) {
+        if (!Array.isArray(item)) continue;
+        const [origin, mode] = item;
+        if (typeof origin === 'string' && /^https?:\/\//.test(origin) && URL.parse(origin)?.origin === origin &&
+            (mode === 'read' || mode === 'control')) grants.set(origin, mode);
+      }
+    }
+    return { authority, grants };
+  }
+
+  setDebuggerAccess(profile: string, session: Session, id: string, origin: string, mode?: 'read' | 'control') {
+    const current = this.debuggerAccess(profile, session, id);
+    if (!current || !/^https?:\/\//.test(origin) || URL.parse(origin)?.origin !== origin)
+      throw new Error('The extension or site is unavailable.');
+    if (mode) current.grants.set(origin, mode);
+    else current.grants.delete(origin);
+    this.db.set(this.debuggerKey(profile, id), current.grants.size
+      ? { revision: current.authority.revision, grants: [...current.grants] } : undefined);
+  }
 
   private menuKey(profileId: string, id: string) {
     return `extension-context-menus:${profileId}:${id}`;
@@ -183,6 +215,10 @@ export class ExtensionHub {
     if (entries.size > maxInstalled) throw new Error('Extension profile installation limit reached.');
     this.db.write([
       [this.recordKey(profileId), [...entries.values()].map(({ record }) => record)],
+      ...[...this.installed(profileId)].filter(([id, prior]) => {
+        const next = entries.get(id);
+        return !next || next.record.mode === 'off' || next.record.revision !== prior.record.revision;
+      }).map(([id]) => [this.debuggerKey(profileId, id), undefined] as [string, unknown]),
       ...(removedId ? [[this.menuKey(profileId, removedId), undefined] as [string, unknown]] : []),
     ]);
     this.active.set(profileId, entries);
@@ -291,17 +327,22 @@ export class ExtensionHub {
     if (this.disposed) throw new Error('Extension Hub has closed.');
     const allowed = this.authorities.get(profileId) ?? new Map<string, RuntimeAuthority>();
     this.authorities.set(profileId, allowed);
-    allowed.set(record.id, { manifest: verified.manifest, revision: record.revision });
+    const authority = { manifest: verified.manifest, revision: record.revision, loaded: false };
+    allowed.set(record.id, authority);
     try {
       const extension = await session.extensions.loadExtension(runtime, { allowFileAccess: false });
       if (extension.id !== record.id || extension.version !== record.version) {
         session.extensions.removeExtension(extension.id);
         throw new Error('Electron loaded an extension with an unexpected ID or version.');
       }
+      if (allowed.get(record.id) !== authority) throw new Error('Extension was unloaded during startup.');
+      authority.loaded = true;
       entry.error = undefined;
     } catch (error) {
-      allowed.delete(record.id);
-      this.onRevoke(profileId, record.id);
+      if (allowed.get(record.id) === authority) {
+        allowed.delete(record.id);
+        this.onRevoke(profileId, record.id);
+      }
       throw error;
     }
   }
@@ -309,6 +350,14 @@ export class ExtensionHub {
   async restore(profileId: string, session: Session) {
     if (!session.isPersistent()) throw new Error('Extensions require a persistent profile.');
     this.sessions.set(profileId, session);
+    if (!this.unloadListeners.has(session)) {
+      const onUnload = (_event: Electron.Event, extension: Electron.Extension) => {
+        if (this.sessions.get(profileId) === session && this.authorities.get(profileId)?.delete(extension.id))
+          this.onRevoke(profileId, extension.id);
+      };
+      session.extensions.on('extension-unloaded', onUnload);
+      this.unloadListeners.set(session, onUnload);
+    }
     const rows = new Map<string, InstalledPackage>();
     this.active.set(profileId, rows);
     for (const record of this.records(profileId)) {
@@ -334,8 +383,11 @@ export class ExtensionHub {
   }
 
   private runtimeAuthority(profileId: string, session: Session, id: string) {
-    if (this.disposed || this.sessions.get(profileId) !== session || !session.extensions.getExtension(id)) return;
-    return this.authorities.get(profileId)?.get(id);
+    if (this.disposed || this.sessions.get(profileId) !== session) return;
+    const authority = this.authorities.get(profileId)?.get(id);
+    // Startup IPC can precede loadExtension's resolution. Once loaded, the unload
+    // listener invalidates this exact grant without copying the manifest per input event.
+    if (authority && (authority.loaded || session.extensions.getExtension(id))) return authority;
   }
 
   runtimeManifest(profileId: string, session: Session, id: string) {
@@ -378,6 +430,7 @@ export class ExtensionHub {
 
   private list(profileId: string, session: Session) {
     return [...this.installed(profileId).values()].map(({ record, manifest, compatibility, error }) => ({
+      debuggerGrants: [...(this.debuggerAccess(profileId, session, record.id)?.grants ?? [])],
       ...record, profileId, sourceLabel: displayName(record.source), desired: record.mode,
       enabled: record.mode === 'all-sites', state: error ? 'Error' : record.mode === 'off' ? 'Off' : 'All Sites',
       active: Boolean(session.extensions.getExtension(record.id)), running: Boolean(session.extensions.getExtension(record.id)),
@@ -660,6 +713,8 @@ export class ExtensionHub {
 
   dispose() {
     this.disposed = true;
+    for (const [session, listener] of this.unloadListeners) session.extensions.off('extension-unloaded', listener);
+    this.unloadListeners.clear();
     for (const token of this.candidates.keys()) this.drop(token);
     for (const [profileId, session] of this.sessions) {
       for (const id of this.installed(profileId).keys()) {

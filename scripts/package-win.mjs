@@ -45,6 +45,11 @@ await access(privacyModule);
 if (typeof require(privacyModule).verifyWindowsConsent !== 'function') {
   throw new Error('Run npm run build:native to stage the Windows consent module');
 }
+const workerDir=path.join(root,'.cache','bilgeulak-training');
+const worker='bilgeulak-worker.exe';
+const workerInfo=await metadata(path.join(workerDir,worker));
+const workerPin=JSON.parse(await readFile(path.join(root,'training/bilgeulak/worker.lock.json'),'utf8'));
+if(workerInfo.sha256!==workerPin.sha256) throw Error('Build and verify the pinned Bilgeulak worker before packaging');
 const nativeBundles = [];
 for (const name of ['llama', 'llama-vulkan']) {
   const folder = path.join(nativeRoot, name);
@@ -83,7 +88,9 @@ const config = {
     'assets/languages/bergamot-artifacts.reference.json', 'assets/reproducibility/sapifortis-network.reference.txt',
   ],
   extraResources: [
+    { from: path.join(root, '.cache', 'agent'), to: 'agent', filter: ['SapifortisMCP.exe'] },
     { from: path.join(nativeRoot, 'privacy'), to: 'privacy', filter: ['privacy-shield.node'] },
+    { from: workerDir, to: 'bilgeulak', filter: [worker] },
     ...nativeBundles,
     { from: translationRoot, to: 'translation', filter: ['bergamot-translator.js', 'bergamot-translator.wasm', 'LICENSE-MPL-2.0.txt', ...corePairs.map(pair => `${pair}/**`)] },
     { from: localeRoot, to: 'locale-packs', filter: localeFiles },
@@ -102,6 +109,7 @@ await build({ projectDir: root, targets: Platform.WINDOWS.createTarget('nsis', A
 const installers = (await readdir(output)).filter(name => /^Sapifortis-Full-Setup-.*-x64\.exe$/.test(name));
 if (installers.length !== 1) throw new Error('Expected exactly one local Sapifortis installer');
 const paths = [installers[0], 'win-unpacked/Sapifortis.exe', 'win-unpacked/resources/app.asar',
+  'win-unpacked/resources/agent/SapifortisMCP.exe', 'win-unpacked/resources/bilgeulak/bilgeulak-worker.exe',
   'win-unpacked/resources/privacy/privacy-shield.node', 'win-unpacked/resources/translation/bergamot-translator.wasm',
   ...nativeBundles.map(bundle => `win-unpacked/resources/${bundle.to}/runtime.json`),
   ...localeFiles.map(name => `win-unpacked/resources/locale-packs/${name}`)];
@@ -110,6 +118,7 @@ await writeFile(path.join(output, 'SHA256SUMS.txt'), files.map(item => `${item.s
 await writeFile(path.join(output, 'distribution.json'), JSON.stringify({
   product: product.productName, version: product.version, variant: 'full', source, engine, files,
   toolchain: { node: process.version, npmLock: await metadata(path.join(root, 'package-lock.json')), rustLock: await metadata(path.join(root, 'crates', 'privacy-shield', 'Cargo.lock')) },
-  acceptance: 'built; Windows clean-install and required external tasks pending',
+  bilgeulak:{version:'1.0',stage:'command-and-help-pilot',worker:workerInfo,productionModel:false},
+  acceptance: 'Unsigned pilot. Clean install and authenticated ChatGPT acceptance pending.',
 }, null, 2) + '\n');
 console.log(`Local unsigned Full installer with seven additional language packs staged at ${output}`);

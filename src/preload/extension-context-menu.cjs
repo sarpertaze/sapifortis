@@ -106,10 +106,11 @@ function install(capabilities) {
         if (subscriptions.has(listener)) return;
         const deliver = (port) => {
           const source = port.sender;
-          if (port.name !== capabilities.sidePanelPort || !source?.tab) { listener(port); return; }
+          const kernel = capabilities.kernelPort && port.name.startsWith(capabilities.kernelPort);
+          if ((!kernel && port.name !== capabilities.sidePanelPort) || !source?.tab) { listener(port); return; }
           let panel = false;
           try {
-            panel = sync('runtime.sidePanelPortSender', [port.name, { tabId: source.tab.id, frameId: source.frameId,
+            panel = sync(kernel ? 'runtime.kernelPortSender' : 'runtime.sidePanelPortSender', [port.name, { tabId: source.tab.id, frameId: source.frameId,
               id: source.id, url: source.url, origin: source.origin, documentId: source.documentId,
               documentLifecycle: source.documentLifecycle }]);
           } catch { /* An unknown source keeps its original browser metadata. */ }

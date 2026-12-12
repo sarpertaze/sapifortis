@@ -24,6 +24,7 @@
     "test:media:headless": "node tests/media/headless-playback.mjs",
     "test:languages": "node tests/languages/live.mjs",
     "test:package": "node scripts/verify-package.mjs",
+    "package:plugin": "node scripts/agent-catalog.mjs && node scripts/build-agent.mjs && node scripts/package-plugin.mjs",
     "package:win": "node scripts/package-win.mjs"
   },
   "dependencies": {

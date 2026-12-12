@@ -1,11 +1,14 @@
 import { dialog } from 'electron';
 import { randomUUID, createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { copyFile, link, lstat, mkdir, open, statfs, unlink } from 'node:fs/promises';
+import { createReadStream, existsSync } from 'node:fs';
+import { link, lstat, mkdir, open, statfs, unlink } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import type { ModelImportProgress } from '../../shared/bridge';
 import path from 'node:path';
 import type { BrowserDataStore } from './data-store.js';
 import type { ServiceContext } from './downloads.js';
 import { diskSha256, LlamaWorker, type RequestedDevice } from './llama-worker.js';
+import { ModelVerification } from './model-verification.js';
 import { LEGACY_RECOGNITION, OFFICIAL_MODELS, modelDownloadRedirect, modelSource, type ModelPin } from './model-registry.js';
 import { interpretNano, nanoMessages, nanoSchema, validateNanoOutput, type NanoProposal } from './nano-proposal.js';
 import { createPublicClient, fetchPublicJson, header } from './transport.js';
@@ -88,9 +91,14 @@ async function architecture(file: string) {
   }
 }
 
+export type ModelStatus = Awaited<ReturnType<AiService['list']>>;
+
 export class AiService {
   private readonly active = new Map<string, Acquisition>();
-  private readonly verified = new Map<string, string>();
+  private readonly verification: ModelVerification;
+  private readonly migrated = new Set<string>();
+  private readonly importing = new Set<string>();
+  private readonly imports = new Map<string, ModelImportProgress>();
   private readonly approvals = new Map<string, Approval>();
   private readonly images = new Map<string, ImageGrant>();
   private readonly proposals = new Map<string, PendingProposal>();
@@ -102,6 +110,7 @@ export class AiService {
     private readonly notify: (profileId: string, channel: string, value: unknown, windowId?: number) => void,
     private readonly applyProposal?: (owner: ServiceContext, proposal: NanoProposal) => Promise<unknown> | unknown) {
     const vulkan = path.join(assetRoot, 'llama-vulkan');
+    this.verification = new ModelVerification(data);
     this.worker = new LlamaWorker(path.join(assetRoot, 'llama'), path.join(root, 'WorkerScratch'),
       existsSync(path.join(vulkan, 'runtime.json')) ? vulkan : undefined);
   }
@@ -136,21 +145,44 @@ export class AiService {
     const models = this.pins(profile).map((entry) => {
       const file = this.file(profile, entry);
       const state = this.active.get(file);
+      const { installed, ready } = this.verification.status(file, entry);
       return { ...entry, label: entry.name, publisherUrl: entry.repository ? `https://huggingface.co/${entry.repository}/tree/${entry.revision}` : undefined,
-        pathAvailable: existsSync(file), installed: existsSync(file),
-        ready: this.verified.has(file), status: state?.status ??
-          (this.verified.has(file) ? 'installed' : existsSync(file) ? 'verification-required' : 'not-installed'),
+        pathAvailable: installed, installed, ready, status: state?.status ??
+          (this.verification.busy(file) ? 'verifying' : ready ? 'installed' : installed ? 'verification-required' : 'not-installed'),
         receivedBytes: state?.bytes, reason: state?.reason };
     });
     const worker = this.worker.availability();
     const cpuAvailable = worker.cpuAvailable && existsSync(path.join(this.assetRoot, 'llama', 'llama-server.exe'));
-    return { settings, models, runtime: { ...worker, cpuAvailable, state: cpuAvailable ? worker.state : 'unavailable' } };
+    const progress = this.imports.get(profile);
+    const localImport = progress && (this.importing.has(profile) || models.some(m => m.id === progress.modelId && m.ready))
+      ? { ...progress } : undefined;
+    return { settings, models, localImport, runtime: { ...worker, cpuAvailable, state: cpuAvailable ? worker.state : 'unavailable' } };
   }
 
   async handle(owner: ServiceContext, action: string, input: Record<string, unknown>) {
     if (this.closed) throw new Error('Local AI is shutting down.');
     const profile = owner.profileId;
-    if (action === 'models') return this.list(profile);
+    if (action === 'models') {
+      const pins = this.pins(profile);
+      await Promise.all(pins.map(model => this.verification.restore(profile, this.file(profile, model), model)));
+      if (this.closed) throw new Error('Local AI is shutting down.');
+      // Migrate only the selected installed artifact. Never block the initial UI on a multi-GiB hash.
+      if (!owner.privateMode && !this.migrated.has(profile)) {
+        this.migrated.add(profile);
+        const selected = this.settings(profile).selected;
+        const model = pins.find(pin => pin.id === selected);
+        if (model) {
+          const file = this.file(profile, model);
+          const { installed, ready } = this.verification.status(file, model);
+          if (installed && !ready && !this.active.has(file) && !this.importing.has(profile)) {
+            void this.validateInstalled(profile, model, true).catch(() => undefined).finally(() => {
+              if (!this.closed) this.notify(profile, 'ai.models', this.list(profile));
+            });
+          }
+        }
+      }
+      return this.list(profile);
+    }
     if (action === 'run') return this.run(owner, input);
     if (action === 'apply') {
       if (typeof input.approvalToken !== 'string') throw new Error('The proposal requires approval.');
@@ -204,7 +236,25 @@ export class AiService {
       this.data.saveSetting(profile, 'ai.settings', { ...this.settings(profile), selected: model.id });
       return this.list(profile);
     }
-    if (action === 'import') return this.importFile(owner, input.id);
+    if (action === 'import') {
+      if (this.importing.has(profile)) throw new Error('A GGUF import is already in progress.');
+      this.importing.add(profile);
+      this.imports.delete(profile);
+      try {
+        await this.importFile(owner, input.id);
+      } catch (error) {
+        this.imports.delete(profile);
+        throw error;
+      } finally {
+        this.importing.delete(profile);
+        if (!this.closed) this.notify(profile, 'ai.models', this.list(profile));
+      }
+      return this.list(profile);
+    }
+    if (this.importing.has(profile) && this.imports.get(profile)?.modelId === input.id &&
+        ['download', 'resume', 'remove', 'verify'].includes(action)) {
+      throw new Error('A GGUF import is already in progress.');
+    }
     if (action === 'download' || action === 'resume') {
       const model = this.pin(profile, input.id);
       if (!model.repository) throw new Error('This model can only be added from a local GGUF.');
@@ -226,7 +276,7 @@ export class AiService {
     if (action === 'verify' || action === 'remove') {
       const model = this.pin(profile, input.id);
       const file = this.file(profile, model);
-      if (action === 'verify') await this.validateInstalled(profile, model);
+      if (action === 'verify') await this.validateInstalled(profile, model, true);
       else {
         if (this.generation || this.active.get(file)?.controller) throw new Error('Stop work before removing this model.');
         const decision = await dialog.showMessageBox(owner.window, {
@@ -238,7 +288,7 @@ export class AiService {
         if (this.generation || this.active.get(file)?.controller) throw new Error('Stop work before removing this model.');
         this.worker.unload();
         await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
-        this.verified.delete(file);
+        this.verification.invalidate(profile, file, model);
         this.active.delete(file);
       }
       return this.list(profile);
@@ -248,6 +298,7 @@ export class AiService {
 
   dispose() {
     this.closed = true;
+    this.verification.dispose();
     this.generation?.controller.abort();
     for (const state of this.active.values()) {
       state.pause = true;
@@ -383,21 +434,9 @@ export class AiService {
     }
   }
 
-  private async validateInstalled(profile: string, model: ModelPin) {
+  private async validateInstalled(profile: string, model: ModelPin, force = false, progress?: (bytes: number) => void) {
     const file = this.file(profile, model);
-    const info = await lstat(file).catch(() => undefined);
-    if (!info?.isFile() || info.size !== model.bytes) {
-      this.verified.delete(file);
-      throw new Error(`Install or reverify ${model.name} in Model Hub.`);
-    }
-    const fingerprint = `${info.size}:${info.mtimeMs}:${info.ctimeMs}:${info.ino}`;
-    if (this.verified.get(file) !== fingerprint) {
-      if (await diskSha256(file) !== model.sha256) {
-        this.verified.delete(file);
-        throw new Error(`The ${model.name} model checksum does not match the registry.`);
-      }
-      this.verified.set(file, fingerprint);
-    }
+    await this.verification.verify(profile, file, model, force, progress);
     return file;
   }
 
@@ -521,13 +560,27 @@ export class AiService {
     const dialogResult = await dialog.showOpenDialog(owner.window, {
       title: 'Select a GGUF model', properties: ['openFile'], filters: [{ name: 'GGUF model', extensions: ['gguf'] }],
     });
-    if (dialogResult.canceled || !dialogResult.filePaths[0] || owner.window.isDestroyed()) return this.list(owner.profileId);
+    if (dialogResult.canceled || !dialogResult.filePaths[0] || owner.window.isDestroyed()) return;
     const source = dialogResult.filePaths[0];
     const info = await lstat(source);
     if (!info.isFile() || info.size < 1024 || info.size > MAX_MODEL || path.extname(source).toLowerCase() !== '.gguf') {
       throw new Error('Choose a GGUF file no larger than 10 GiB.');
     }
-    const hash = await diskSha256(source);
+    const progress: ModelImportProgress = { id: randomUUID(), filename: path.basename(source), modelId: model?.id,
+      phase: 'reading', bytes: 0, total: info.size };
+    this.imports.set(owner.profileId, progress);
+    let lastReport = 0;
+    const report = (bytes: number) => {
+      if (this.closed) throw new Error('Local AI is shutting down.');
+      if (bytes > info.size) throw new Error('The selected file changed during import.');
+      progress.bytes = bytes;
+      if (!bytes || performance.now() - lastReport >= 300) {
+        lastReport = performance.now();
+        this.notify(owner.profileId, 'ai.models', this.list(owner.profileId));
+      }
+    };
+    report(0);
+    const hash = await diskSha256(source, report);
     if (model && (info.size !== model.bytes || hash !== model.sha256)) {
       throw new Error('The selected file does not match the exact model size and SHA-256.');
     }
@@ -543,22 +596,43 @@ export class AiService {
     };
     if (owner.window.isDestroyed()) throw new Error('The model picker closed before verification.');
     const file = this.file(owner.profileId, pin);
-    if (!existsSync(file)) {
+    progress.modelId = pin.id;
+    if (this.active.get(file)?.controller) throw new Error('A model transfer is already in progress.');
+    const existing = existsSync(file);
+    if (!existing) {
       const target = `${file}.${randomUUID()}.import`;
+      await mkdir(this.directory(owner.profileId), { recursive: true });
+      const disk = await statfs(this.directory(owner.profileId), { bigint: true });
+      if (BigInt(pin.bytes + 64 * MiB) > disk.bavail * disk.bsize) throw new Error('There is insufficient space for this model.');
+      progress.phase = 'copying';
+      report(0);
+      const handle = await open(target, 'wx', 0o600);
       try {
-        await mkdir(this.directory(owner.profileId), { recursive: true });
-        const disk = await statfs(this.directory(owner.profileId), { bigint: true });
-        if (BigInt(pin.bytes + 64 * MiB) > disk.bavail * disk.bsize) throw new Error('There is insufficient space for this model.');
-        await copyFile(source, target, 1);
-        if (await diskSha256(target) !== pin.sha256) throw new Error('The selected file changed during import.');
+        try {
+          await pipeline(createReadStream(source, { highWaterMark: MiB }), async function* (chunks) {
+            let copied = 0;
+            for await (const chunk of chunks) {
+              copied += chunk.length;
+              report(copied);
+              yield chunk;
+            }
+          }, handle.createWriteStream());
+        } finally { await handle.close(); }
+        progress.phase = 'checking';
+        report(0);
+        if (await diskSha256(target, report) !== pin.sha256) throw new Error('The selected file changed during import.');
         await link(target, file);
       } finally {
         await unlink(target).catch(() => undefined);
       }
     }
     if (!recognized) this.addPin(owner.profileId, pin);
-    await this.validateInstalled(owner.profileId, pin);
-    return this.list(owner.profileId);
+    this.active.delete(file);
+    progress.phase = 'verifying';
+    report(0);
+    await this.validateInstalled(owner.profileId, pin, false, report);
+    progress.phase = existing ? 'existing' : 'complete';
+    progress.bytes = info.size;
   }
 
   private addPin(profile: string, model: ModelPin) {

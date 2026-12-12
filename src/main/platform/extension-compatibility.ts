@@ -85,7 +85,7 @@ const adapterNotes: Record<CompatibilityAdapter, string> = {
   contextMenus: 'Sapifortis provides a scoped page-menu adapter for approved extensions in regular profiles.',
   tabs: 'Sapifortis provides scoped tab lookup and limits new tab creation to user-authorized actions.',
   sidePanel: 'Sapifortis provides its own scoped browser-side panel and supported operations.',
-  debugger: 'Sapifortis requires user-approved tab attachment and only accepts an allowlist of inspection commands.',
+  debugger: 'Sapifortis requires approval for inspection or interactive control of the selected tab and limits available commands.',
   history: 'Sapifortis provides read-only history search for the approved regular profile.',
   bookmarks: 'Sapifortis provides read-only bookmark lookup and trees for the approved regular profile.',
   commands: 'An approved extension command can be run in the Extension Manager on an active web tab.',

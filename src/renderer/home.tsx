@@ -1,7 +1,14 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { baseWidgets, feedKind, widgetLimit, type Feed } from "../shared/widgets";
+import { WidgetHandles } from "./widget-handles";
+import { Calendar, FocusTimer, Notes } from "./personal-widgets";
+import { RateWatch } from "./rate-watch";
+import { MarketWatch } from "./market-watch";
+import { FeedWidget } from "./feed-widget";
+import { Disclosure, DisclosureGroup } from "./disclosure";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { call, DEFAULT_LAYOUT, perform, type HomeLayout, type HomeMode, type Panel, type Preferences, type SearchEngine, type Theme, type Widget, type WorkspaceList } from "./api";
 import { arithmetic, engineLabels, localeLabels, localizedSearch, terminalCommand, themeLabels } from "./logic";
-import { NanoTool } from "./ai";
+import { BilgeulakShortcut } from "./ai";
 import { ErrorLine, errorText, Field, Icon, useLocale, useWindowVisible, type IconName } from "./ui";
 import { FlightWallpaper } from "./flight-wallpaper";
 
@@ -19,28 +26,52 @@ export function BrandMark({ theme, className }: { theme: Theme; className?: stri
   </picture>;
 }
 
-const widgetLabels: Record<Widget, string> = {
-  calculator: "Calculator", translator: "Offline translator", clock: "Clock and date", add: "Add Widget",
+const widgetLabels: Record<typeof baseWidgets[number], string> = {
+  rates: "Currency and gold", calendar: "Calendar", notes: "Quick notes", focus: "Focus timer",
+  weather: "Weather", market: "Stock market", calculator: "Calculator", translator: "Offline translator", clock: "Clock and date", add: "Add Widget",
 };
+
+function widgetLabel(id: Widget) {
+  return widgetLabels[(feedKind(id) ?? id) as keyof typeof widgetLabels];
+}
 
 export function WidgetArrangement({ layout, change, disabled = false }: {
   layout: HomeLayout; change: (layout: HomeLayout) => void; disabled?: boolean;
 }) {
   const { t } = useLocale();
-  const order = [...new Set(layout.order.filter((id) => Object.hasOwn(widgetLabels, id)))];
+  const order = [...new Set(layout.order)];
+  const count = order.filter(id => !layout.hidden.includes(id)).length;
+  function add(kind: Feed) {
+    if (count >= widgetLimit) return;
+    const hidden = order.find(id => feedKind(id) === kind && layout.hidden.includes(id));
+    if (hidden) return change({ ...layout, hidden: layout.hidden.filter(id => id !== hidden) });
+    const id = Array.from({ length: 9 }, (_, i) => (kind + ":" + (i + 1)) as Widget).find(id => !order.includes(id));
+    if (id) change({ ...layout, order: [...order, id] });
+  }
   return <div className="stack">
+    <div className="form-row widget-add">
+      <strong>{t("Widgets")} {count}/{widgetLimit}</strong>
+      {(["weather", "market"] as const).map(kind => <button key={kind} type="button" disabled={disabled || count >= widgetLimit}
+        onClick={() => add(kind)}>+ {t(widgetLabels[kind])}</button>)}
+    </div>
     {order.map((id, index) => <div className="form-row arrangement" key={id}>
-      <label className="check"><input type="checkbox" disabled={disabled} checked={!layout.hidden.includes(id)} onChange={(event) =>
+      <label className="check"><input type="checkbox" disabled={disabled || (count >= widgetLimit && layout.hidden.includes(id))} checked={!layout.hidden.includes(id)} onChange={(event) =>
         change({ ...layout, hidden: event.currentTarget.checked ? layout.hidden.filter((entry) => entry !== id) : [...layout.hidden, id] })} />
-        {t(widgetLabels[id])}</label>
+        {t(widgetLabel(id))}{id.includes(":") && " " + (Number(id.split(":")[1]) + 1)}
+        {feedKind(id) === "market" && layout.feeds?.[id] && " (" + layout.feeds[id]?.replace(/^idx:/,"") + ")"}</label>
       <label className="check"><input type="checkbox" disabled={disabled} checked={layout.wide.includes(id)} onChange={(event) =>
-        change({ ...layout, wide: event.currentTarget.checked ? [...layout.wide, id] : layout.wide.filter((entry) => entry !== id) })} />
+        change({ ...layout, full: layout.full?.filter(item => item !== id), wide: event.currentTarget.checked ? [...layout.wide, id] : layout.wide.filter((entry) => entry !== id) })} />
         {t("Two columns wide")}</label>
       <button type="button" disabled={disabled || index === 0} onClick={() => {
         const reordered = [...order];
         [reordered[index - 1], reordered[index]] = [id, reordered[index - 1]!];
         change({ ...layout, order: reordered });
       }}>{t("Move earlier")}</button>
+      {id.includes(":") && <button type="button" disabled={disabled} onClick={() => {
+        const feeds = { ...layout.feeds }; delete feeds[id];
+        change({ ...layout, feeds, order: order.filter(item => item !== id), hidden: layout.hidden.filter(item => item !== id),
+          wide: layout.wide.filter(item => item !== id) });
+      }}>{t("Remove")}</button>}
     </div>)}
   </div>;
 }
@@ -55,16 +86,60 @@ const shortcuts = [
 const modes: Array<{ id: HomeMode; name: string; icon: IconName }> = [
   { id: "terminal", name: "Terminal OS", icon: "terminal" },
   { id: "search", name: "Web Search", icon: "search" },
-  { id: "ai", name: "Sapifortis AI", icon: "orbital" },
+  { id: "ai", name: "Sapifortis Bilgeulak", icon: "orbital" },
 ];
 
 type Update = (values: Partial<Preferences>) => Promise<void>;
 
+// Keep keyboard and column order stable as cards expand or load remote data.
+function useWidgetGrid(layoutKey: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const grid = ref.current;
+    if (!grid) return;
+    const cards = Array.from(grid.children) as HTMLElement[];
+    function arrange() {
+      const style = getComputedStyle(grid!);
+      const columns = Number(style.getPropertyValue("--tracks"));
+      const gap = parseFloat(style.columnGap);
+      const heights = Array(columns).fill(0) as number[];
+      let column = 0;
+      const sizes = cards.map(card => ({
+        height: card.offsetHeight,
+        span: card.classList.contains("full") ? columns : card.classList.contains("wide") && columns > 1 ? 2 : 1,
+      }));
+      cards.forEach((card, i) => {
+        const { height, span } = sizes[i];
+        if (column + span > columns) column = 0;
+        const top = Math.max(...heights.slice(column, column + span));
+        card.style.gridColumn = (column + 1) + " / span " + span;
+        card.style.gridRow = (top + 1) + " / span " + Math.max(1,height);
+        heights.fill(top + height + gap, column, column + span);
+        column += span;
+      });
+    }
+    arrange();
+    const observer = new ResizeObserver(arrange);
+    observer.observe(grid);
+    cards.forEach(card => observer.observe(card, { box: "border-box" }));
+    // Hidden windows can receive data while Chromium suspends ResizeObserver.
+    const updates = new MutationObserver(arrange);
+    updates.observe(grid, { subtree: true, childList: true, attributeFilter: ["hidden"] });
+    window.addEventListener("resize", arrange);
+    return () => {
+      window.removeEventListener("resize", arrange);
+      observer.disconnect();
+      updates.disconnect();
+    };
+  }, [layoutKey]);
+  return ref;
+}
+
 export function Home({
-  prefs, theme, update, openPanel, ai, onSearch, showError,
+  prefs, theme, update, openPanel, ai, onSearch, showError, profile, privateMode,
 }: {
   prefs: Preferences; theme: Theme; update: Update; openPanel: (panel: Panel) => void;
-  ai: ReactNode; onSearch: (query: string, newTab: boolean) => Promise<void>; showError: (error: string) => void;
+  profile: string; privateMode: boolean; ai: ReactNode; onSearch: (query: string, newTab: boolean) => Promise<void>; showError: (error: string) => void;
 }) {
   const { t, locale } = useLocale();
   const [query, setQuery] = useState("");
@@ -73,11 +148,17 @@ export function Home({
   const history = useRef<string[]>([]);
   const position = useRef(0);
   const draft = useRef("");
-  const mode = prefs.minimalHome ? "search" : prefs.homeMode;
+  const mode = prefs.minimalHome || (privateMode && prefs.homeMode === "ai") ? "search" : prefs.homeMode;
   const layout = prefs.homeLayout ?? DEFAULT_LAYOUT;
-  const order = [...new Set(layout.order.filter((id) => Object.hasOwn(widgetLabels, id)))];
-  const visible = order.filter((id) => !layout.hidden.includes(id));
-  const activeColumns = visible.length <= 4 ? Math.min(layout.columns, 2) : layout.columns;
+  const order = [...new Set(layout.order)];
+  const visible = order.filter((id) => !layout.hidden.includes(id)).slice(0, widgetLimit);
+  const collapsed = layout.collapsed ?? [];
+  function fold(ids: Widget[], open: boolean) {
+    const next = order.filter(id => ids.includes(id) ? !open : collapsed.includes(id));
+    change({ homeLayout: { ...layout, collapsed: next } });
+  }
+  const gridRef = useWidgetGrid(JSON.stringify([prefs.minimalHome, visible, layout.wide, layout.full, layout.heights, layout.columns]));
+  const activeColumns = layout.columns;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -130,7 +211,7 @@ export function Home({
         <h1>Sapifortis</h1>
         {!prefs.minimalHome && <p className="motto" lang="la">Sapientia <span>·</span> Vis <span>·</span> Libertas</p>}
         {!prefs.minimalHome && <div className="home-modes" role="group" aria-label={t("Home")}>
-          {modes.map(({ id, name, icon }) => <button key={id} type="button" data-active={mode === id}
+          {modes.filter(({ id }) => !privateMode || id !== "ai").map(({ id, name, icon }) => <button key={id} type="button" data-active={mode === id}
             aria-pressed={mode === id} onClick={() => change({ homeMode: id })}><Icon name={icon} />{t(name)}</button>)}
         </div>}
         {mode === "ai" ? ai : <div className={`home-composer ${mode}`}>
@@ -162,22 +243,48 @@ export function Home({
           </form>
           <ErrorLine error={message} />
         </div>}
-        {mode === "terminal" && <NanoTool openPanel={openPanel} />}
+        {mode === "terminal" && <BilgeulakShortcut openPanel={openPanel} />}
       </section>
       {!prefs.minimalHome && <>
-        <div className={`widgets align-${layout.align}`} style={{ "--columns": activeColumns } as CSSProperties}>
-          {visible.map((id) => <section key={id} className={`widget ${layout.wide.includes(id) ? "wide" : ""}`}>
-            <h2><span className="widget-icon" aria-hidden="true">
-              {id === "calculator" ? "Σ" : id === "clock" ? "◷" : <Icon name={id === "translator" ? "languages" : "plus"} />}
-            </span>{t(widgetLabels[id])}</h2>
+        {visible.length > 0 && <div className="widget-fold-actions">
+          <button className="link-button" disabled={!visible.some(id => collapsed.includes(id))}
+            onClick={() => fold(visible, true)}>{t("Expand all")}</button>
+          <button className="link-button" disabled={visible.every(id => collapsed.includes(id))}
+            onClick={() => fold(visible, false)}>{t("Collapse all")}</button>
+        </div>}
+        <DisclosureGroup.Provider value={{
+          values: Object.fromEntries(visible.map(id => [id, !collapsed.includes(id)])),
+          set: (id, open) => fold([id as Widget], open),
+        }}>
+        <div ref={gridRef} className={`widgets align-${layout.align}`} style={{ "--columns": activeColumns } as CSSProperties}>
+          {visible.map((id) => {
+            const kind = feedKind(id);
+            return <Disclosure key={id} sectionId={id} className={"widget" + (layout.full?.includes(id) ? " full" : layout.wide.includes(id) ? " wide" : "")}
+              controls={<WidgetHandles id={id} layout={layout} label={t(widgetLabel(id))} save={homeLayout => change({ homeLayout })} />}
+              title={<><span className="widget-icon" aria-hidden="true">
+                {id === "rates" ? "\u20ba" : id === "calendar" ? "\u25a6" : id === "notes" ? "\u270e" : id === "focus" ? "\u25ce" :
+                  kind === "weather" ? "\u2600" : kind === "market" ? "\u2197" : id === "calculator" ? "\u03a3" :
+                  id === "clock" ? "\u25f7" : <Icon name={id === "translator" ? "languages" : "plus"} />}
+              </span>{t(widgetLabel(id))}</>}>
+            {id === "rates" && <RateWatch base={layout.feeds?.rates ?? ""} saved={layout.watchlists?.rates}
+              save={(base, list) => change({ homeLayout: { ...layout, feeds: { ...layout.feeds, rates: base },
+                watchlists: { ...layout.watchlists, rates: list } } })} />}
+            {kind === "market" ? <MarketWatch selected={layout.feeds?.[id] ?? ""} symbols={layout.watchlists?.[id]}
+              save={(value, list) => change({ homeLayout: { ...layout, feeds: { ...layout.feeds, [id]: value },
+                watchlists: { ...layout.watchlists, [id]: list } } })} /> : kind && <FeedWidget key={layout.feeds?.[id] ?? ""} kind={kind} value={layout.feeds?.[id] ?? ""}
+              save={value => change({ homeLayout: { ...layout, feeds: { ...layout.feeds, [id]: value } } })} />}
+            {id === "calendar" && <Calendar />}
+            {id === "notes" && <Notes profile={profile} privateMode={privateMode} />}
+            {id === "focus" && <FocusTimer profile={profile} />}
             {id === "calculator" && <Calculator />}
             {id === "translator" && <Translator />}
             {id === "clock" && <Clock />}
             {id === "add" && <button type="button" onClick={() => {
               void perform("extensions.store").catch((error: unknown) => showError(errorText(error)));
             }}>{t("Browse the Chrome Web Store")}</button>}
-          </section>)}
+          </Disclosure>;})}
         </div>
+        </DisclosureGroup.Provider>
         <div className="shortcuts">
           {shortcuts.map(([name, url]) => <button key={url} type="button" onClick={() => {
             void onSearch(url, true).catch((error: unknown) => showError(errorText(error)));

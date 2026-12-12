@@ -1,3 +1,4 @@
+import type { PopupHost } from '../services/credential-popup';
 import { app, shell, webContents } from 'electron';
 import { AutomaticTabPerformance, processMemory } from './tab-performance';
 import { confirmPdfClose, setPdfDirty } from '../documents';
@@ -44,8 +45,11 @@ interface Visit {
 }
 
 export interface PlatformOptions {
+  onAgentBoundary?(shell:WebContents):void;
   dataRoot: string;
   preloadPath: string;
+  credentialPreloadPath?: string;
+  watchCredentials?(contents: WebContents, context: () => BrowserContext, hint: (value: string) => void, host: PopupHost): () => void;
   extensionPreloadPath: string;
   shellUrl: string;
   hiddenTestWindow?: boolean;
@@ -60,6 +64,7 @@ export interface PlatformOptions {
 }
 
 interface Tab extends StoredTab {
+  dismissCredentials?: () => void;
   homeSourceId?: string;
   closeVetoUntil?: number;
   parked?: boolean;
@@ -91,6 +96,8 @@ interface LiveArrangement extends Arrangement {
 }
 
 interface BrowserOwner {
+  agentSelection?:number;
+  panelRequest?:number;
   window: BaseWindow;
   windowId: number;
   shell: WebContentsView;
@@ -164,6 +171,9 @@ export function createPlatform(options: PlatformOptions) {
     handle: (sender: WebContents, action: string, payload?: unknown) => platform.handle(sender, action, payload),
     owns: (sender: WebContents) => platform.owns(sender),
     context: (sender: WebContents) => platform.context(sender),
+    agentView: (sender:WebContents) => platform.agentView(sender),
+    agentWindowProfile: (id:number) => platform.agentWindowProfile(id),
+    agentPage: (sender:WebContents) => platform.agentPage(sender),
     dispose: () => platform.dispose(),
   };
 }
@@ -243,6 +253,19 @@ class BrowserPlatform {
         },
       });
       this.extensionDebugger = new ExtensionDebugger({
+        access: caller => {
+          const profile = this.extensionProfile(caller.session);
+          return profile ? this.extensions.debuggerAccess(profile, caller.session, caller.extensionId) : undefined;
+        },
+        remember: (caller, origin, mode) => {
+          const profile = this.extensionProfile(caller.session);
+          if (!profile) throw new Error('No active extension profile.');
+          this.extensions.setDebuggerAccess(profile, caller.session, caller.extensionId, origin, mode);
+        },
+        locale: caller => {
+          const profile = this.extensionProfile(caller.session);
+          return profile && this.options.locale ? this.options.locale(profile) : Promise.resolve('en-US');
+        },
         approved: (caller) =>
           Boolean(this.extensionManifest(caller.session, caller.extensionId)?.permissions.includes('debugger')),
         target: (caller, tabId) => {
@@ -272,7 +295,8 @@ class BrowserPlatform {
             !httpUrl(contents.getURL())
           )
             return;
-          return { contents, window: owner.window, active: owner.activeId === tab.id };
+          return { contents, window: owner.window, active: owner.activeId === tab.id,
+            navigate: (url:string) => this.navigate(owner,url), fixture: this.options.hiddenTestWindow };
         },
         event: (caller, name, args) => this.extensionMenus.emitDebugger(caller.session, caller.extensionId, name, args),
       });
@@ -516,6 +540,32 @@ class BrowserPlatform {
 
   context(sender: WebContents) {
     return this.scope(this.owner(sender));
+  }
+
+  agentView(sender:WebContents) {
+    const owner=this.owner(sender);
+    if (owner.privateMode || owner.guestMode || owner.switching || owner.fullscreenId) throw Error('profile_unavailable');
+    const tabs=owner.tabs.flatMap((tab,index)=>{
+      if (tab.isolated || tab.extensionId || tab.crashed || tab.parked || (tab.url && !httpUrl(tab.url))) return [];
+      return [{identity:tab as object, id:tab.id, index, pinned:tab.pinned, group:tab.group, url:tab.url,
+        active:tab.id===owner.activeId, page:tab.view?.webContents, visible:tab.view?.getVisible()??false}];
+    });
+    if (!tabs.some(tab=>tab.active)) throw Error('profile_unavailable');
+    return {tabs,workspace:owner.workspaceId,profile:owner.profileId,selection:owner.agentSelection??0,
+      search:this.policy(owner).search, total:owner.tabs.length};
+  }
+
+  agentWindowProfile(id:number) {
+    const owner=this.browserWindow(id);
+    return owner && !owner.privateMode && !owner.closed ? owner.profileId : undefined;
+  }
+
+  agentPage(sender:WebContents) {
+    const owner=this.owner(sender);
+    this.agentView(sender);
+    const tab=this.current(owner);
+    this.ensureView(owner,tab,true);
+    return tab.view?.webContents;
   }
 
   private scope(owner: BrowserOwner): BrowserContext {
@@ -1586,6 +1636,7 @@ class BrowserPlatform {
       const hiddenCompositor = this.options.hiddenTestWindow && view.webContents.isOffscreen();
       const previous = hiddenCompositor ? view.getBounds() : undefined;
       const wasVisible = hiddenCompositor && view.getVisible();
+      if (!visible || !left || owner.overlay || owner.fullscreenId) tab.dismissCredentials?.();
       if (visible) view.setBounds(bounds);
       view.setVisible(visible);
       if (hiddenCompositor) {
@@ -1679,6 +1730,9 @@ class BrowserPlatform {
   }
 
   private focusTab(owner: BrowserOwner, tab: Tab) {
+    if (tab.id!==owner.activeId) owner.agentSelection=(owner.agentSelection??0)+1;
+    const previous = owner.tabs.find(item => item.id === owner.activeId);
+    if (previous && previous !== tab && previous.view) this.extensionDebugger.deactivate(previous.view.webContents.id);
     if (owner.fullscreenId && owner.fullscreenId !== tab.id) this.leavePageFullscreen(owner);
     if (owner.splitId === tab.id) owner.splitId = owner.activeId;
     owner.activeId = tab.id;
@@ -1760,7 +1814,9 @@ class BrowserPlatform {
         item.setSaveDialogOptions({ properties: ['showOverwriteConfirmation'] }),
       );
     }
-    const preferences = { ...remotePreferences(partition), disableHtmlFullscreenWindowResize: true };
+    const credentialPreload = !owner.privateMode && !tab.isolated && !tab.extensionId && this.options.credentialPreloadPath;
+    const preferences = { ...remotePreferences(partition), disableHtmlFullscreenWindowResize: true,
+      ...(credentialPreload ? { preload: credentialPreload } : {}) };
     const view = new WebContentsView({
       // Background throttling must match regular website views. Disabling it forces
       // pages to stay visible to Chromium and makes lifecycle freeze requests ineffective.
@@ -1774,6 +1830,14 @@ class BrowserPlatform {
     tab.view = view;
     tab.error = undefined;
     tab.crashed = false;
+    if (credentialPreload) tab.dismissCredentials = this.options.watchCredentials?.(contents, () => this.scope(owner), value => {
+      if (currentView() && owner.activeId === tab.id) this.options.notify(owner.shell.webContents, 'credentials.hint', value);
+    }, {
+      bounds: () => currentView() && view.getVisible() && !owner.overlay && !owner.fullscreenId &&
+        !owner.switching && owner.activeId === tab.id ? view.getBounds() : undefined,
+      manage: login => this.options.notify(owner.shell.webContents, 'browser.command',
+        { command: login ? 'manage-passwords' : 'manage-addresses' }),
+    });
     this.sites.set(contents.id, { owner, tab, contents });
     const contentsId = contents.id;
     contents.once('destroyed', () => {
@@ -2430,6 +2494,7 @@ class BrowserPlatform {
     this.persist(owner);
     this.recovery.record(owner, 'workspace');
     owner.switching = true;
+    this.options.onAgentBoundary?.(owner.shell.webContents);
     this.leavePageFullscreen(owner);
     this.sidePanels.forgetWindow(owner.window.id);
     if (shared) {
@@ -2761,6 +2826,13 @@ class BrowserPlatform {
       !owner.switching &&
       owner.profileId === context.profileId &&
       owner.session === context.session;
+    if (action === 'forgetDebuggerSite') {
+      const {id, origin} = args;
+      if (!recheck() || typeof id !== 'string' || typeof origin !== 'string') throw new Error('Invalid site permission.');
+      this.extensions.setDebuggerAccess(context.profileId, context.session, id, origin);
+      this.extensionDebugger.revoke({session: context.session, extensionId: id}, origin);
+      return;
+    }
     if (action === 'command') {
       const contents = context.activeContents;
       const { id, name } = args;
@@ -2782,6 +2854,8 @@ class BrowserPlatform {
       if (args.surface === 'sidebar') {
         if (page.launchCommand) {
           const tab = this.current(owner);
+          const request=owner.panelRequest=(owner.panelRequest??0)+1;
+          const selection=owner.agentSelection;
           if (!tab.url) this.ensureView(owner, tab, true);
           const contents = context.activeContents;
           const target = this.sidePanelWindow(owner);
@@ -2789,20 +2863,39 @@ class BrowserPlatform {
           if (this.sidePanels.state(target)?.extensionId !== page.id) {
             if (!contents) {
               throw new Error('Open a regular web tab to run an available extension command.');
-            } else if (!(await this.extensionMenus.dispatchCommand(owner.session, page.id, page.launchCommand, contents, true))) {
+            }
+            // ChatGPT registers its toggle before finishing the initial per-tab options.
+            // Its action behavior is set last. Do not race that initialization or replay the toggle.
+            const panelReady = page.launchCommand === 'open-codex-side-panel'
+              ? () => this.sidePanels.opensOnAction(context.session, page.id) : undefined;
+            if (!(await this.extensionMenus.dispatchCommand(owner.session, page.id, page.launchCommand, contents, true, panelReady))) {
               throw new Error('The extension command is unavailable. Try opening the side panel again.');
             }
           }
-          const deadline = Date.now() + 5000;
+          const started=Date.now();
+          const deadline = started + 7500;
+          let selected=false, recovered=false;
           while (Date.now() < deadline) {
-            if (!recheck() || owner.activeId !== tab.id || contents !== context.activeContents ||
+            if (!recheck() || request!==owner.panelRequest || selection!==owner.agentSelection ||
+                owner.activeId !== tab.id || contents !== context.activeContents ||
                 !this.extensions.running(context.profileId, context.session, page.id)) {
               throw new Error('The active tab or extension changed while opening the side panel.');
             }
             if (this.sidePanels.documentReady(target, page.id)) return { id: page.id };
+            const current=this.sidePanels.state(target);
+            selected ||= !!current;
+            // Never replay a publisher toggle. If the worker did not select a panel,
+            // use the already enabled extension-local page, just like a chrome open.
+            if (!selected && !recovered && Date.now()-started>=3500 && owner.viewport.width>=560 && owner.viewport.height>0) {
+              recovered=true;
+              try { this.sidePanels.openFromChrome(target,page.id); }
+              catch { /* The worker may still be configuring its tab-specific path. */ }
+            }
             await wait(50);
           }
-          throw new Error('The extension side panel did not load. Widen the window or try again.');
+          if (!selected) throw new Error('The extension did not select an enabled side panel. Try again after startup.');
+          if (!this.sidePanels.state(target)?.visible) throw new Error('The extension side panel is hidden. Widen the window or try again.');
+          throw new Error('The extension side panel document did not become ready.');
         }
         this.sidePanels.openFromChrome(this.sidePanelWindow(owner), page.id);
         return { id: page.id };
@@ -2818,6 +2911,7 @@ class BrowserPlatform {
       return { id: tab.id };
     }
     if (action === 'closeSidePanel') {
+      owner.panelRequest=(owner.panelRequest??0)+1;
       this.sidePanels.closeFromChrome(this.sidePanelWindow(owner));
       return this.state(owner);
     }

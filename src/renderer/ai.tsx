@@ -1,406 +1,305 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { call, perform, receive, type AiResult, type AiStatus, type Model, type Panel, type Source } from "./api";
-import { byteLabel, coreLocales, localeLabels, webUrl } from "./logic";
-import { ErrorLine, errorText, Field, Icon, useLocale, useWindowVisible } from "./ui";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { languages, type Language, type Reply, type Settings, type Status, type Target } from "../shared/bilgeulak";
+import { call, receive, type Panel, type Source } from "./api";
+import { webUrl } from "./logic";
+import { ErrorLine, errorText, Field, Icon, IconButton, useLocale } from "./ui";
+import "./bilgeulak.css";
 
-interface Request {
-  prompt: string;
-  approvalToken?: string;
-  modelId?: string;
-  task?: "assistant" | "control" | "tabs" | "bookmarks";
-  mode?: "fast";
-  imageToken?: string;
-}
-
-type NanoResult = { state: "proposal"; modelId: "nano"; approvalToken: string;
-  proposal: { id: string; action: string; label: string; query?: string } };
-
-interface AiSession {
-  data: AiStatus | null;
-  error: string;
-  prompt: string;
-  setPrompt: (value: string) => void;
-  result: string;
-  modelId: string;
-  running: boolean;
-  pending: { request: Request; reason?: string } | null;
-  proposal: NanoResult | null;
-  run: (request: Request) => Promise<void>;
-  stop: () => Promise<void>;
-  cancel: () => void;
-  apply: () => Promise<void>;
-  change: (action: string, payload: Record<string, unknown>) => Promise<void>;
-}
-
-const AiContext = createContext<AiSession | null>(null);
+type Preview = Extract<Reply, { status: "preview_only" }>;
+type Open = (panel: Panel, topic?: string) => void;
+const names: Record<Language, string> = {
+  en: "English", tr: "Türkçe", sv: "Svenska", de: "Deutsch", fr: "Français", es: "Español",
+  it: "Italiano", ru: "Русский", ar: "العربية", "zh-Hans": "简体中文",
+};
+const examples: Partial<Record<Language, string[]>> = {
+  en: ["Open settings", "Bookmark this page", 'Group tabs matching "news"', "Mute all tabs except the active tab", "Close all tabs except YouTube"],
+  tr: ["Ayarları aç", "Bu sayfayı yer imlerine ekle", '"haber" ile eşleşen sekmeleri grupla', "Etkin sekme dışındaki tüm sekmeleri sessize al", "YouTube dışındaki bütün sekmeleri kapat"],
+  sv: ["Öppna inställningar", "Bokmärk den här sidan", 'Gruppera flikar som matchar "nyheter"', "Stäng av ljudet på alla flikar utom den aktiva", "Stäng alla flikar förutom YouTube"],
+};
+const actionLabels: Record<string, string> = {
+  "settings.open": "Open settings", "help.open": "Open Help Center", "bookmarks.add_active": "Bookmark this page",
+  "tabs.group_matching": "Group matching tabs", "tabs.close_many": "Close selected tabs", "tabs.mute_many": "Mute selected tabs",
+};
+const explanations: Record<string, string> = {
+  unclear_request: "Try a more specific request.", unsupported_request: "This request is unsupported.",
+  no_matches: "No matching tabs.", protected_context: "Use a regular window.", invalid_proposal: "This request is unsupported.",
+  busy: "Another request is running.", negated: "Nothing changed.", already_bookmarked: "This page is already bookmarked.",
+  no_exclusions: "No exception matched. No tabs were closed.", disabled: "Sapifortis Bilgeulak is off.",
+  missing_language: "Missing language pack", translation_failed: "This translation could not be verified.",
+  no_source: "No verified article was found. Try searching Help Center.", canceled: "Canceled",
+  model_unavailable: "The Nano LLM is unavailable.",
+};
+const receipts = {
+  success: "Completed", partial: "Partially completed", no_change: "Nothing changed.", failed: "The operation failed.",
+  unknown: "The outcome is unknown. Check the browser before trying again.", expired: "The preview expired. Review a new request.",
+  canceled: "Canceled",
+};
+type Session = {
+  status?: Status; error?: string; saving: boolean;
+  load: () => void; change: (settings: Partial<Settings>) => void;
+};
+const AiContext = createContext<Session | null>(null);
 
 export function AiProvider({ allowed, children }: { allowed: boolean; children: ReactNode }) {
-  const visible = useWindowVisible();
-  const [data, setData] = useState<AiStatus | null>(null);
-  const [error, setError] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [result, setResult] = useState("");
-  const [modelId, setModelId] = useState("");
-  const [running, setRunning] = useState(false);
-  const [pending, setPending] = useState<AiSession["pending"]>(null);
-  const [proposal, setProposal] = useState<NanoResult | null>(null);
-  const runningRef = useRef(false);
-  const generation = useRef(0);
-
+  const [status, setStatus] = useState<Status>();
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const revision = useRef(0);
+  const load = useCallback(() => {
+    if (!allowed) return;
+    const id = ++revision.current;
+    void call<Status>("bilgeulak.status").then(value => {
+      if (revision.current === id) { setStatus(value); setError(undefined); }
+    }, () => { if (revision.current === id) setError("Cannot load Sapifortis Bilgeulak."); });
+  }, [allowed]);
   useEffect(() => {
     if (!allowed) return;
-    let live = true;
-    const update = () => {
-      void call("ai.models").then(
-        (state) => { if (live) setData(state); },
-        (failure: unknown) => { if (live) setError(errorText(failure)); },
-      );
-    };
-    update();
-    const timer = visible ? window.setInterval(update, 2500) : undefined;
-    const cleanup = receive<{ text: string; modelId: string }>("ai.delta", (value) => {
-      if (!runningRef.current) return;
-      setModelId(value.modelId);
-      setResult((previous) => previous + value.text);
+    const off = receive<Status>("bilgeulak.state", value => {
+      ++revision.current; setStatus(value); setError(undefined);
     });
-    return () => { live = false; cleanup(); window.clearInterval(timer); };
-  }, [allowed, visible]);
-
-  async function change(action: string, payload: Record<string, unknown>) {
-    setError("");
+    return () => { ++revision.current; off(); };
+  }, [allowed]);
+  async function change(settings: Partial<Settings>) {
+    if (!allowed || saving) return;
+    const id = ++revision.current;
+    setSaving(true);
     try {
-      const state = await perform(action, payload);
-      if (state && typeof state === "object" && "models" in state && "settings" in state) setData(state as AiStatus);
-      else setData(await call("ai.models"));
-    } catch (failure) { setError(errorText(failure)); }
+      const value = await call<Status>("bilgeulak.settings", settings);
+      if (revision.current === id) { setStatus(value); setError(undefined); }
+    } catch { if (revision.current === id) setError("Could not save these settings."); }
+    finally { setSaving(false); }
   }
-
-  async function run(request: Request) {
-    if (!allowed || runningRef.current || !request.prompt.trim()) return;
-    runningRef.current = true;
-    const current = ++generation.current;
-    setRunning(true); setError(""); setPending(null); setProposal(null);
-    if (request.task === undefined || request.task === "assistant") setResult("");
-    try {
-      const response = await call<AiResult | NanoResult>("ai.run", { task: "assistant", ...request });
-      if (current !== generation.current) return;
-      if (response.state === "proposal") setProposal(response);
-      else if (response.state === "approval-required") {
-        if (!response.approvalToken) throw new Error(response.reason ?? "The model requires approval.");
-        setPending({ request: { ...request, modelId: response.modelId, approvalToken: response.approvalToken }, reason: response.reason });
-      } else { setModelId(response.modelId); setResult(response.text ?? ""); }
-    } catch (failure) {
-      if (current === generation.current) setError(errorText(failure));
-    } finally {
-      if (current === generation.current) { runningRef.current = false; setRunning(false); }
-    }
-  }
-
-  async function stop() {
-    if (!runningRef.current) return;
-    try {
-      if (await call<boolean>("ai.stop")) {
-        ++generation.current; runningRef.current = false; setRunning(false);
-      }
-    } catch (failure) { setError(errorText(failure)); }
-  }
-
-  async function apply() {
-    if (!proposal) return;
-    const { approvalToken } = proposal;
-    setProposal(null); setError("");
-    try { await perform("ai.apply", { approvalToken }); }
-    catch (failure) { setError(errorText(failure)); }
-  }
-  const session = { data, error, prompt, setPrompt, result, modelId, running, pending, proposal, run, stop,
-    cancel: () => { setPending(null); setProposal(null); }, apply, change };
-  return <AiContext.Provider value={allowed ? session : null}>{children}</AiContext.Provider>;
+  return <AiContext.Provider value={allowed ? { status, error, load, change, saving } : null}>{children}</AiContext.Provider>;
 }
 
-function modelsOf(data: AiStatus | null): Model[] { return Array.isArray(data?.models) ? data.models : []; }
-function modelName(model: Model | undefined, fallback = "") { return model?.name ?? model?.label ?? model?.artifact?.name ?? model?.id ?? fallback; }
-function modelState(model: Model) { return model.state ?? model.status ?? (model.installed ? "installed" : "not-installed"); }
-function isInstalled(model: Model) { return model.installed === true || ["installed", "ready", "active", "running"].includes(modelState(model)); }
-
-export function AiComposer({ openPanel }: { openPanel: (panel: Panel) => void }) {
-  const { t } = useLocale();
+function useSession() {
   const session = useContext(AiContext);
-  const [image, setImage] = useState<{ token: string; name: string; width: number; height: number } | null>(null);
-  const [imageError, setImageError] = useState("");
-  if (!session) return <p className="notice">{t("The requested panel is unavailable in a private window.")}</p>;
-  const status = session.data;
-  const models = modelsOf(status);
-  const selected = models.find(({ id }) => id !== "nano" && id === status?.settings.selected);
-  const ready = models.some((model) => !["nano", "medium-projector"].includes(model.id) && isInstalled(model));
-  const canPickImage = ["medium", "medium-projector"].every((id) => models.some((model) => model.id === id && isInstalled(model)));
-  async function pickImage() {
-    setImageError("");
-    try {
-      const selectedImage = await call<typeof image>("ai.pickImage");
-      if (selectedImage) setImage(selectedImage);
-    } catch (failure) { setImageError(errorText(failure)); }
-  }
-  return <div className="ai-composer">
-    <div className="ai-toolbar">
-      <span><Icon name="ai-core" />{t("Sapifortis AI")}</span>
-      <button type="button" onClick={() => openPanel("ai-models")}>
-        <Icon name="model-hub" />{modelName(selected, t("Choose AI model"))}
-      </button>
+  const load = session?.load;
+  useEffect(() => { load?.(); }, [load]);
+  return session;
+}
+
+function missing(status: Status) {
+  const pair = (code: Language) => code === "zh-Hans" ? "zh" : code;
+  return [pair(status.input) + "-en", "en-" + pair(status.output)].filter(direction =>
+    direction !== "en-en" && !status.installed.includes(direction));
+}
+
+function StatusLine({ status, compact = false }: { status: Status; compact?: boolean }) {
+  const { t } = useLocale();
+  const packs = missing(status);
+  return <div className="bilge-status" role="status">
+    {!compact && <span><Icon name="ai-core" />Sapifortis Bilgeulak v{status.version} · Nano LLM</span>}
+    {!status.modelReady && <p>{t("The Nano LLM is unavailable. This pilot uses fixed command patterns and local Help articles.")}</p>}
+    {packs.length > 0 ? <p>{t("Missing language pack")} · <bdi dir="ltr">{packs.join(", ")}</bdi></p> :
+      status.modelReady && status.enabled && <p>{t("Available offline")}</p>}
+  </div>;
+}
+
+export function BilgeulakSettings() {
+  const { t } = useLocale();
+  const session = useSession();
+  if (!session) return <p>{t("Use a regular window.")}</p>;
+  const { status, error, saving, change } = session;
+  return <section className="settings-card stack bilge-settings">
+    <h2>{t("Local commands and help")}</h2>
+    <ErrorLine error={error && t(error)} />
+    {!status && !error && <p role="status">{t("Checking…")}</p>}
+    {status && <>
+      <label className="check"><input type="checkbox" checked={status.enabled} disabled={saving}
+        onChange={event => change({ enabled: event.currentTarget.checked })} />{t("Enable Sapifortis Bilgeulak")}</label>
+      <p>{t("Requests stay on this device. Review each proposed change before you approve it.")}</p>
+      <StatusLine status={status} />
+      <div className="paired">
+        {(["input", "output"] as const).map(field => <Field key={field} label={t(field === "input" ? "Input language" : "Response language")}>
+          <select disabled={saving} value={status[field]} onChange={event => change({ [field]: event.currentTarget.value })}>
+            {languages.map(code => <option key={code} value={code} lang={code}>{names[code]}</option>)}
+          </select>
+        </Field>)}
+      </div>
+      <p className="muted">{t("English runs directly. Other languages need an installed translation direction.")}</p>
+      <details>
+        <summary>{t("Installed translation directions")} · {status.installed.length}</summary>
+        {!status.installed.length ? <p>{t("No translation packs installed")}</p> : <ul>
+          {status.installed.map(pair => <li key={pair}><bdi dir="ltr">{pair.replace(/^en-/, "en → ").replace(/-en$/, " → en")}</bdi></li>)}
+        </ul>}
+      </details>
+      <label className="check"><input type="checkbox" checked={status.agentAccess} disabled={saving || (!status.enabled && !status.agentAccess)}
+        onChange={event => change({ agentAccess: event.currentTarget.checked })} />{t("Allow paired agents to request help")}</label>
+      <p className="muted">{t("Agent Control manages pairing and permissions. An external client can use network services.")}</p>
+    </>}
+  </section>;
+}
+
+function TargetList({ items, label }: { items: Target[]; label: string }) {
+  if (!items.length) return null;
+  return <div className="bilge-targets">
+    <strong>{label} · {items.length}</strong>
+    <ol aria-label={label} tabIndex={0}>{items.map(item => <li key={item.id}>
+      <bdi>{item.title}</bdi><small dir="ltr">{item.url}</small>
+    </li>)}</ol>
+  </div>;
+}
+
+function Review({ preview, decide }: { preview: Preview; decide: (confirm: boolean) => void }) {
+  const { t } = useLocale();
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => { cancel.current?.focus(); }, []);
+  const label = actionLabels[preview.action];
+  return <section className="stack bilge-preview" aria-label={t("Review first")} onKeyDown={event => {
+    if (event.key === "Escape") { event.stopPropagation(); decide(false); }
+  }}>
+    <h3>{t(label ?? "This request is unsupported.")}</h3>
+    <p>{t("In this window")} · {t("Closed or expired previews require a new request.")}</p>
+    {preview.group && <p>{t("Group name")} · <bdi>{preview.group}</bdi></p>}
+    {preview.action === "tabs.close_many" && <p className="notice">{t("Review the targets. Unsaved changes in closed tabs may be lost.")}</p>}
+    <TargetList items={preview.targets} label={t("About to change")} />
+    <TargetList items={preview.kept} label={t("Keep unchanged")} />
+    <div className="form-row">
+      <button type="button" ref={cancel} onClick={() => decide(false)}>{t("Cancel")}</button>
+      {label && <button type="button" className={preview.action === "tabs.close_many" ? "danger" : "primary"}
+        onClick={() => decide(true)}>{t(label)}{preview.targets.length > 1 ? " · " + preview.targets.length : ""}</button>}
     </div>
-    {status && !status.settings.enabled && <div className="inline-callout">
-      <span>{t("AI is off")}</span>
-      <button type="button" onClick={() => { void session.change("ai.settings", { enabled: true }); }}>{t("Enable AI")}</button>
-    </div>}
-    {status?.settings.enabled && !ready && <div className="inline-callout">
-      <span>{t("No model installed")}</span>
-      <button type="button" onClick={() => openPanel("ai-models")}>{t("Open Model Hub")}</button>
-    </div>}
-    <form onSubmit={(event) => {
-      event.preventDefault();
-      if (image) {
-        const { token } = image;
-        setImage(null);
-        void session.run({ prompt: session.prompt, modelId: "medium", mode: "fast", imageToken: token });
+  </section>;
+}
+
+function Result({ reply, article }: { reply: Exclude<Reply, Preview>; article: (id: string) => void }) {
+  const { t } = useLocale();
+  if (reply.status === "help_answer") return <section className="bilge-answer">
+    <p dir="auto" role="status">{reply.text}</p>
+    <h3>{t("Help articles")}</h3>
+    {reply.sources.map(source => <button type="button" className="link-button" key={source.id}
+      onClick={() => article(source.id)}><Icon name="molecule" /><bdi>{source.title}</bdi></button>)}
+  </section>;
+  if ("reason" in reply) return <p className="notice" role="status">{t(explanations[reply.reason] ?? "This request is unsupported.")}</p>;
+  return <div role="status" className="notice">
+    <strong>{t(receipts[reply.status])}</strong>
+    {reply.status !== "unknown" && reply.requested > 0 &&
+      <p>{t("Confirmed changes")} · {reply.changed}/{reply.requested} · {t("Keep unchanged")} · {reply.kept}</p>}
+  </div>;
+}
+
+function discard(requestId?: string) {
+  void call("bilgeulak.cancel", requestId ? { requestId } : {}).catch(() => {});
+}
+
+function Prompt({ status, helpOnly, article }: { status: Status; helpOnly: boolean; article: (id: string) => void }) {
+  const { t } = useLocale();
+  const [text, setText] = useState("");
+  const [reply, setReply] = useState<Reply>();
+  const [working, setWorking] = useState<"asking" | "confirming">();
+  const editable = useRef<HTMLTextAreaElement>(null);
+  const pending = useRef<Preview | undefined>(undefined);
+  const operation = useRef<"asking" | "confirming" | undefined>(undefined);
+  const generation = useRef(0);
+  const preview = reply?.status === "preview_only" ? reply : undefined;
+
+  useEffect(() => () => {
+    ++generation.current;
+    if (pending.current) discard(pending.current.requestId);
+    else if (operation.current === "asking") discard();
+  }, []);
+  useEffect(() => {
+    if (!preview) return;
+    const timer = setTimeout(() => {
+      if (pending.current !== preview) return;
+      pending.current = undefined;
+      discard(preview.requestId);
+      setReply({ ...preview, status: "expired", changed: 0, kept: preview.kept.length, requested: 0 });
+    }, Math.max(0, preview.expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [preview]);
+
+  async function run(request?: Preview) {
+    if (operation.current || (request && request !== pending.current)) return;
+    const id = ++generation.current;
+    // The approved operation owns its reference even if opening Help unmounts this panel.
+    pending.current = undefined;
+    operation.current = request ? "confirming" : "asking";
+    setWorking(operation.current); setReply(undefined);
+    try {
+      const answer = request ? await call<Reply>("bilgeulak.confirm", { requestId: request.requestId })
+        : await call<Reply>("bilgeulak.ask", { text: text.trim().replace(/[\r\n\t]+/g, " "), helpOnly });
+      if (id !== generation.current || (helpOnly && answer.status === "preview_only")) {
+        if (answer.status === "preview_only") discard(answer.requestId);
         return;
       }
-      void session.run({ prompt: session.prompt,
-        ...(selected && (selected.id === "ultra" || status?.settings.routing === "manual") ? { modelId: selected.id } : {}) });
-    }}>
-      <Field label={t("AI Assistant")}><textarea dir="auto" maxLength={4000} rows={3} value={session.prompt}
-        onChange={(event) => session.setPrompt(event.currentTarget.value)} /></Field>
-      <div className="form-row">
-        <button type="submit" className="primary" disabled={!ready || !status?.settings.enabled || session.running || !session.prompt.trim()}>{t("Send")}</button>
-        {session.running && <button type="button" onClick={() => { void session.stop(); }}>{t("Stop response")}</button>}
-        {status?.settings.enabled && canPickImage && <button type="button" disabled={session.running} onClick={() => { void pickImage(); }}>{t("Choose PNG")}</button>}
-        <button type="button" className="link-button" onClick={() => openPanel("research")}>{t("Source research")}</button>
-      </div>
-      {image && <div className="form-row">
-        <span dir="auto">{image.name} · {image.width} × {image.height} · {t("Medium Fast")}</span>
-        <button type="button" onClick={() => setImage(null)}>{t("Remove image")}</button>
-      </div>}
-      <ErrorLine error={imageError ? t(imageError) : ""} />
-    </form>
-    {session.pending && session.pending.request.task !== "control" && <section className="notice" aria-live="polite">
-      <h3>{t("Switch the local model for this request?")}</h3>
-      <p>{modelName(models.find(({ id }) => id === session.pending?.request.modelId), session.pending.request.modelId)}</p>
-      {session.pending.reason && <p>{t(session.pending.reason)}</p>}
-      <div className="form-row">
-        <button type="button" className="primary" onClick={() => { if (session.pending) void session.run(session.pending.request); }}>{t("Continue")}</button>
-        <button type="button" onClick={session.cancel}>{t("Cancel")}</button>
-      </div>
-    </section>}
-    {(session.result || session.running) && <section className="ai-output" aria-busy={session.running}>
-      {session.modelId && <h3>{modelName(models.find(({ id }) => id === session.modelId), session.modelId)}</h3>}
-      <p dir="auto">{session.result || t("Generating…")}</p>
-    </section>}
-    <ErrorLine error={session.error ? t(session.error) : ""} />
-    <NanoTool openPanel={openPanel} />
-  </div>;
-}
-
-const commands = {
-  "en-US": ["Open settings", "Open help", "Bookmark this page", 'Group tabs matching "{query}"'],
-  tr: ["Ayarları aç", "Yardımı aç", "Bu sayfayı yer imlerine ekle", '"{query}" eşleşen sekmeleri grupla'],
-  sv: ["Öppna inställningar", "Öppna hjälp", "Bokmärk den här sidan", 'Gruppera flikar som matchar "{query}"'],
-} as const;
-
-export function NanoTool({ openPanel }: { openPanel: (panel: Panel) => void }) {
-  const { t, locale } = useLocale();
-  const session = useContext(AiContext);
-  const [choice, setChoice] = useState(0);
-  const [term, setTerm] = useState("");
-  const [visible, setVisible] = useState(false);
-  if (!session) return null;
-  const menu = commands[locale as keyof typeof commands] ?? commands["en-US"];
-  const model = modelsOf(session.data).find(({ id }) => id === "nano");
-  const ready = Boolean(model && isInstalled(model));
-  const eligible = ready && session.data?.settings.enabled;
-  const pending = session.pending?.request.task === "control" ? session.pending : null;
-  return <details className="nano-tool" onToggle={(event) => setVisible(event.currentTarget.open)}>
-    <summary><Icon name="terminal" />{t("Nano browser commands")}</summary>
-    {visible && <div className="stack">
-      {!eligible && <div className="form-row">
-        <span>{t(ready ? "AI is off" : "Nano AI is required")}</span>
-        <button type="button" onClick={() => openPanel("ai-models")}>{t("Open Model Hub")}</button>
-      </div>}
-      <form className="stack" onSubmit={(event) => {
-        event.preventDefault();
-        const query = term.trim().replace(/["“”]/g, "");
-        if (!eligible || !menu[choice] || choice === 3 && !query) return;
-        void session.run({ prompt: menu[choice].replace("{query}", query), modelId: "nano", task: "control", mode: "fast" });
-      }}>
-        <Field label={t("Browser action")}><select value={choice} onChange={(event) => {
-          setChoice(Number(event.currentTarget.value)); session.cancel();
-        }}>
-          {menu.map((label, index) => <option value={index} key={label}>{label.replace('"{query}"', "…")}</option>)}
-        </select></Field>
-        {choice === 3 && <Field label={t("Group name")}><input dir="auto" maxLength={60} value={term}
-          onChange={(event) => { setTerm(event.currentTarget.value); session.cancel(); }} /></Field>}
-        <div className="form-row">
-          <button type="submit" disabled={!eligible || session.running || choice === 3 && !term.trim()}>{t("Prepare proposal")}</button>
-          {session.running && <button type="button" onClick={() => { void session.stop(); }}>{t("Stop response")}</button>}
-        </div>
-      </form>
-      {pending && <div className="notice" aria-live="polite"><p>{t(pending.reason ?? "Switch the local model for this request?")}</p>
-        <div className="form-row"><button type="button" onClick={() => { void session.run(pending.request); }}>{t("Continue")}</button>
-          <button type="button" onClick={session.cancel}>{t("Cancel")}</button></div>
-      </div>}
-      {session.proposal && <div className="notice" aria-live="polite">
-        <p><strong>{session.proposal.proposal.label}</strong>{session.proposal.proposal.query && <> · <bdi>{session.proposal.proposal.query}</bdi></>}</p>
-        <div className="form-row"><button type="button" className="primary" onClick={() => { void session.apply(); }}>{t("Apply")}</button>
-          <button type="button" onClick={session.cancel}>{t("Cancel")}</button></div>
-      </div>}
-      <ErrorLine error={session.error ? t(session.error) : ""} />
-    </div>}
-  </details>;
-}
-
-export function ModelHub({ open, settings, language, updateLanguage }: {
-  open: (url: string) => void; settings: boolean; language: string; updateLanguage: (language: string) => Promise<void>;
-}) {
-  const { t, locale } = useLocale();
-  const session = useContext(AiContext);
-  const [review, setReview] = useState<Model | null>(null);
-  const [languageError, setLanguageError] = useState("");
-  if (!session) return <p className="notice">{t("The requested panel is unavailable in a private window.")}</p>;
-  const state = session.data;
-  const models = modelsOf(state);
-  const runtime = typeof state?.runtime === "object" ? state.runtime : undefined;
-  async function change(action: string, payload: Record<string, unknown>) { await session?.change(action, payload); }
-  return <div className="stack">
-    {settings && state && <section className="settings-card">
-      <h2>{t("AI settings")}</h2>
-      <label className="check"><input type="checkbox" checked={state.settings.enabled} onChange={(event) =>
-        { void change("ai.settings", { enabled: event.currentTarget.checked }); }} />{t("Enable AI")}</label>
-      <div className="paired">
-        <Field label={t("Model routing")}><select value={state.settings.routing ?? "automatic"} onChange={(event) =>
-          { void change("ai.settings", { routing: event.currentTarget.value }); }}>
-          <option value="automatic">{t("Automatic")}</option><option value="selected">{t("Always Use Selected")}</option>
-          <option value="ask">{t("Ask Before Switching")}</option><option value="manual">{t("Manual")}</option>
-        </select></Field>
-        <Field label={t("Generation mode")}><select value={state.settings.mode ?? "fast"} onChange={(event) =>
-          { void change("ai.settings", { mode: event.currentTarget.value }); }}>
-          <option value="fast">{t("Fast")}</option><option value="thinking">{t("Thinking")}</option>
-        </select></Field>
-        <Field label={t("Inference device")}><select
-          value={state.settings.device ?? "cpu"} disabled={session.running}
-          onChange={(event) => { void change("ai.settings", { device: event.currentTarget.value }); }}>
-          <option value="cpu">CPU</option>
-          <option value="vulkan" disabled={!runtime?.vulkanAvailable}>
-            {runtime?.vulkanAvailable ? "Vulkan" : t("Vulkan unavailable")}
-          </option>
-        </select></Field>
-        <Field label={t("AI response language")}><select value={language} onChange={(event) => {
-          setLanguageError("");
-          void updateLanguage(event.currentTarget.value).catch((failure: unknown) => setLanguageError(errorText(failure)));
-        }}>
-          <option value="auto">{t("Automatic")}</option>
-          {coreLocales.map((id) => <option key={id} value={id}>{localeLabels[id]}</option>)}
-        </select></Field>
-      </div>
-      <ErrorLine error={languageError ? t(languageError) : ""} />
-      {runtime?.backend && <p className="muted" role="status">{t("Active inference backend")} · {runtime.backend}</p>}
-      {runtime?.reason && <p className="notice" role="status">{t(runtime.reason)}</p>}
-    </section>}
-    <button type="button" className="model-automatic" aria-pressed={state?.settings.routing === "automatic"}
-      onClick={() => { void change("ai.settings", { routing: "automatic" }); }}><Icon name="orbital" />{t("Use automatic model selection")}</button>
-    {models.map((model) => {
-      const installed = isInstalled(model);
-      const acquisition = modelState(model);
-      const bytes = model.bytes ?? model.sizeBytes ?? model.artifact?.bytes ?? model.artifact?.sizeBytes;
-      const selected = state?.settings.selected === model.id;
-      return <article className="item-row model-row" key={model.id}>
-        <div><h3>{modelName(model)}</h3>
-          <p className="muted">{t(acquisition)}{bytes !== undefined && ` · ${byteLabel(bytes, locale)}`}</p>
-          {model.filename && <p dir="ltr" className="raw-url">{model.filename}</p>}
-          {["official", "community", "local", "legacy"].includes(model.source ?? "") && <small>{t(model.source!)}</small>}
-          {bytes !== undefined && model.receivedBytes !== undefined && acquisition === "downloading" &&
-            <progress aria-label={t("Download progress")} value={Math.min(model.receivedBytes, bytes)} max={bytes} />}
-          {model.id === "nano" && <small>{t("Nano browser commands")}</small>}
-          {model.reason && <p className="muted">{t(model.reason)}</p>}
-        </div>
-        <div className="form-row">
-          {installed ? <>
-            {!["nano", "medium-projector"].includes(model.id) && <button type="button" className={selected ? "primary" : ""} aria-pressed={selected} onClick={() => {
-              void change("ai.settings", { selected: model.id, routing: state?.settings.routing === "manual" ? "manual" : "selected" });
-            }}>{t(selected ? "Selected" : "Use this model")}</button>}
-            {acquisition === "verification-required" && <button type="button" onClick={() =>
-              { void change("ai.verify", { id: model.id }); }}>{t("Verify")}</button>}
-            <button type="button" onClick={() => {
-              if (window.confirm(t("Remove model?"))) void change("ai.remove", { id: model.id });
-            }}>{t("Remove")}</button>
-          </> : <>
-            {acquisition === "downloading" && <button type="button" onClick={() => { void change("ai.pause", { id: model.id }); }}>{t("Pause")}</button>}
-            {acquisition === "paused" && <button type="button" onClick={() => { void change("ai.resume", { id: model.id }); }}>{t("Resume")}</button>}
-            {["downloading", "paused"].includes(acquisition) && <button type="button" onClick={() => { void change("ai.cancel", { id: model.id }); }}>{t("Cancel")}</button>}
-            {!["downloading", "paused", "queued", "verifying", "loading"].includes(acquisition) && <>
-              {model.repository && <button type="button" disabled={["unavailable", "incompatible"].includes(acquisition)}
-                onClick={() => setReview(model)}>{t("Review and download")}</button>}
-              <button type="button" onClick={() => { void change("ai.import", { id: model.id }); }}>{t("Import GGUF")}</button>
-            </>}
-          </>}
-        </div>
-      </article>;
-    })}
-    {review && <section className="settings-card permission-review">
-      <h2>{t("Model terms")}</h2><h3>{modelName(review)}</h3>
-      <p>{review.license ?? review.artifact?.license}</p>
-      {webUrl(review.publisherUrl ?? review.url ?? review.artifact?.url) && <button type="button" onClick={() =>
-        open(webUrl(review.publisherUrl ?? review.url ?? review.artifact?.url)!)}>{t("Publisher")}</button>}
-      <p>{t("Do you accept the model terms and want to download it?")}</p>
-      <div className="form-row"><button type="button" className="primary" onClick={() => {
-        void change("ai.download", { id: review.id }); setReview(null);
-      }}>{t("Download")}</button><button type="button" onClick={() => setReview(null)}>{t("Cancel")}</button></div>
-    </section>}
-    <ModelCatalog open={open} change={change} />
-    <ErrorLine error={session.error ? t(session.error) : ""} />
-  </div>;
-}
-
-interface CatalogHit { id: string; repository: string; publisher: string; name: string; url: string }
-
-function ModelCatalog({ open, change }: { open: (url: string) => void; change: (action: string, details: Record<string, unknown>) => Promise<void> }) {
-  const { t } = useLocale();
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<CatalogHit[]>([]);
-  const [repository, setRepository] = useState("");
-  const [filename, setFilename] = useState("");
-  const [error, setError] = useState("");
-  const [working, setWorking] = useState(false);
-  async function search() {
-    setError(""); setWorking(true);
-    try { setHits(await call<CatalogHit[]>("ai.search", { query })); }
-    catch (failure) { setError(errorText(failure)); }
-    finally { setWorking(false); }
+      if (answer.status === "preview_only") pending.current = answer;
+      setReply(answer);
+    } catch {
+      if (id === generation.current) setReply(request
+        ? { status: "unknown", requestId: request.requestId, changed: 0, kept: 0, requested: 0 }
+        : { status: "unsupported", reason: "unsupported_request" });
+    } finally {
+      if (id === generation.current) { operation.current = undefined; setWorking(undefined); }
+    }
   }
-  return <details className="settings-card model-catalog">
-    <summary>{t("Community model catalog")}</summary>
-    <form className="input-action" onSubmit={(event) => { event.preventDefault(); void search(); }}>
-      <input value={query} dir="auto" maxLength={100} aria-label={t("Search model catalog")}
-        onChange={(event) => setQuery(event.currentTarget.value)} />
-      <button type="submit" disabled={working || !query.trim()}>{t("Search")}</button>
-    </form>
-    {hits.map((hit) => <div className="item-row" key={hit.id}><div><strong>{hit.name}</strong><p className="raw-url" dir="ltr">{hit.repository}</p></div>
+  function cancel() {
+    if (operation.current === "confirming") return;
+    ++generation.current;
+    discard(pending.current?.requestId);
+    pending.current = undefined; operation.current = undefined;
+    setWorking(undefined); setReply({ status: "no_change", reason: "canceled" });
+  }
+  const samples = examples[status.input];
+  const prompt = t(helpOnly ? "Ask about Sapifortis" : "Enter a command or question");
+  return <>
+    {!preview && <form onSubmit={event => { event.preventDefault(); if (text.trim()) void run(); }}>
+      <Field label={prompt}><textarea maxLength={512} ref={editable} value={text} disabled={!!working} rows={3} dir="auto"
+        onChange={event => { setText(event.currentTarget.value); setReply(undefined); }} /></Field>
       <div className="form-row">
-        <button type="button" onClick={() => setRepository(hit.repository)}>{t("Select repository")}</button>
-        {webUrl(hit.url) && <button type="button" onClick={() => open(hit.url)}>{t("Publisher")}</button>}
+        <span className="muted"><bdi>{names[status.input]}</bdi> → <bdi>{names[status.output]}</bdi></span>
+        {!working && <button type="submit" disabled={!text.trim()} className="primary">{t("Send")}</button>}
+        {working === "asking" && <button type="button" onClick={cancel}>{t("Cancel")}</button>}
       </div>
-    </div>)}
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault(); void change("ai.catalogAdd", { repository, filename });
-    }}>
-      <div className="paired">
-        <Field label={t("Publisher repository")}><input value={repository} dir="ltr" maxLength={180}
-          placeholder="publisher/repository" onChange={(event) => setRepository(event.currentTarget.value)} /></Field>
-        <Field label={t("Exact GGUF filename")}><input value={filename} dir="ltr" maxLength={180}
-          onChange={(event) => setFilename(event.currentTarget.value)} /></Field>
-      </div>
-      <div className="form-row"><button type="submit" disabled={!repository.includes("/") || !filename.toLowerCase().endsWith(".gguf")}>
-        {t("Verify catalog model")}</button>
-        <button type="button" onClick={() => { void change("ai.import", {}); }}>{t("Import local GGUF")}</button></div>
-    </form>
-    <ErrorLine error={error ? t(error) : ""} />
-  </details>;
+    </form>}
+    {working && <p role="status">{t("Checking…")}</p>}
+    {reply && (reply.status === "preview_only"
+      ? <Review preview={reply} decide={yes => yes ? void run(reply) : cancel()} />
+      : <Result reply={reply} article={article} />)}
+    {!helpOnly && !working && !preview && samples && <details className="bilge-examples">
+      <summary>{t("Command examples")}</summary>
+      {samples.map(sample => <button type="button" key={sample} onClick={() => {
+        setReply(undefined); setText(sample); editable.current?.focus();
+      }}>{sample}</button>)}
+    </details>}
+  </>;
+}
+
+export function AiComposer({ openPanel, helpOnly = false, openArticle }: { openPanel: Open; helpOnly?: boolean; openArticle?: (id: string) => void }) {
+  const session = useSession();
+  const { t } = useLocale();
+  if (!session) return <p>{t("Use a regular window.")}</p>;
+  const { status, error } = session;
+  return <section className="ai-composer bilge-panel" aria-label="Sapifortis Bilgeulak">
+    <div className="ai-toolbar">
+      <span><Icon name="ai-core" />{t(helpOnly ? "Help articles" : "Local commands and help")}{status && " · v" + status.version}</span>
+      <IconButton label={t("Settings")} icon="settings" onClick={() => openPanel("ai-models")} />
+    </div>
+    <ErrorLine error={error && t(error)} />
+    {!status && !error && <p role="status">{t("Checking…")}</p>}
+    {status && !status.enabled && <>
+      <p>{t("Sapifortis Bilgeulak is off.")}</p>
+      <p className="muted">{t("Requests stay on this device. Review each proposed change before you approve it.")}</p>
+      <button type="button" onClick={() => openPanel("ai-models")}>{t("Open settings")}</button>
+    </>}
+    {status?.enabled && <>
+      <StatusLine status={status} compact />
+      <Prompt key={status.input + status.output + status.agentAccess} status={status} helpOnly={helpOnly}
+        article={openArticle ?? (id => openPanel("help", id))} />
+    </>}
+    {!helpOnly && <div className="form-row">
+      <button type="button" className="link-button" onClick={() => openPanel("help")}><Icon name="molecule" />{t("Help Center")}</button>
+      <button type="button" className="link-button" onClick={() => openPanel("research")}><Icon name="search" />{t("Source research")}</button>
+    </div>}
+  </section>;
+}
+
+export function BilgeulakShortcut({ openPanel }: { openPanel: Open }) {
+  const session = useContext(AiContext);
+  return session && <button type="button" className="link-button bilge-shortcut" onClick={() => openPanel("ai")}>
+    <Icon name="orbital" />Sapifortis Bilgeulak
+  </button>;
 }
 
 export function Research({ open }: { open: (url: string) => void }) {

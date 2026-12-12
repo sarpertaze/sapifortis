@@ -14,7 +14,7 @@ Sapifortis-authored code uses the MIT license in the source tree. The approved a
 | DejaVu Sans | [DejaVu fonts](https://dejavu-fonts.github.io/) supplied by dejavu-fonts-ttf 2.37.3 | Font copyright and license notices below |
 | llama.cpp | CPU worker bundle readback and exact source/archive identity in `resources/llama/runtime.json` | Publisher license files retained in the same directory |
 
-Generative model terms are listed for the selected artifact at acquisition. The installer carries the worker and offline translation components. Generative GGUF weights are acquired separately.
+The Sapifortis Bilgeulak v1.0 pilot includes a local CPU helper built against [llama.cpp revision 1579b0254](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The helper uses the packaged CPU runtime. No generative weights or experimental translation packs are included. The optional development-only evaluator uses [nanochat](https://github.com/karpathy/nanochat/tree/92d63d4e8bb4df75c3b71618f31ddde2378b2bcd), MIT, copyright 2025 Andrej Karpathy. Its pinned license accompanies the evaluator in the local development cache.
 
 ## Microsoft Windows for Rust MIT license
 

@@ -1,21 +1,14 @@
 export type Theme = "midnight" | "matrix" | "nordic" | "silicon" | "adaptive";
 export type SearchEngine = "google" | "duckduckgo" | "bing" | "brave";
 export type HomeMode = "terminal" | "search" | "ai";
-export type Widget = "calculator" | "translator" | "clock" | "add";
+import { defaultLayout, type HomeLayout } from "../shared/widgets";
+export type { Widget, HomeLayout } from "../shared/widgets";
 import { isBridgeAction, type AddressSuggestion, type BridgeChannel, type ProfileColor, type ReleaseCheck, type SapifortisBridge } from "../shared/bridge";
 import type { ExtensionCompatibilityReport } from "../main/platform/extension-compatibility";
 
 export type Panel = "settings" | "languages" | "history" | "bookmarks" | "downloads" |
   "extensions" | "ai" | "ai-models" | "help" | "reader" | "pdf" | "privacy" | "profiles" |
   "workspaces" | "tabs" | "resources" | "research" | "recovery" | "commands";
-
-export interface HomeLayout {
-  columns: number;
-  align: "center" | "start";
-  order: Widget[];
-  hidden: Widget[];
-  wide: Widget[];
-}
 
 export interface Preferences {
   initialLocale?: string;
@@ -39,9 +32,7 @@ export interface Preferences {
   homeLayout: HomeLayout;
 }
 
-export const DEFAULT_LAYOUT: HomeLayout = {
-  columns: 3, align: "center", order: ["calculator", "translator", "clock", "add"], hidden: [], wide: [],
-};
+export const DEFAULT_LAYOUT = defaultLayout;
 
 export const DEFAULT_PREFS: Preferences = {
   locale: null, websiteLocale: "en-US", spellcheck: ["en-US"], aiLanguage: "auto",
@@ -122,6 +113,7 @@ export interface Transfer {
   totalBytes: number; receivedBytes: number; committedBytes: number; speedBps: number; etaSeconds?: number;
 }
 export interface Extension {
+  debuggerGrants?: [string, "read" | "control"][];
   id: string; name: string; version: string; source?: string; enabled?: boolean; state?: string;
   token?: string; loadable?: boolean; limitation?: string; permissions?: string[];
   hostPermissions?: string[]; contentScripts?: string[]; optionalPermissions?: string[]; optionalHosts?: string[];
@@ -129,23 +121,6 @@ export interface Extension {
   scopeExpansion?: string[]; warnings?: string[]; external?: string[]; commands?: string[];
   compatibility?: ExtensionCompatibilityReport;
 }
-export interface Model {
-  id: string; name?: string; label?: string; state?: string; status?: string; bytes?: number; sizeBytes?: number;
-  license?: string; publisherUrl?: string; url?: string; reason?: string; installed?: boolean;
-  source?: "official" | "community" | "local" | "legacy"; filename?: string; receivedBytes?: number; repository?: string;
-  artifact?: { name?: string; bytes?: number; sizeBytes?: number; license?: string; url?: string };
-}
-export interface AiStatus {
-  models: Model[];
-  settings: {
-    enabled: boolean; routing?: string; selected?: string; mode?: "fast" | "thinking"; language?: string;
-    device?: "cpu" | "vulkan";
-  };
-  runtime?: boolean | string | {
-    available?: boolean; cpuAvailable?: boolean; vulkanAvailable?: boolean; reason?: string; backend?: string;
-  };
-}
-export interface AiResult { state: "completed" | "approval-required"; modelId: string; text?: string; reason?: string; approvalToken?: string }
 export interface Source { id: string; url: string; title: string; publisher: string; retrievedAt: string; status: string; excerpt?: string }
 export interface ReaderContent {
   title: string; url: string; text?: string; html?: string; byline?: string;
@@ -161,7 +136,6 @@ interface ActionResults {
   "library.history": Visit[]; "library.bookmarks": Bookmark[]; "library.suggestions": AddressSuggestion[]; "downloads.list": Transfer[];
   "library.hasBookmark": boolean;
   "extensions.list": Extension[]; "extensions.install": Extension | null;
-  "ai.models": AiStatus; "ai.settings": AiStatus; "ai.run": AiResult;
   "research.search": { state: string; sources: Source[]; reason?: string; token?: string };
   "translation.translate": string | { text?: string; translation?: string };
   "documents.openPdf": PdfContent | null; "privacy.status": PrivacyStatus;

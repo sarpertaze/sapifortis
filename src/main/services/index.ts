@@ -1,13 +1,13 @@
+import type { PasswordConsent } from '../windows-consent';
 import { app, type OnBeforeRequestListenerDetails, type Session } from 'electron';
 import { freemem, totalmem } from 'node:os';
 import { createPrivacyShield } from '../privacy-shield.js';
-import { AiService } from './ai.js';
+import type { Settings } from '../../shared/bilgeulak';
 import { BrowserDataStore } from './data-store.js';
 import { CredentialService } from './credentials.js';
 import { DownloadService, type ServiceContext } from './downloads.js';
 import { ExtensionLibrary } from './extension-library.js';
 import { Library } from './library.js';
-import type { NanoProposal } from './nano-proposal.js';
 import { ResearchService } from './research.js';
 import { ResearchWorkspaceService } from './research-workspace.js';
 import type { ResearchBrowserSnapshot } from '../../shared/research-workspace';
@@ -17,25 +17,30 @@ export type ServicesOptions = {
   assetRoot: string;
   filterRulesPath?: string;
   credentialLocale?: (profileId: string) => Promise<string>;
-  credentialAuthorizeExport?: (owner: ServiceContext, locale: string) => Promise<boolean>;
+  credentialConsent?: PasswordConsent;
   notify: (profileId: string, channel: string, value: unknown, windowId?: number) => void;
-  applyAiProposal?: (owner: ServiceContext, proposal: NanoProposal) => Promise<unknown> | unknown;
 };
 
 export function createServices(options: ServicesOptions) {
   const data = new BrowserDataStore(options.dataRoot);
   const downloads = new DownloadService(options.dataRoot, options.notify, data);
-  const ai = new AiService(options.dataRoot, options.assetRoot, data, options.notify, options.applyAiProposal);
   const library = new Library(data);
-  const credentials = new CredentialService(options.dataRoot, data, options.notify, options.credentialLocale, options.credentialAuthorizeExport);
+  const credentials = new CredentialService(options.dataRoot, data, options.notify, options.credentialLocale, options.credentialConsent);
   const extensionLibrary = new ExtensionLibrary(data);
   const research = new ResearchService(data);
-  const workspace = new ResearchWorkspaceService(data, (owner, request) => ai.handle(owner, 'run', request),
+  const workspace = new ResearchWorkspaceService(data, async () => { throw Error('Legacy AI unavailable'); },
     profile => options.notify(profile, 'research.state', {}));
   const privacy = createPrivacyShield({ nativeRoot: options.assetRoot, rulesFile: options.filterRulesPath, dataRoot: options.dataRoot });
   let closed = false;
   return {
+    bilgeulakSettings(profile:string, value?:Settings) {
+      if (closed) throw Error('Browser closed');
+      const key = 'bilgeulak.v1.settings';
+      if (value) data.saveSetting(profile, key, value);
+      return data.setting<Settings>(profile, key);
+    },
     configureSession: (session: Session, owner: ServiceContext) => downloads.configure(session, owner),
+    watchCredentials: credentials.watch.bind(credentials),
     recordVisit: (visit: Parameters<BrowserDataStore['recordVisit']>[0]) => {
       if (closed || visit.privateMode) return;
       data.recordVisit(visit);
@@ -53,8 +58,18 @@ export function createServices(options: ServicesOptions) {
       if (closed || owner.window.isDestroyed()) throw new Error('This browser context is closed.');
       const [service, command, extra] = action.split('.');
       if (!command || extra) throw new Error('Invalid service action.');
+      if (action === 'widgets.note') {
+        if (owner.privateMode || input.profile !== owner.profileId) throw new Error('Profile unavailable');
+        const text = data.setting<string>(owner.profileId, 'home-note') ?? '';
+        if (input.text === undefined) return text;
+        if (typeof input.text !== 'string' || input.text.length > 8000 || input.previous !== text)
+          throw new Error('The note changed in another window.');
+        data.saveSetting(owner.profileId, 'home-note', input.text);
+        return input.text;
+      }
       if (service === 'downloads') return downloads.handle(owner, command, input);
-      if (service === 'ai') return ai.handle(owner, command, input);
+      if (service === 'ai' || (action === 'research.workspace' && ['preview','approve'].includes(String(input.op))))
+        throw Error('Legacy AI unavailable');
       if (service === 'library') {
         const result = await library.handle(owner, command, input, context);
         if (!owner.privateMode && result && ['clearHistory', 'removeHistory', 'restore', 'rollback'].includes(command)) {
@@ -76,7 +91,6 @@ export function createServices(options: ServicesOptions) {
       }
       if (service === 'resources' && command === 'status') {
         const freeBytes = freemem();
-        if (freeBytes < 768 * 1024 * 1024) ai.pressure();
         return { policy: 'automatic', freeBytes, totalBytes: totalmem(),
           processes: app.getAppMetrics().map(({ pid, type, memory, cpu }) => ({
             pid, type, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes, cpuPercent: cpu.percentCPUUsage,
@@ -88,7 +102,6 @@ export function createServices(options: ServicesOptions) {
       if (closed) return;
       closed = true;
       downloads.dispose();
-      ai.dispose();
       research.dispose();
       credentials.dispose();
       data.close();

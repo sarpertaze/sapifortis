@@ -1,3 +1,4 @@
+import { Disclosure } from "./disclosure";
 import { useEffect, useState } from "react";
 import { call, receive, type BrowserState, type Extension, type PrivacyStatus, type Transfer } from "./api";
 import { ErrorLine, errorText, Field, Icon, useData, useLocale } from "./ui";
@@ -278,10 +279,7 @@ export function Security({
         </section>
       )}
       {media && (
-        <section className="settings-card">
-          <h2>
-            {t("Saved permissions")} · {saved.length}
-          </h2>
+        <Disclosure className="settings-card" title={t("Saved permissions")} count={saved.length}>
           {saved.map(([name, items]) => (
             <div className="form-row" key={name}>
               <bdi>{name}</bdi>
@@ -296,12 +294,11 @@ export function Security({
               </button>
             </div>
           ))}
-        </section>
+        </Disclosure>
       )}
       {settings && data && !data.ephemeral && (
         <>
-          <section className="settings-card">
-            <h2>{t("Security checkup")}</h2>
+          <Disclosure className="settings-card" title={t("Security checkup")}>
             <p>
               {t("Saved permissions")} · {saved.length} ／ HTTPS · {state.policy}
             </p>
@@ -376,9 +373,8 @@ export function Security({
             <p className="muted">
               {t("Named providers use strict DNS over HTTPS. VPN and local names may be affected.")}
             </p>
-          </section>
-          <section className="settings-card">
-            <h2>{t("Privacy report")}</h2>
+          </Disclosure>
+          <Disclosure className="settings-card" initial={false} title={t("Privacy report")}>
             <div className="guard-metrics">
               {data.totals.map(({ blocked, cleaned }, i) => (
                 <div key={i}>
@@ -407,7 +403,7 @@ export function Security({
             >
               {t("Clear statistics")}
             </button>
-          </section>
+          </Disclosure>
         </>
       )}
     </div>

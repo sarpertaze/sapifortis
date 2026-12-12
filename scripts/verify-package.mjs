@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { open, readFile, stat, writeFile } from 'node:fs/promises';
+import { open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
@@ -22,6 +22,13 @@ for (const row of manifest.files) {
   assert.equal(digest.digest('hex'), row.sha256, row.file);
 }
 
+if (manifest.bilgeulak) {
+  const worker='win-unpacked/resources/bilgeulak/bilgeulak-worker.exe';
+  assert.equal(manifest.bilgeulak.version,'1.0');
+  assert.equal(manifest.bilgeulak.productionModel,false);
+  assert.equal(manifest.files.find(r=>r.file===worker)?.sha256,manifest.bilgeulak.worker.sha256);
+  assert.deepEqual(await readdir(path.dirname(path.join(root,worker))),['bilgeulak-worker.exe']);
+}
 const full = manifest.variant === 'full';
 const setup = `Sapifortis-${full ? 'Full-' : ''}Setup-${manifest.version}-x64.exe`;
 assert.ok(items.has(setup), 'Missing expected installer');
@@ -52,7 +59,7 @@ for (const [option, enabled] of Object.entries(expectations)) {
 
 const asar = path.join(root, 'win-unpacked', 'resources', 'app.asar');
 const members = listPackage(asar).map(file => file.replaceAll('\\', '/').replace(/^\//, ''));
-for (const entry of ['dist/main.cjs', 'dist/preload.cjs', 'dist/extension-context-menu.cjs', 'dist/translation-worker.cjs', 'engine-lock.json', 'assets/languages/core/en-US.json', 'assets/languages/core/tr.json', 'assets/languages/core/sv.json']) {
+for (const entry of ['dist/main.cjs', 'dist/preload.cjs', 'dist/credential-events.cjs', 'dist/extension-context-menu.cjs', 'dist/translation-worker.cjs', 'engine-lock.json', 'assets/languages/core/en-US.json', 'assets/languages/core/tr.json', 'assets/languages/core/sv.json']) {
   assert.ok(members.includes(entry), `Missing ASAR entry: ${entry}`);
 }
 assert.ok(!members.some(file => /(^assets\/languages\/optional\/|\.gguf$|\.civ5save$|\.key$)/i.test(file)));

@@ -1,3 +1,4 @@
+import { defaultLayout, normalizeLayout } from '../shared/widgets';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -30,7 +31,7 @@ const defaults = {
   motion: 'system',
   density: 'comfortable',
   shellZoom: 100,
-  homeLayout: { columns: 3, align: 'center', order: ['calculator', 'translator', 'clock', 'add'], hidden: [] as string[], wide: [] as string[] },
+  homeLayout: defaultLayout,
 };
 
 export type Preferences = Omit<typeof defaults, 'locale'> & { locale: string | null };
@@ -71,7 +72,8 @@ function cleanPrefs(values: LocaleInput): Partial<Preferences> {
   const hidden = strings(layout.hidden, 30);
   const wide = strings(layout.wide, 30);
   if (inRange(layout.columns, 1, 3) && (layout.align === 'start' || layout.align === 'center') && order && hidden && wide) {
-    result.homeLayout = { columns: layout.columns, align: layout.align, order, hidden, wide };
+    result.homeLayout = normalizeLayout(layout.columns, layout.align, order, hidden, wide, record(layout.feeds), strings(layout.collapsed, 30) ?? [],
+      strings(layout.full, 30) ?? [], record(layout.heights), record(layout.watchlists));
   }
   return result;
 }
@@ -161,9 +163,10 @@ export function createPreferences(dataRoot: string, assetRoot: string, catalog: 
     return value;
   }
 
-  function update(profile: string, input: unknown, privateMode: boolean): Promise<Preferences> {
+  function update(profile: string, input: unknown, privateMode: boolean, guard?:(current:Preferences)=>void): Promise<Preferences> {
     const prior = pending.get(profile) ?? read(profile);
     const next = prior.catch(() => read(profile)).then(async current => {
+      guard?.(current);
       const values = cleanPrefs(record(input));
       if (values.locale && !coreLocales.includes(values.locale as typeof coreLocales[number]) && !(await installed(values.locale))) {
         throw new Error('Install the selected display language first');
@@ -175,6 +178,7 @@ export function createPreferences(dataRoot: string, assetRoot: string, catalog: 
         const temp = `${file}.${randomUUID()}.tmp`;
         try {
           await writeFile(temp, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
+          guard?.(current);
           await rename(temp, file);
         } finally {
           await rm(temp, { force: true });

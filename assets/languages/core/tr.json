@@ -19,15 +19,15 @@
   },
   "help": {
     "ai-web-search": [
-      "Yapay zekâ ile internette araştır",
-      "Araştırma sağlayıcısını ve Sapifortis AI’ın ne zaman kullanabileceğini seç.",
-      "Wikipedia FreeSerp Brave AI Web Search Hızlı Arama kaynak kartları web araştırması aktivera webbsökning",
+      "Elle kaynak araştırması yap",
+      "Bir sağlayıcı seç ve sonuçları kaynak araştırması panelinde incele.",
+      "manuel web kaynaklar wikipedia pubmed europe pmc crossref araştırma kaynakça sağlayıcı internet",
       [
-        "Sapifortis AI → İnternet erişimi’ni aç. Yeni profil Wikipedia seçili ve Çevrimdışı başlar. Elle İnternet Araması açık Web Araması seçimi, İzin modu onay, Otomatik İnternet Araması ise izinli isteklerde otomatik araştırma sağlar. Seçili sayfayı içeren isteklerde Web Araması açıkça seçilir.",
-        "Yapay zekâ kutusunda Wikipedia ile “Vasa gemisinin tarihi nedir?” sorusunu dene. İsteğe bağlı FreeSerp’i seçersen “Vasa Müzesi nedir?” diye sor. Gerektiğinde Web Araması’nı işaretle. Hızlı Arama en fazla iki istek kullanabilir ve bir kaynak gösterebilir.",
-        "Kaynak kartlarında özetin okunup okunmadığına, yalnızca üst veri bulunup bulunmadığına ve doğrulama durumuna bak. Daha fazla kanıt gerektiğinde kaynağı kendin aç."
+        "Normal bir pencerede Kaynak araştırması panelini aç. İnternet erişimini ve seçili sağlayıcıyı kontrol et.",
+        "Aramaya izin veren bir seçenek belirle, sorgunu yaz ve Ara’yı seç. Onay istenirse göndermeden önce sorguyu incele.",
+        "Kaynağı doğrulamak için sonucu aç. Kaynakça oluşturmak için seçili kaynakları araştırma alanına kaydet."
       ],
-      "İzinli istek sorguyu seçili hizmete gönderir. Genel aramada kaynak bulunamazsa kalan istek bütçesiyle Wikipedia denenebilir. Seçili sağlayıcı değişmez."
+      "Çevrimiçi arama sorgunu sağlayıcıya gönderir. Sapifortis Bilgeulak kapalıyken de elle kaynak araştırması yapabilirsin."
     ],
     "bookmarks-history": [
       "Yer imlerini düzenle ve tarama verisi aktar",
@@ -56,7 +56,7 @@
       "Dil Yöneticisi tarayıcı dili nereden değiştiririm görünüm dili türkçe svenska Language Manager",
       [
         "Ayarlar → Dil Yöneticisi’ni aç. Tarayıcı arayüz dili bölümünden doğrulanmış bir dil seç.",
-        "Site tercihleri ve yazım denetimi için site dili bölümünü kullan. Modelin cevap dili için Sapifortis AI ayarlarındaki yanıt dili seçicisini aç.",
+        "Site dilini ve yazım denetimini burada ayarla. Sapifortis Bilgeulak giriş ve yanıt dillerini Ayarlar → Yapay zekâ ve entegrasyonlar bölümünden seç.",
         "Kurulu çeviri modelleri ve ek dil çiftleri için Çevrimdışı çeviri bölümünü kullan."
       ],
       "Seçimin ardından arayüz güncellenir. Yardım Merkezi’nin tam içerikleri Türkçe, İngilizce ve İsveççedir. Diğer arayüz dillerinde İngilizce yardım gösterilir."
@@ -113,10 +113,10 @@
       "başlangıç ilk kullanım ana sayfa adres çubuğu normal web araması arama motoru duckduckgo",
       [
         "Ctrl+L’ye bas, adresi veya arama ifadesini gir ve Enter’a bas. Arama ifadesi seçili arama motoruna gönderilir.",
-        "Ana sayfada yapay zekâ modu görünüyorsa Web Araması seçeneğini kullan. Arama motoru seçicisi görünüyorsa buradan motor seçebilirsin.",
+        "Ana sayfada Web Araması seçeneğine geç. Arama motoru seçicisi görünüyorsa buradan motor seçebilirsin.",
         "Ayarlar → Ana sayfayı özelleştir altında Varsayılan arama motoru’nu seç ve aramaların yeni sekmede açılıp açılmayacağını belirle."
       ],
-      "Normal arama bir sonuç sayfası açar ve sorgunu seçili arama motoruna gönderir. Yapay zekâ internet izni Sapifortis AI içindeki araştırmayı yönetir."
+      "Sorgun seçtiğin arama motoruna gönderilir. Elle kaynak araştırmasının kendi internet erişim ayarı vardır."
     ],
     "home-widgets": [
       "Ana sayfa bileşenlerini kullan ve düzenle",
@@ -134,7 +134,7 @@
       "Core, Smart ve Full, Windows x64 üzerinde çevrimdışı kurulabilir.",
       "kurulum yükleyici kaldırma dağıtım masaüstü kısayol yükle",
       [
-        "Üç çekirdek arayüz dili için Core Standalone veya Smart Installer’ı seç. Full Standalone ek arayüz sözlüklerini de içerir. Üçünde de temel çevrimdışı çeviri çiftleri bulunur. Yapay zekâ modellerini gerektiğinde ayrıca indir.",
+        "Windows yükleyicisinin içerdiği dil paketlerini kontrol et. Sapifortis Bilgeulak’ı etkinleştirmeden gezinebilir ve Yardım Merkezi’nde arama yapabilirsin.",
         "Kurulum dili olarak İngilizce, Türkçe veya İsveççeyi seç. Dil paketleri ekranını incele ve Kur’u seç.",
         "Son ekranda istersen Sapifortis Browser’ı başlat veya Masaüstü kısayolu oluştur seçeneklerini işaretle ve Kapat’ı seç."
       ],
@@ -162,26 +162,26 @@
       "Oturum açma bilgileri, parolalar, notlar, site izinleri, indirilen dosyalar, modeller ve özel etkinlik yedek kapsamı dışındadır. Geri yüklemeden sonra seçili bölümleri kontrol et."
     ],
     "model-hub": [
-      "Model Hub’dan model indir ve yükle",
-      "Yapay zekâ düzeyini seç, lisansı incele ve kurulum durumunu kontrol et.",
-      "Model Hub Nano Light Medium Pro Ultra Qwen3.5-0.8B Q4_K_M Qwen3.5-2B Q5_K_S GGUF model indir lisans bütünlük",
+      "Sapifortis Bilgeulak’ı ayarla",
+      "Yerel komutlar ve yardım için giriş ve yanıt dillerini seç.",
+      "Sapifortis Bilgeulak kurulum etkinleştir aç dil paketi çevrimdışı Nano LLM",
       [
-        "Model Hub’ı açıp görevi ve cihaz kaynaklarını değerlendir. Nano tarayıcı kontrolü ve yardım içindir. Light, Medium, Pro ve Ultra genel soruları yanıtlar. Ultra elle seçilir.",
-        "Light için Qwen3.5-0.8B Q4_K_M, Medium için Qwen3.5-2B Q5_K_S sunulur. Modeli indirme seçeneğini aç ve indirme ile lisans onayını incele.",
-        "Doğrulamanın ve kurulumun tamamlanmasını bekle. Yapay zekâ açıksa hemen etkinleştirmek için modeli yükle. Kaynağı serbest bırakmak için bellekten çıkar, yerel kopyayı silmek için modeli kaldır."
+        "Normal bir pencerede Ayarlar → Yapay zekâ ve entegrasyonlar bölümünü aç ve Sapifortis Bilgeulak’ı etkinleştir.",
+        "Giriş ve yanıt dillerini seç. İngilizce doğrudan işlenir. Diğer diller için kurulu çeviri yönlerini kontrol et.",
+        "Araç çubuğundan Sapifortis Bilgeulak’ı aç. Türkçe girişte “Ayarları aç” komutunu dene ve öneriyi incele. Değişiklik yapmamak için İptal’i seç."
       ],
-      "Katalog kaydı sunulan modeli gösterir. Kurulu durumunda yerel dosyalar doğrulanmıştır. Etkin durumunda model çalışma zamanına yüklenmiştir. Kısa bir yerel soru göndererek yanıtı kontrol et."
+      "Nano LLM kullanılamadığında pilot sürüm belirli komut kalıplarını ve yerel yardım makalelerini destekler. Asistanı kapattığında tarayıcıyı ve Yardım Merkezi’ni kullanmaya devam edebilirsin."
     ],
     "model-no-answer": [
-      "Model kurulu ama yanıt vermiyor",
-      "Yeniden denemeden önce yapay zekâ durumunu, yönlendirmeyi ve modeli kontrol et.",
-      "model kurulu yanıt yok çalışmıyor ai kapalı bozuk onar thinking görsel girdi",
+      "Sapifortis Bilgeulak yanıt vermiyor",
+      "Asistanın durumunu ve her iki çeviri yönünü kontrol et.",
+      "Bilgeulak çevrimdışı kullanılamıyor eksik paket çeviri dil yapay zekâ yanıt komut başarısız gizlilik",
       [
-        "Sapifortis AI ayarlarında yapay zekânın ve görevin açık olduğunu kontrol et. Yerel çalışma zamanı durumuna ve performans profilinin yapay zekâyı geçici olarak durdurup durdurmadığına bak.",
-        "Model Hub’da başarısız indirme veya bozuk model durumunu kontrol et. Sunuluyorsa yeniden indirme veya onarım seçeneğini kullan.",
-        "Uygun bir kurulu model seçip kısa bir metin gönder. Düşünme modu Pro ile desteklenen metin isteklerinde görünür. Görsel girdi uyumlu model, doğrulanmış görsel dosyaları ve görünür iliştirme denetimi gerektirir."
+        "Normal bir pencerede Ayarlar → Yapay zekâ ve entegrasyonlar bölümünü aç. Sapifortis Bilgeulak’ın etkin olduğunu doğrula ve durumunu kontrol et.",
+        "Bir çeviri yönü eksikse Dil Yöneticisi’ni kontrol et veya giriş ve yanıt için İngilizceyi seç.",
+        "Komut örneklerinden birini dene. Onaydan önce sekmeler değiştiyse isteği yeniden gönderip yeni önizlemeyi incele."
       ],
-      "Kısa istek de başarısızsa model, görev ve görünen durumu not et. Kaynak İzleyici’ye bak. Cihaza sığmayan bir modeli art arda yüklemekten kaçın."
+      "Asistan bir yanıtı doğrulayamıyorsa Yardım Merkezi’nde arama yap. Sonucu belirsiz bir işlemi tekrar etmeden önce tarayıcıyı kontrol et."
     ],
     "offline-translation": [
       "Metni veya sayfa alıntısını çevrimdışı çevir",
@@ -294,15 +294,15 @@
       "Ses tercihi geçerli tarayıcı oturumunda o sekmeye uygulanır. Tarayıcı tam ekranındayken Ctrl+L adres çubuğunu gösterir ve ona odaklanır."
     ],
     "web-offline": [
-      "Yapay zekâ web araması hâlâ çevrimdışı",
-      "Kaydedilen izni ve geçerli yapay zekâ görevinin araştırma yapıp yapamadığını kontrol et.",
-      "web araması çevrimdışı internet erişimi aç offline hala çevrimdışı zaman aşımı aktivera webbsökning",
+      "Kaynak araştırması çevrimdışı görünüyor",
+      "Kaynak araştırması için internet erişim ayarını kontrol et.",
+      "çevrimdışı web izin araştırma sağlayıcı bağlantı erişim",
       [
-        "Normal pencerede İnternet erişimi’ni aç. Yapay zekâ internet izni ve geçerli sağlayıcı bilgisine bak. Çevrimdışı modda yapay zekâ araştırma isteği göndermez.",
-        "Araştırmak istiyorsan Elle İnternet Araması’nı seç ve yapay zekâ kutusunda Web Araması’nı işaretle. Araştırma bileşeninin açık olduğunu kontrol et. Özel sağlayıcıda onaylanan HTTPS adresini kaydet ve geçerli sağlayıcıyı kontrol et.",
-        "İzinli istek zaman aşımına uğrarsa veya doğrulanmış kaynak bulunamazsa bağlantıyı ve sağlayıcıyı kontrol edip daha kısa sorgu dene. İzin modunda istemi incele ve yanıtla."
+        "Normal bir pencerede Kaynak araştırması panelini aç. Çevrimdışı seçeneği bu panelden internet isteği gönderilmesini engeller.",
+        "Sorgu göndermek istiyorsan çevrimiçi bir seçenek belirle ve aramadan önce sağlayıcıyı kontrol et.",
+        "İzin verilen arama zaman aşımına uğrarsa bağlantını kontrol edip daha kısa bir sorgu dene."
       ],
-      "Adres çubuğu ve ana sayfanın normal araması kendi motorunu kullanır. Özel pencerede yapay zekâ web araştırması çalışmaz."
+      "Adres çubuğundaki aramalar ve çevrimdışı yardım makaleleri bu ayardan bağımsız çalışır."
     ],
     "workspaces-private": [
       "Çalışma alanı ve özel pencere kullan",
