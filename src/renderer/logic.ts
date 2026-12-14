@@ -1,3 +1,6 @@
+import { localAiCopy } from "./local-ai-copy";
+import { localLabel } from "../shared/local-ai-copy";
+
 export const localeLabels: Record<string, string> = {
   "en-US": "English", tr: "Türkçe", sv: "Svenska", de: "Deutsch", fr: "Français",
   es: "Español", "pt-BR": "Português (Brasil)", ru: "Русский", ar: "العربية", "zh-CN": "简体中文",
@@ -27,7 +30,7 @@ export function translator(locale: string, active: Catalog, english: Catalog, su
   const fallback = record(english.renderer ?? english.strings ?? english);
   const added = record(supplemental[locale]);
   return (key, values) => {
-    const found = [strings[key], added[key], fallback[key], key].find((entry) => typeof entry === "string") as string;
+    const found = [localLabel(locale, key), localAiCopy[locale]?.[key], strings[key], added[key], fallback[key], key].find((entry) => typeof entry === "string") as string;
     return found.replace(/\{([\w]+)\}/g, (whole, token: string) =>
       values && Object.hasOwn(values, token) ? String(values[token]) : whole,
     );

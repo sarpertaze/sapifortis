@@ -102,6 +102,33 @@ if (!process.versions.electron) {
         newTab:!plus.closest("[inert]")&&plus.contains(document.elementFromPoint(p.x+p.width/2,p.y+p.height/2)),
         titleWidth:rect(panel.querySelector(".panel-header")).width};
     })()`);
+    const localLayout = async title => {
+      await wait(200);
+      const overflow = await run(`Array.from(document.querySelectorAll(
+        ".home-modes, .local-ai, .local-ai .form-row, .panel-local-models, .local-models, .model-row, .model-catalog"
+      )).filter(el=>el.checkVisibility()&&el.scrollWidth>el.clientWidth+2).map(el=>[el.className,el.scrollWidth,el.clientWidth])`);
+      await shot(title);
+      assert.deepEqual(overflow,[],title+' '+JSON.stringify(overflow));
+    };
+    assert.deepEqual(await run('Array.from(document.querySelectorAll(".home-modes button"),b=>b.textContent.trim())'),
+      ['Terminal OS','Webbsökning','Sapifortis Bilgeulak','Lokal AI']);
+    await click('.home-modes button','Lokal AI');
+    await until('local picker',()=>run('!!document.querySelector(".local-ai-picker")'));
+    await localLayout('sv-local-ai');
+    await click('.local-ai .ai-toolbar button');
+    await until('model rows',()=>run('document.querySelectorAll(".panel-local-models .model-row").length===6'));
+    await localLayout('sv-models');
+    await click('[data-model-id="ultra"] .form-row button:first-child');
+    await until('download approval',()=>run('!!document.querySelector("[data-model-id=ultra] .permission-review")'));
+    await click('[data-model-id="ultra"] .permission-review .form-row button','Avbryt');
+    assert.ok(await run('!document.querySelector(".permission-review")'));
+    win.setContentSize(820,700);
+    await localLayout('sv-models-narrow');
+    await click('.panel-local-models .panel-header button');
+    await localLayout('sv-local-ai-narrow');
+    await click('.home-modes button','Terminal OS');
+    win.setContentSize(1340,850);
+    await wait(250);
     await open('Inställningar');
     const settings = await bounds();
     await click('.panel-settings .panel-header button');
@@ -124,7 +151,7 @@ if (!process.versions.electron) {
     assert.equal(initial.version,'1.0');
     assert.equal(initial.input,'sv');
     assert.equal(initial.output,'sv');
-    assert.equal(await run('document.querySelectorAll(".bilge-settings select option").length'),20);
+    assert.deepEqual(await run('Array.from(document.querySelectorAll(".bilge-settings select"),s=>Array.from(s.options,o=>o.value))'),Array.from({length:2},()=>['en','tr','sv','fr','es']));
     assert.ok(await run('document.querySelector(".bilge-status").innerText.includes("Sapifortis Bilgeulak v1.0")'));
     if(!initial.modelReady) assert.match(await run('document.querySelector(".bilge-status").innerText'),/pilotversionen/);
     const wide=await bounds();
@@ -142,7 +169,12 @@ if (!process.versions.electron) {
     await click('.bilge-settings label.check input');
     await until('enabled',async()=>(await read()).enabled);
     await shot('sv-125-enabled');
-    for(const name of ['ai.models','ai.run','ai.import','ai.download','ai.select','ai.apply']){
+    // Local AI has its own catalog and enable switch. Bilgeulak cannot grant it access.
+    const local = await run('window.sapifortis.invoke("ai.models",{})');
+    assert.equal(local.settings.enabled,false);
+    assert.deepEqual(local.models.filter(m=>m.architecture!=='clip').map(m=>m.id).sort(),
+      ['light','medium','pro','pro-q6','ultra']);
+    for(const name of ['ai.run','ai.download','ai.select','ai.apply']){
       assert.equal(await run(`(async()=>{try{await window.sapifortis.invoke("${name}",{});return false;}catch{return true;}})()`),true,name);
     }
     const before = await run('window.sapifortis.invoke("browser.state",{})');
@@ -174,6 +206,23 @@ if (!process.versions.electron) {
       await shot(locale+'-'+zoom+'-commands');
       const overflow = await run('Array.from(document.querySelectorAll(".panel-ai, .bilge-panel, .bilge-examples button")).filter(e=>e.scrollWidth>e.clientWidth+2).map(e=>[e.className,e.scrollWidth,e.clientWidth])');
       assert.deepEqual(overflow,[]);
+      const original='??? "İzmir  Åsa"';
+      await ask(original);
+      await ready('.bilge-examples[open] p');
+      await shot(locale+'-'+zoom+'-clarify');
+      await click('.bilge-examples button:nth-of-type(4)');
+      assert.ok(await run(`document.querySelector('.bilge-panel textarea').value.includes('"İzmir  Åsa"')`));
+      assert.equal(await run('!!document.querySelector(".bilge-preview")'),false);
+      assert.deepEqual(await run('Array.from(document.querySelectorAll(".bilge-panel, .bilge-panel .form-row")).filter(e=>e.scrollWidth>e.clientWidth+2).map(e=>e.className)'),[]);
+      await click('.bilge-panel form .link-button');
+      assert.equal(await run('document.querySelector(".bilge-panel textarea").value'),original);
+      await ask('???');
+      await ready('.bilge-examples[open] p');
+      await click('.bilge-examples button:nth-of-type(4)');
+      assert.equal(await run(`(()=>{const el=document.querySelector('.bilge-panel textarea');return el.value.slice(el.selectionStart,el.selectionEnd)})()`),
+        {tr:'haber',en:'news',sv:'nyheter'}[language]);
+      await click('.bilge-panel form .link-button');
+      if(!await run('document.querySelector(".bilge-examples").open'))await click('.bilge-examples summary');
       await click('.bilge-examples button:first-of-type');
       await click('.bilge-panel button[type=submit]');
       await ready('.bilge-preview');
@@ -204,11 +253,11 @@ if (!process.versions.electron) {
     await ready('.help-article');
     assert.match(await run('document.querySelector(".help-article h2").textContent'),/download/i);
     await click('.panel-help .panel-header button');
-    await run('window.sapifortis.invoke("bilgeulak.settings",{input:"it",output:"it"})');
-    if(!(await read()).installed.includes('it-en')){
+    await run('window.sapifortis.invoke("bilgeulak.settings",{input:"es",output:"es"})');
+    if(!(await read()).installed.includes('es-en')){
       await open('Sapifortis Bilgeulak');
       await ready('.bilge-status');
-      assert.match(await run('document.querySelector(".bilge-status").innerText'),/it-en/);
+      assert.match(await run('document.querySelector(".bilge-status").innerText'),/es-en/);
       await click('.panel-ai .panel-header button');
     }
     await run('window.sapifortis.invoke("prefs.update",{values:{locale:"sv",shellZoom:150}})');

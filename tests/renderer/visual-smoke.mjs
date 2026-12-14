@@ -122,6 +122,29 @@ try {
   assert.equal(await evaluate('document.querySelector(".terminal-tools select")?.value'), 'google');
   assert.equal(await evaluate('document.querySelectorAll(".widgets > .widget").length'), 10);
   assert.equal(await evaluate('document.querySelector(".home-modes button[aria-pressed=true]")?.textContent'), 'Terminal OS');
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".home-modes button"),b=>b.textContent.trim())'),
+    ['Terminal OS', 'Web Search', 'Sapifortis Bilgeulak', 'Local AI']);
+  await click('.home-modes button', 'Sapifortis Bilgeulak');
+  await until('Bilgeulak composer', () => evaluate('!!document.querySelector(".home .bilge-panel")'));
+  const bilge = await invoke('bilgeulak.status');
+  await click('.home-modes button', 'Local AI');
+  await until('independent local model picker', () => evaluate('!!document.querySelector(".home .local-ai-picker") && !document.querySelector(".home .bilge-panel")'));
+  const ids = ['light', 'medium', 'pro', 'pro-q6', 'ultra'];
+  const choices = await evaluate('Array.from(document.querySelector(".home .local-ai-picker").options,o=>({id:o.value, disabled:o.disabled}))');
+  assert.ok(!choices.some(o=>/nano|bilgeulak/i.test(o.id)));
+  assert.deepEqual(choices.filter(o=>ids.includes(o.id)).map(o=>o.id).sort(), [...ids].sort());
+  assert.ok(choices.filter(o=>ids.includes(o.id)).every(o=>o.disabled), 'Empty profiles cannot run uninstalled models');
+  assert.ok(choices.some(o=>o.id==='automatic') && choices.some(o=>o.id==='hub'));
+  await selectSettings('.home .local-ai-picker','hub');
+  await until('catalog', () => evaluate('!!document.querySelector(".panel-local-models .local-models")'));
+  assert.equal((await invoke('ai.models')).settings.enabled,false);
+  assert.deepEqual(await invoke('bilgeulak.status'),bilge);
+  await click('.panel-local-models .panel-header button');
+  await click('.home-modes button', 'Web Search');
+  await until('search composer', () => evaluate('!!document.querySelector(".home-composer.search")'));
+  await click('.home-modes button', 'Terminal OS');
+  await until('terminal composer restored', () => evaluate('!!document.querySelector(".home-composer.terminal")'));
+  results.push('All four Home modes, five catalog options, automatic selection and isolated Bilgeulak settings passed without downloading or running a model.');
   const openWidgets = () => evaluate('document.querySelectorAll(".widget > h2 > [aria-expanded=true]").length');
   const secondGap = () => evaluate('(() => {const cards = document.querySelectorAll(".widgets > .widget"); return cards[4].getBoundingClientRect().top - cards[1].getBoundingClientRect().bottom;})()');
   await click('.widget:nth-child(2) .disclosure-toggle');
@@ -162,7 +185,7 @@ try {
     results.push('Five mixed instruments shared one card through reload, selection, duplicate and removal checks.');
   }
   await capture('02-midnight-home');
-  results.push('Native trusted shell exposed three choices, Terminal OS, Google, and ten Home widgets.');
+  results.push('Native trusted shell exposed three onboarding languages, Terminal OS, Google, and ten Home widgets.');
 
   try {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
@@ -219,7 +242,7 @@ try {
   const initialSettings = await settingsGeometry();
   assert.ok(initialSettings.startsBelowChrome && initialSettings.endsAboveStatus && initialSettings.cardFits);
   await until('central settings exposes all categories', () => evaluate(
-    'document.querySelectorAll(".settings-category:not([hidden])").length === 14 && !!document.querySelector("#settings-category-media") && !!document.querySelector("#settings-category-passwords") && !!document.querySelector("#settings-category-form-information")'));
+    'document.querySelectorAll(".settings-category:not([hidden])").length === 15 && !!document.querySelector("#settings-category-local-ai") && !!document.querySelector("#settings-category-media") && !!document.querySelector("#settings-category-passwords") && !!document.querySelector("#settings-category-form-information")'));
   const searchSettings = (query) => evaluate(`(() => {
     const input = document.querySelector(".settings-catalog-search input");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(query)});
@@ -228,7 +251,7 @@ try {
   const openCategories = () => evaluate('document.querySelectorAll(".settings-category:not([hidden]) > h2 > [aria-expanded=true]").length');
   assert.equal(await openCategories(), 1);
   await click('.settings-fold-actions button', 'Expand all');
-  await until('all settings expand', async () => await openCategories() === 14);
+  await until('all settings expand', async () => await openCategories() === 15);
   assert.ok(await evaluate('document.querySelector(".browser-transfer .transfer-options").checkVisibility()'));
   await click('.settings-fold-actions button', 'Collapse all');
   await until('all settings close', async () => await openCategories() === 0);
@@ -243,12 +266,12 @@ try {
   await until('central settings search filters to form information', () => evaluate(
     'document.querySelectorAll(".settings-category:not([hidden])").length === 1 && !document.getElementById("settings-category-form-information").parentElement.hidden'));
   await click('.settings-catalog-reset');
-  await until('all categories after clearing search', () => evaluate('document.querySelectorAll(".settings-category:not([hidden])").length === 14'));
+  await until('all categories after clearing search', () => evaluate('document.querySelectorAll(".settings-category:not([hidden])").length === 15'));
   assert.equal(await openCategories(), 0);
   await click('.settings-catalog-sidebar nav button', 'Downloads');
   await until('category navigation focuses a section', () => evaluate('document.activeElement?.parentElement?.id === "settings-category-downloads" && document.activeElement.ariaExpanded === "true"'));
   await click('.settings-catalog-reset');
-  results.push('Central settings exposes 14 categories and finds password and form information settings separately.');
+  results.push('Central settings exposes 15 categories and finds password and form information settings separately.');
   await searchSettings('password CSV');
   await until('password CSV reaches profile settings and password manager', () => evaluate(`(() => {
     const central = document.querySelector('.settings-category:not([hidden]) .browser-transfer');
@@ -402,7 +425,7 @@ try {
   await click('.browser-menu button[role=menuitem]', 'Settings');
   await until('Settings covers the native site', async () => !(await invoke('browser.state')).pageVisible);
   await click('.settings-fold-actions button', 'Expand all');
-  await until('expanded at scaled size', async () => await openCategories() === 14);
+  await until('expanded at scaled size', async () => await openCategories() === 15);
   const scaledSettings = await settingsGeometry();
   assert.ok(scaledSettings.startsBelowChrome && scaledSettings.endsAboveStatus && scaledSettings.cardFits && scaledSettings.scrolls);
   await until('permission controls',()=>evaluate('document.querySelectorAll("#settings-category-privacy + .disclosure-body .stack .guard-fields select").length===5'));

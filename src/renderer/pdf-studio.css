@@ -60,6 +60,8 @@
 .pdf-art[data-tool=select] [data-mark] { cursor: move; }
 .pdf-art[data-tool=text] { cursor: text; }
 .pdf-art .selected-mark { outline: 1.5px dashed #1978e7; outline-offset: 3px; }
+.pdf-local { width: min(42%, 480px); min-width: 0; overflow: auto; padding: 10px; background: var(--panel); }
+.pdf-local > .form-row { margin-bottom: 10px; flex-wrap: wrap; }
 .pdf-find { display: flex; flex-direction: column; gap: 9px; padding: 12px; width: min(32%, 320px); background: var(--panel); border-inline-start: var(--hairline); }
 .pdf-find > div { display: flex; align-items: center; justify-content: space-between; }
 .pdf-find pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.55; margin: 0; user-select: text; }
@@ -76,7 +78,7 @@
 }
 @media (max-width: 720px) {
   .pdf-studio .pdf-toolbar, .pdf-file, .pdf-properties { padding-inline: 7px; }
-  .pdf-find { position: absolute; inset-block: 0; inset-inline-end: 0; width: min(300px, 90%); box-shadow: -5px 0 20px var(--shadow); }
+  .pdf-local, .pdf-find { position: absolute; inset-block: 0; inset-inline-end: 0; width: min(300px, 90%); box-shadow: -5px 0 20px var(--shadow); }
   .pdf-file strong { flex-basis: 24%; }
   .pdf-paper { padding: 8px; }
   .pdf-dirty { font-size: 0; gap: 0; }

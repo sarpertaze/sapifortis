@@ -1,16 +1,16 @@
-import { dialog } from 'electron';
+import { dialog, safeStorage } from 'electron';
+import { freemem } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
-import { link, lstat, mkdir, open, statfs, unlink } from 'node:fs/promises';
+import { createReadStream, existsSync, lstatSync } from 'node:fs';
+import { link, lstat, mkdir, open, statfs, unlink, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import type { ModelImportProgress } from '../../shared/bridge';
 import path from 'node:path';
 import type { BrowserDataStore } from './data-store.js';
 import type { ServiceContext } from './downloads.js';
-import { diskSha256, LlamaWorker, type RequestedDevice } from './llama-worker.js';
+import { diskSha256, LlamaWorker, workerMemory, type RequestedDevice } from './llama-worker.js';
 import { ModelVerification } from './model-verification.js';
-import { LEGACY_RECOGNITION, OFFICIAL_MODELS, modelDownloadRedirect, modelSource, type ModelPin } from './model-registry.js';
-import { interpretNano, nanoMessages, nanoSchema, validateNanoOutput, type NanoProposal } from './nano-proposal.js';
+import { excludedFromLocalAI, LEGACY_RECOGNITION, OFFICIAL_MODELS, modelDownloadRedirect, modelSource, type ModelPin } from './model-registry.js';
 import { createPublicClient, fetchPublicJson, header } from './transport.js';
 
 const MiB = 1024 * 1024;
@@ -30,7 +30,6 @@ type Acquisition = { status: 'downloading' | 'verifying' | 'installing' | 'pause
 type Scope = { profile: string; window: number; privateMode: boolean };
 type Approval = Scope & { signature: string; expires: number };
 type ImageGrant = Scope & { data: Buffer; expires: number };
-type PendingProposal = Scope & { proposal: NanoProposal; contentsId?: number; page?: string; expires: number };
 
 function boundedInteger(input: unknown, min: number, max: number) {
   if (typeof input !== 'number' || !Number.isInteger(input) || input < min || input > max) {
@@ -41,6 +40,32 @@ function boundedInteger(input: unknown, min: number, max: number) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function checkedChat(input: unknown) {
+  if (!isRecord(input) || typeof input.id !== 'string' || !/^[a-f\d-]{36}$/u.test(input.id) ||
+      !Array.isArray(input.turns) || !input.turns.length || input.turns.length > 100) throw new Error('Invalid conversation.');
+  return { id: input.id, turns: input.turns.map(row => {
+    if (!isRecord(row) || typeof row.prompt !== 'string' || row.prompt.length > 4000 ||
+        typeof row.answer !== 'string' || row.answer.length > 32768 ||
+        typeof row.modelId !== 'string' || !/^[\w.-]{1,128}$/u.test(row.modelId)) throw new Error('Invalid conversation turn.');
+    return { prompt: row.prompt, answer: row.answer, modelId: row.modelId };
+  }) };
+}
+
+function chatContext(input: unknown, budget: number) {
+  const messages: { role: 'user' | 'assistant'; content: string }[] = [];
+  if (!Array.isArray(input)) return messages;
+  // Keep complete recent pairs only. A caller can never inject a system role.
+  for (let end = input.length; end >= 2 && messages.length < 20; end -= 2) {
+    const user = input[end - 2], assistant = input[end - 1];
+    if (user?.role !== 'user' || assistant?.role !== 'assistant' ||
+        typeof user.content !== 'string' || typeof assistant.content !== 'string') break;
+    budget -= Buffer.byteLength(user.content) + Buffer.byteLength(assistant.content) + 64;
+    if (budget < 0) break;
+    messages.unshift({ role: 'user', content: user.content }, { role: 'assistant', content: assistant.content });
+  }
+  return messages;
 }
 
 function sameOwner(grant: Scope, owner: ServiceContext) {
@@ -101,14 +126,12 @@ export class AiService {
   private readonly imports = new Map<string, ModelImportProgress>();
   private readonly approvals = new Map<string, Approval>();
   private readonly images = new Map<string, ImageGrant>();
-  private readonly proposals = new Map<string, PendingProposal>();
   private readonly worker: LlamaWorker;
   private generation?: Scope & { controller: AbortController };
   private closed = false;
 
   constructor(private readonly root: string, private readonly assetRoot: string, private readonly data: BrowserDataStore,
-    private readonly notify: (profileId: string, channel: string, value: unknown, windowId?: number) => void,
-    private readonly applyProposal?: (owner: ServiceContext, proposal: NanoProposal) => Promise<unknown> | unknown) {
+    private readonly notify: (profileId: string, channel: string, value: unknown, windowId?: number) => void) {
     const vulkan = path.join(assetRoot, 'llama-vulkan');
     this.verification = new ModelVerification(data);
     this.worker = new LlamaWorker(path.join(assetRoot, 'llama'), path.join(root, 'WorkerScratch'),
@@ -116,7 +139,10 @@ export class AiService {
   }
 
   private pins(profile: string) {
-    return [...OFFICIAL_MODELS, ...(this.data.setting<ModelPin[]>(profile, 'model.pins') ?? [])];
+    const custom = this.data.setting<ModelPin[]>(profile, 'model.pins') ?? [];
+    return [...OFFICIAL_MODELS, ...custom.filter(pin =>
+      ![pin.id, pin.sha256, pin.filename, pin.repository, pin.name].some(value =>
+        typeof value === 'string' && excludedFromLocalAI(value)))];
   }
 
   private pin(profile: string, id: unknown) {
@@ -137,7 +163,11 @@ export class AiService {
 
   private settings(profile: string) {
     const saved = this.data.setting<Settings>(profile, 'ai.settings');
-    return { ...DEFAULTS, ...saved, ...(saved?.selected === 'advanced' ? { selected: 'medium' } : {}) };
+    const settings = { ...DEFAULTS, ...saved };
+    if (settings.selected === 'advanced') settings.selected = 'medium';
+    if (!this.pins(profile).some(pin => pin.id === settings.selected && pin.architecture !== 'clip'))
+      settings.selected = DEFAULTS.selected;
+    return settings;
   }
 
   private list(profile: string) {
@@ -146,31 +176,69 @@ export class AiService {
       const file = this.file(profile, entry);
       const state = this.active.get(file);
       const { installed, ready } = this.verification.status(file, entry);
-      return { ...entry, label: entry.name, publisherUrl: entry.repository ? `https://huggingface.co/${entry.repository}/tree/${entry.revision}` : undefined,
+      const staged = !state && !installed && entry.repository
+        ? lstatSync(`${file}.download`, { throwIfNoEntry: false }) : undefined;
+      const partial = staged?.isFile() && staged.nlink === 1 && staged.size <= entry.bytes ? staged.size : undefined;
+      const context = Math.min(settings.context ?? entry.context ?? 2048, entry.context ?? 2048);
+      return { ...entry, label: entry.name, requiredBytes: entry.architecture === 'clip' ? entry.bytes : workerMemory(entry.bytes, context),
+        publisherUrl: entry.repository ? `https://huggingface.co/${entry.repository}/tree/${entry.revision}` : undefined,
         pathAvailable: installed, installed, ready, status: state?.status ??
-          (this.verification.busy(file) ? 'verifying' : ready ? 'installed' : installed ? 'verification-required' : 'not-installed'),
-        receivedBytes: state?.bytes, reason: state?.reason };
+          (this.verification.busy(file) ? 'verifying' : ready ? 'installed' : installed ? 'verification-required' :
+            partial !== undefined ? 'paused' : 'not-installed'),
+        receivedBytes: state?.bytes ?? partial, reason: state?.reason };
     });
     const worker = this.worker.availability();
     const cpuAvailable = worker.cpuAvailable && existsSync(path.join(this.assetRoot, 'llama', 'llama-server.exe'));
     const progress = this.imports.get(profile);
     const localImport = progress && (this.importing.has(profile) || models.some(m => m.id === progress.modelId && m.ready))
       ? { ...progress } : undefined;
-    return { settings, models, localImport, runtime: { ...worker, cpuAvailable, state: cpuAvailable ? worker.state : 'unavailable' } };
+    return { settings, models, localImport, runtime: { ...worker, freeBytes: freemem(), cpuAvailable, state: cpuAvailable ? worker.state : 'unavailable' } };
   }
 
   async handle(owner: ServiceContext, action: string, input: Record<string, unknown>) {
     if (this.closed) throw new Error('Local AI is shutting down.');
     const profile = owner.profileId;
+    if (owner.privateMode || (input.profileId !== undefined && input.profileId !== profile))
+      throw new Error('Open a regular window in the active profile to use Local AI.');
+    if (action === 'hardware') return this.worker.hardware();
+    if (action === 'history' || action === 'saveChat' || action === 'deleteChat') {
+      let update: { id: string; encrypted?: Buffer } | undefined;
+      if (action === 'saveChat') {
+        const chat = checkedChat(input.chat);
+        const payload = JSON.stringify({ profile, chat });
+        if (Buffer.byteLength(payload) > MiB) throw new Error('Start a new chat or export this conversation.');
+        update = { id: chat.id, encrypted: await safeStorage.encryptStringAsync(payload) };
+        if (this.closed || owner.window.isDestroyed()) throw new Error('Session ended.');
+      } else if (action === 'deleteChat') {
+        if (typeof input.id !== 'string') throw new Error('Invalid conversation.');
+        update = { id: input.id };
+      }
+      return Promise.all(this.data.localChats(profile, update).map(async row => {
+        const payload = JSON.parse((await safeStorage.decryptStringAsync(Buffer.from(row.body))).result);
+        if (payload.profile !== profile || payload.chat?.id !== row.id) throw new Error('Invalid saved conversation.');
+        return checkedChat(payload.chat);
+      }));
+    }
+    if (action === 'exportChat') {
+      if (typeof input.text !== 'string' || !input.text.trim() || Buffer.byteLength(input.text) > 2 * MiB)
+        throw new Error('Invalid chat export.');
+      const result = await dialog.showSaveDialog(owner.window, { defaultPath: 'Sapifortis.md',
+        filters: [{ name: 'Markdown', extensions: ['md'] }] });
+      if (result.canceled || !result.filePath || owner.window.isDestroyed()) return false;
+      if (path.extname(result.filePath).toLowerCase() !== '.md') throw new Error('Choose a Markdown file.');
+      await writeFile(result.filePath, input.text, { encoding: 'utf8', flag: 'wx' });
+      return true;
+    }
     if (action === 'models') {
       const pins = this.pins(profile);
       await Promise.all(pins.map(model => this.verification.restore(profile, this.file(profile, model), model)));
       if (this.closed) throw new Error('Local AI is shutting down.');
-      // Migrate only the selected installed artifact. Never block the initial UI on a multi-GiB hash.
+      // Migrate one installed artifact, preferring the selected one. Do not block UI on a multi-GiB hash.
       if (!owner.privateMode && !this.migrated.has(profile)) {
         this.migrated.add(profile);
         const selected = this.settings(profile).selected;
-        const model = pins.find(pin => pin.id === selected);
+        const installed = (pin: ModelPin) => pin.architecture !== 'clip' && this.verification.status(this.file(profile, pin), pin).installed;
+        const model = pins.find(pin => pin.id === selected && installed(pin)) ?? pins.find(installed);
         if (model) {
           const file = this.file(profile, model);
           const { installed, ready } = this.verification.status(file, model);
@@ -184,19 +252,6 @@ export class AiService {
       return this.list(profile);
     }
     if (action === 'run') return this.run(owner, input);
-    if (action === 'apply') {
-      if (typeof input.approvalToken !== 'string') throw new Error('The proposal requires approval.');
-      const granted = this.proposals.get(input.approvalToken);
-      if (!granted || !sameOwner(granted, owner)) throw new Error('The proposal has expired or belongs to another window.');
-      this.proposals.delete(input.approvalToken);
-      if (owner.window.isDestroyed() || granted.expires <= Date.now() || !this.settings(profile).enabled ||
-          granted.contentsId !== owner.activeContents?.id || granted.page !== owner.activeContents?.getURL()) {
-        throw new Error('The active browser page changed. Prepare the proposal again.');
-      }
-      if (!this.applyProposal) throw new Error('Browser actions are unavailable in this environment.');
-      const result = await this.applyProposal(owner, granted.proposal);
-      return { state: 'applied', proposal: granted.proposal, result };
-    }
     if (action === 'stop' || action === 'unload') {
       const active = this.generation;
       if (active && !sameOwner(active, owner)) return false;
@@ -205,7 +260,6 @@ export class AiService {
       return true;
     }
     if (action === 'pickImage') return this.pickImage(owner);
-    if (owner.privateMode) throw new Error('Open a regular window to configure, add or remove models.');
     if (action === 'search') return this.search(input.query);
     if (action === 'catalogAdd') {
       const pin = await this.catalog(input);
@@ -229,11 +283,16 @@ export class AiService {
       if (input.tokens !== undefined) settings.tokens = boundedInteger(input.tokens, 16, 2048);
       this.data.saveSetting(profile, 'ai.settings', settings);
       if (!settings.enabled && this.generation?.profile === profile) this.generation.controller.abort();
+      if (!settings.enabled && !this.generation) this.worker.unload();
+      this.notify(profile, 'ai.models', this.list(profile));
       return this.list(profile);
     }
     if (action === 'select') {
       const model = this.chatModel(profile, input.id);
-      this.data.saveSetting(profile, 'ai.settings', { ...this.settings(profile), selected: model.id });
+      const settings = this.settings(profile);
+      this.data.saveSetting(profile, 'ai.settings', { ...settings, selected: model.id, routing: 'manual',
+        mode: model.thinking ? settings.mode : 'fast' });
+      this.notify(profile, 'ai.models', this.list(profile));
       return this.list(profile);
     }
     if (action === 'import') {
@@ -307,11 +366,17 @@ export class AiService {
     this.worker.unload();
     this.images.clear();
     this.approvals.clear();
-    this.proposals.clear();
   }
 
   pressure() {
     if (!this.generation) this.worker.unload();
+  }
+
+  releaseWindow(windowId: number) {
+    if (this.generation?.window === windowId) this.generation.controller.abort();
+    for (const grants of [this.images, this.approvals]) {
+      for (const [token, grant] of grants) if (grant.window === windowId) grants.delete(token);
+    }
   }
 
   private chatModel(profile: string, id: unknown) {
@@ -320,16 +385,25 @@ export class AiService {
     return model;
   }
 
-  private recommend(profile: string, task: unknown, selected: ModelPin) {
-    const target = task === 'research' ? 'pro'
-      : task === 'writing' || task === 'translation' || task === 'summary' ? 'medium'
-      : selected.id === 'ultra' ? 'light' : selected.id;
-    const recommended = this.chatModel(profile, target);
-    if (existsSync(this.file(profile, recommended))) return recommended;
-    const alternative = ['light', 'medium', 'pro'].find((entry) =>
-      existsSync(this.file(profile, this.chatModel(profile, entry))));
-    if (alternative) return this.chatModel(profile, alternative);
-    return recommended;
+  private recommend(profile: string, task: unknown, settings: Settings, thinking: boolean, prompt: string) {
+    const free = freemem();
+    const long = Buffer.byteLength(prompt) > 1800;
+    const priority = task === 'research' || thinking ? ['pro', 'pro-q6', 'ultra', 'medium']
+      : long || ['writing', 'translation', 'summary'].includes(String(task)) ? ['medium', 'pro-q6', 'pro', 'ultra']
+      : ['light', 'medium', 'pro-q6', 'pro', 'ultra'];
+    const rank = (model: ModelPin) => {
+      const index = priority.indexOf(model.id);
+      const context = Math.min(settings.context ?? model.context, model.context);
+      const fit = workerMemory(model.bytes, context) <= free;
+      return (fit ? 0 : 100) + (long && context < 2048 ? 20 : 0) +
+        (index < 0 ? priority.length : index) - (settings.selected === model.id ? 1 : 0);
+    };
+    const installed = this.pins(profile).filter(pin => pin.architecture !== 'clip' && (!thinking || pin.thinking) &&
+      this.verification.status(this.file(profile, pin), pin).installed);
+    const ready = installed.filter(pin => this.verification.status(this.file(profile, pin), pin).ready);
+    const models = ready.length ? ready : installed;
+    if (!models.length) throw new Error(thinking ? 'Install Pro or Pro Q6_K for Thinking mode.' : 'Install a text model in Local AI.');
+    return models.sort((a, b) => rank(a) - rank(b))[0];
   }
 
   private async run(owner: ServiceContext, input: Record<string, unknown>) {
@@ -342,32 +416,25 @@ export class AiService {
     if (this.generation) throw new Error('A local AI request is already running.');
     const selected = this.chatModel(profile, settings.selected);
     const direct = typeof input.modelId === 'string' ? this.chatModel(profile, input.modelId) : undefined;
-    if (settings.routing === 'manual' && !direct) throw new Error('Choose a model for this request.');
     const image = typeof input.imageToken === 'string' ? this.images.get(input.imageToken) : undefined;
     if (input.imageToken && (!image || !sameOwner(image, owner) || image.expires < Date.now())) {
       throw new Error('Select the PNG again for this request.');
     }
     const mode = input.mode === 'fast' || input.mode === 'thinking' ? input.mode : settings.mode;
     const browserCommand = input.task === 'control' || input.task === 'tabs' || input.task === 'bookmarks';
+    if (browserCommand) throw new Error('Use Sapifortis Bilgeulak for browser commands.');
     let model = direct ?? selected;
     if (!direct && (settings.routing === 'automatic' || settings.routing === 'ask')) {
-      model = browserCommand ? this.chatModel(profile, 'nano') : image ? this.chatModel(profile, 'medium') : mode === 'thinking'
-        ? this.chatModel(profile, 'pro') : this.recommend(profile, input.task, selected);
+      model = image ? this.chatModel(profile, 'medium')
+        : this.recommend(profile, input.task, settings, mode === 'thinking', input.prompt);
     }
-    const needsChatSwitch = selected.id === 'nano' && !browserCommand;
-    if (needsChatSwitch && !direct) model = this.chatModel(profile, 'light');
-    if (model.id === 'nano' && !browserCommand) {
-      throw new Error('Nano is reserved for browser command proposals. Choose a text model for chat.');
-    }
-    if (browserCommand && (model.id !== 'nano' || mode !== 'fast' || image)) {
-      throw new Error('Browser command proposals require Nano in Fast mode.');
-    }
-    const command = browserCommand ? interpretNano(input.prompt) : undefined;
-    if (model.id === 'ultra' && !direct) throw new Error('Select Ultra explicitly for this Fast request.');
     if (mode === 'thinking' && !model.thinking) throw new Error('Thinking requires a supported Pro artifact.');
     if (image && (!model.projector || mode !== 'fast')) throw new Error('PNG analysis requires Medium in Fast mode.');
-    if (needsChatSwitch || input.approvalToken !== undefined || (settings.routing === 'ask' && model.id !== selected.id)) {
-      const signature = createHash('sha256').update(JSON.stringify([input.prompt, input.task, mode, model.id, input.imageToken])).digest('hex');
+    const context = Math.min(settings.context ?? model.context, model.context);
+    const tokens = Math.min(settings.tokens ?? (mode === 'thinking' ? 1024 : 256), Math.floor(context / 2));
+    const history = chatContext(input.history, 2 * (context - tokens - 128 - (image ? 1024 : 0)) - Buffer.byteLength(input.prompt));
+    if (input.approvalToken !== undefined || (settings.routing === 'ask' && model.id !== selected.id)) {
+      const signature = createHash('sha256').update(JSON.stringify([input.prompt, input.task, mode, model.id, input.imageToken, history])).digest('hex');
       const token = typeof input.approvalToken === 'string' ? input.approvalToken : '';
       const prior = this.approvals.get(token);
       if (token) this.approvals.delete(token);
@@ -398,35 +465,22 @@ export class AiService {
         sv: 'Svara på svenska.',
       }[settings.language];
       const result = await this.worker.chat({
-        profile: owner.privateMode ? `${profile}/private/${owner.window.id}` : profile, modelPath: file,
+        profile, modelPath: file,
         modelBytes: model.bytes, projectorPath, projectorBytes: projector?.bytes,
-        context: Math.min(settings.context ?? model.context, model.context), threads: settings.threads, device: settings.device,
-        tokens: command ? 64 : settings.tokens ?? (mode === 'thinking' ? 1024 : 256), thinking: mode === 'thinking',
-        responseSchema: command ? nanoSchema : undefined,
-        messages: command ? nanoMessages(command) : [
+        context, threads: settings.threads, device: settings.device,
+        tokens, thinking: mode === 'thinking',
+        messages: [
           { role: 'system', content: `You are a local text assistant. ${instruction} Be concise. State when you are unsure.` },
+          ...history,
           { role: 'user', content: image ? [
             { type: 'image_url', image_url: { url: `data:image/png;base64,${image.data.toString('base64')}` } },
             { type: 'text', text: input.prompt },
           ] : input.prompt },
         ],
         signal: controller.signal,
-        delta: owner.privateMode || command ? undefined : (text) =>
+        delta: owner.privateMode ? undefined : (text) =>
           this.notify(profile, 'ai.delta', { modelId: model.id, text }, owner.window.id),
       });
-      if (command) {
-        const proposal = validateNanoOutput(command, result.text);
-        const contents = owner.activeContents;
-        if (owner.window.isDestroyed() || contents?.isDestroyed() ||
-            (proposal.action === 'bookmark-active' && !/^https?:\/\//iu.test(contents?.getURL() ?? ''))) {
-          throw new Error('The active page is unavailable for this proposal.');
-        }
-        this.pruneGrants();
-        const approvalToken = randomUUID();
-        this.proposals.set(approvalToken, { ...scope(owner), proposal, contentsId: contents?.id,
-          page: contents?.getURL(), expires: Date.now() + 120_000 });
-        return { state: 'proposal', modelId: model.id, proposal, approvalToken };
-      }
       return { state: 'completed', modelId: model.id, ...result };
     } finally {
       owner.window.removeListener('closed', stopOnClose);
@@ -584,6 +638,8 @@ export class AiService {
     if (model && (info.size !== model.bytes || hash !== model.sha256)) {
       throw new Error('The selected file does not match the exact model size and SHA-256.');
     }
+    if (excludedFromLocalAI(hash) || excludedFromLocalAI(path.basename(source)))
+      throw new Error('This model is unavailable for chat.');
     const recognized = model ?? OFFICIAL_MODELS.find((entry) => entry.sha256 === hash && entry.bytes === info.size);
     const legacy = LEGACY_RECOGNITION.get(hash);
     const arch = recognized?.architecture ?? await architecture(source);
@@ -648,7 +704,7 @@ export class AiService {
     url.search = new URLSearchParams({ search: query.trim(), filter: 'gguf', limit: '20', sort: 'downloads', direction: '-1' }).toString();
     const result = await fetchPublicJson(url, { signal: AbortSignal.timeout(12_000) });
     if (!Array.isArray(result)) throw new Error('The public model catalog returned an unexpected response.');
-    return result.filter(isRecord).filter((row) => row.private === false && typeof row.id === 'string' && REPOSITORY.test(row.id))
+    return result.filter(isRecord).filter((row) => row.private === false && typeof row.id === 'string' && REPOSITORY.test(row.id) && !excludedFromLocalAI(row.id))
       .slice(0, 20).map((row) => ({ id: row.id, repository: row.id, publisher: String(row.id).split('/')[0],
         name: row.id, url: `https://huggingface.co/${row.id}`, source: 'community' }));
   }
@@ -659,6 +715,8 @@ export class AiService {
         typeof filename !== 'string' || !/^[\w.+-]{1,150}\.gguf$/iu.test(filename)) {
       throw new Error('Select an exact public GGUF repository and filename.');
     }
+    if (excludedFromLocalAI(repository) || excludedFromLocalAI(filename))
+      throw new Error('This model is unavailable for chat.');
     const url = new URL(`https://huggingface.co/api/models/${repository}?blobs=true`);
     const value = await fetchPublicJson(url, { signal: AbortSignal.timeout(12_000), maximum: 2 * MiB });
     if (!isRecord(value) || value.private !== false || value.gated !== false || typeof value.sha !== 'string' ||
@@ -671,6 +729,7 @@ export class AiService {
         found.lfs.size !== found.size || typeof found.lfs.sha256 !== 'string' || !HASH.test(found.lfs.sha256)) {
       throw new Error('The publisher did not provide a bounded immutable GGUF artifact.');
     }
+    if (excludedFromLocalAI(found.lfs.sha256)) throw new Error('This model is unavailable for chat.');
     const license = isRecord(value.cardData) && typeof value.cardData.license === 'string'
       ? value.cardData.license.slice(0, 80) : 'See publisher terms';
     return { id: `community-${found.lfs.sha256.slice(0, 32)}`, repository, revision: value.sha, filename,
@@ -679,7 +738,7 @@ export class AiService {
   }
 
   private pruneGrants() {
-    for (const map of [this.approvals, this.images, this.proposals]) {
+    for (const map of [this.approvals, this.images]) {
       for (const [key, value] of map) if (value.expires < Date.now()) map.delete(key);
       if (map.size >= 16) map.delete(map.keys().next().value!);
     }

@@ -26,11 +26,7 @@ async function run() {
   const owner: ServiceContext = { profileId: 'fixture', privateMode: false, window, session: session.defaultSession };
   const second = new BaseWindow({ show: false });
   const otherWindow = { ...owner, window: second };
-  const applied: string[] = [];
-  const ai = new AiService(root, path.resolve('.cache/native'), data, () => undefined, (_owner, proposal) => {
-    applied.push(proposal.action);
-    return { accepted: true };
-  });
+  const ai = new AiService(root, path.resolve('.cache/native'), data, () => undefined);
   const requested: URL[] = [];
   const research = new ResearchService(data, async (url) => {
     requested.push(url);
@@ -73,47 +69,43 @@ async function run() {
     assert.equal(requested.length, 1);
     console.log('Research: offline/private silence, window-bound one-use permission and canonical source record passed.');
 
-    const nano = OFFICIAL_MODELS.find((model) => model.id === 'nano')!;
+    const light = OFFICIAL_MODELS.find((model) => model.id === 'light')!;
     const prior = await ai.handle(owner, 'models', {}) as { settings: { enabled: boolean; routing: string }; runtime: { state: string } };
     assert.equal(prior.settings.enabled, false);
     assert.equal(prior.settings.routing, 'ask');
     assert.equal(prior.runtime.state, 'idle');
     const modelFile = process.argv.find((arg) => arg.endsWith('.gguf'));
     if (process.argv.includes('--online-model')) {
-      await ai.handle(owner, 'download', { id: 'nano' });
+      await ai.handle(owner, 'download', { id: 'light' });
       for (const end = Date.now() + 180_000; Date.now() < end;) {
         const state = await ai.handle(owner, 'models', {}) as {
           models: Array<{ id: string; ready: boolean; status: string; reason?: string }>;
         };
-        const entry = state.models.find(({ id }) => id === 'nano')!;
+        const entry = state.models.find(({ id }) => id === 'light')!;
         if (entry.ready) break;
         if (entry.status === 'failed') throw new Error(entry.reason);
         await sleep(500);
       }
-      await ai.handle(owner, 'verify', { id: 'nano' });
-      console.log(`Actual Model Hub acquisition passed publisher data and local verification for ${nano.id} (${nano.bytes} bytes, ${nano.sha256}).`);
+      await ai.handle(owner, 'verify', { id: 'light' });
+      console.log(`Actual Model Hub acquisition passed publisher data and local verification for ${light.id} (${light.bytes} bytes, ${light.sha256}).`);
     } else {
-      assert.ok(modelFile, 'Use --online-model or provide the exact Nano GGUF fixture.');
+      assert.ok(modelFile, 'Use --online-model or provide the exact Light GGUF fixture.');
       const directory = path.join(root, 'Models', owner.profileId);
       await mkdir(directory, { recursive: true });
-      await copyFile(path.resolve(modelFile), path.join(directory, `${nano.sha256}.gguf`));
+      await copyFile(path.resolve(modelFile), path.join(directory, `${light.sha256}.gguf`));
     }
-    await ai.handle(owner, 'settings', { enabled: true, routing: 'ask', selected: 'light' });
-    const input = { prompt: 'Open Settings.', modelId: 'nano', task: 'control' };
-    const switchModel = await ai.handle(owner, 'run', input) as { state: string; approvalToken: string };
-    assert.equal(switchModel.state, 'approval-required');
-    const pendingProposal = await ai.handle(owner, 'run', { ...input, approvalToken: switchModel.approvalToken }) as {
-      state: string; approvalToken: string; proposal: { action: string };
-    };
-    assert.equal(pendingProposal.state, 'proposal');
-    assert.equal(pendingProposal.proposal.action, 'open-settings');
-    assert.deepEqual(applied, []);
-    await assert.rejects(ai.handle(otherWindow, 'apply', { approvalToken: pendingProposal.approvalToken }), /another window/u);
-    await ai.handle(owner, 'apply', { approvalToken: pendingProposal.approvalToken });
-    await assert.rejects(ai.handle(owner, 'apply', { approvalToken: pendingProposal.approvalToken }), /expired/u);
-    assert.deepEqual(applied, ['open-settings']);
-    await assert.rejects(ai.handle(owner, 'run', { prompt: 'Write a poem', modelId: 'nano', task: 'assistant' }), /reserved/u);
-    console.log('Actual Nano within official Electron: Ask-before-switch, typed proposal, scoped one-use approval callback and blocked generic chat passed.');
+    await ai.handle(owner, 'settings', { enabled: true, routing: 'ask', selected: 'medium' });
+    await assert.rejects(ai.handle(owner, 'run', { modelId: 'nano', prompt: 'Hello' }), /Unknown model/);
+    await assert.rejects(ai.handle(owner, 'run', { task: 'control', prompt: 'Open Settings.' }), /Bilgeulak/);
+    const input = { prompt: 'Write a short poem.', modelId: 'light', task: 'assistant' };
+    const pendingChat = await ai.handle(owner, 'run', input) as { state: string; approvalToken: string };
+    assert.equal(pendingChat.state, 'approval-required');
+    const approved = { ...input, approvalToken: pendingChat.approvalToken };
+    const chat = await ai.handle(owner, 'run', approved) as {state: string; modelId: string; text: string};
+    assert.equal(chat.state, 'completed');
+    assert.equal(chat.modelId, 'light');
+    assert.ok(chat.text.trim());
+    assert.equal((await ai.handle(owner, 'run', approved) as {state: string}).state, 'approval-required');
     exitCode = 0;
   } catch (error) {
     console.error(error);

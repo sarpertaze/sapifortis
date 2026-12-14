@@ -23,7 +23,7 @@ const explanations: Record<string, string> = {
   no_exclusions: "No exception matched. No tabs were closed.", disabled: "Sapifortis Bilgeulak is off.",
   missing_language: "Missing language pack", translation_failed: "This translation could not be verified.",
   no_source: "No verified article was found. Try searching Help Center.", canceled: "Canceled",
-  model_unavailable: "The Nano LLM is unavailable.",
+  model_unavailable: "The Bilgeulak model is unavailable.",
 };
 const receipts = {
   success: "Completed", partial: "Partially completed", no_change: "Nothing changed.", failed: "The operation failed.",
@@ -85,8 +85,8 @@ function StatusLine({ status, compact = false }: { status: Status; compact?: boo
   const { t } = useLocale();
   const packs = missing(status);
   return <div className="bilge-status" role="status">
-    {!compact && <span><Icon name="ai-core" />Sapifortis Bilgeulak v{status.version} · Nano LLM</span>}
-    {!status.modelReady && <p>{t("The Nano LLM is unavailable. This pilot uses fixed command patterns and local Help articles.")}</p>}
+    {!compact && <span><Icon name="ai-core" />Sapifortis Bilgeulak v{status.version}</span>}
+    {!status.modelReady && <p>{t("The Bilgeulak model is unavailable. This pilot uses fixed command patterns and local Help articles.")}</p>}
     {packs.length > 0 ? <p>{t("Missing language pack")} · <bdi dir="ltr">{packs.join(", ")}</bdi></p> :
       status.modelReady && status.enabled && <p>{t("Available offline")}</p>}
   </div>;

@@ -122,6 +122,15 @@ async function run() {
   await click('.pdf-start button');
   await ready();
   assert.equal(await count(), 0);
+  await click('.pdf-file button[aria-pressed]:not([data-action])');
+  await click('.pdf-local > .form-row button:first-child');
+  await until('multi-page Local AI draft', () => runJS(`(() => {
+    const draft = document.querySelector('.pdf-local textarea')?.value;
+    return draft?.includes('Project update') && draft.includes('Next steps');
+  })()`));
+  assert.equal(await runJS('!!document.querySelector(".pdf-local .local-log")'), false);
+  await click('.pdf-file button[aria-pressed=true]:not([data-action])');
+  await ready();
   await action('highlight'); await drag([[26,99],[226,120]]);
   await action('box'); await drag([[80,216],[282,239]]);
   await action('arrow'); await drag([[392,189],[292,225]]);

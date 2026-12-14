@@ -9,6 +9,9 @@ export interface ModelImportProgress {
 
 const actionNames = [
   'agent.control',
+  'ai.models', 'ai.search', 'ai.import', 'ai.download', 'ai.remove', 'ai.select', 'ai.settings', 'ai.run', 'ai.stop',
+  'ai.pickImage', 'ai.catalogAdd', 'ai.verify', 'ai.pause', 'ai.resume', 'ai.cancel', 'ai.unload',
+  'ai.hardware', 'ai.history', 'ai.saveChat', 'ai.deleteChat', 'ai.exportChat',
   'widgets.read', 'widgets.note', 'browser.security', 'browser.isolate', 'credentials.health', 'downloads.inspect', 'browser.state', 'browser.viewport', 'browser.open', 'browser.select', 'browser.close',
   'browser.navigate', 'browser.back', 'browser.forward', 'browser.reload', 'browser.stop',
   'browser.home', 'browser.reopen', 'browser.find', 'browser.tabAction', 'browser.window', 'browser.reader', 'browser.sitePolicy',
@@ -38,7 +41,7 @@ const actionNames = [
 ] as const;
 
 const channelNames = [
-  'agent.state',
+  'agent.state', 'ai.models', 'ai.delta', 'ai.state',
   'browser.state', 'downloads.state', 'bilgeulak.state', 'locale.state', 'prefs.state',
   'extensions.state', 'translation.state', 'privacy.state', 'research.state', 'browser.command', 'browser.splitFocus', 'credentials.state', 'credentials.hint', 'library.historyChanged', 'library.state',
 ] as const;

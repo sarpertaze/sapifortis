@@ -101,9 +101,11 @@ async function start() {
     credentialLocale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
     credentialConsent: createPasswordConsent(native),
     notify(profile: string, channel: string, value: unknown, windowId?: number) {
+      if (channel === 'ai.delta' && windowId === undefined) return;
       for (const contents of webContents.getAllWebContents()) {
         if (!platform.owns(contents)) continue;
         const context = platform.context(contents);
+        if (channel.startsWith('ai.') && context.localAiRestricted) continue;
         if (context.profileId === profile && (windowId === undefined || context.window.id === windowId)) notify(contents, channel, value);
       }
     },
@@ -112,7 +114,11 @@ async function start() {
   let assistant:Bilgeulak;
   let agent:AgentBridge;
   platform = createPlatform({
-    onAgentBoundary: shell => { assistant?.boundary(shell); agent?.disable(shell); },
+    onAgentBoundary: shell => {
+      assistant?.boundary(shell);
+      agent?.disable(shell);
+      if (platform.owns(shell)) services.releaseLocalAi(platform.context(shell).window.id);
+    },
     dataRoot: productRoot, preloadPath: path.join(__dirname, 'preload.cjs'),
     credentialPreloadPath: path.join(__dirname, 'credential-events.cjs'),
     watchCredentials: services.watchCredentials,
@@ -156,6 +162,21 @@ async function start() {
     if (!isBridgeAction(action)) throw new Error('Unknown Sapifortis action');
     const payload = payloadObject(raw);
     const context = platform.context(sender);
+    if (action.startsWith('ai.')) {
+      // The renderer cancels pending work when entering an isolated tab.
+      if (action === 'ai.stop' && context.localAiRestricted) {
+        services.releaseLocalAi(context.window.id);
+        return true;
+      }
+      if (context.localAiRestricted || (payload.profileId !== undefined && payload.profileId !== context.profileId)) {
+        throw new Error('Open a regular tab in the active profile to use Local AI.');
+      }
+      const result = await services.handle(context, action, payload);
+      const now = platform.context(sender);
+      if (now.localAiRestricted || context.profileId !== now.profileId || context.session !== now.session)
+        throw new Error('The active browser profile changed.');
+      return result;
+    }
     if (action.startsWith('bilgeulak.')) return assistant.local(sender,action,payload);
     const current = () => preferences.read(context.profileId);
     switch (action) {

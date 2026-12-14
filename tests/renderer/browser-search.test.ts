@@ -42,5 +42,6 @@ test("slash queries only match registered Terminal OS aliases", () => {
 
 test("private and isolated dock tools do not expose profile stores", () => {
   assert.deepEqual(dockTools.filter(tool => toolAvailable(tool.id, true)).map(tool => tool.id), ["translation", "tabs"]);
-  assert.equal(dockTools.filter(tool => toolAvailable(tool.id, false)).length, 8);
+  assert.deepEqual(dockTools.filter(tool => toolAvailable(tool.id, false)).map(tool => tool.id),
+    ["bookmarks", "history", "downloads", "notes", "translation", "ai", "local-ai", "sources", "tabs"]);
 });

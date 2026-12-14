@@ -186,6 +186,25 @@ export class BrowserDataStore {
     return row ? JSON.parse(String(row.json)) as T : undefined;
   }
 
+  // Keep encrypted conversations separate from preference records and library backups.
+  localChats(profile: string, update?: { id: string; encrypted?: Buffer }) {
+    validProfile(profile);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS local_chats (
+      profile TEXT NOT NULL, id TEXT NOT NULL, body BLOB NOT NULL, PRIMARY KEY(profile,id)
+    ) STRICT`);
+    if (update) this.tx(() => {
+      if (!ID.test(update.id)) throw new Error('Invalid conversation.');
+      this.db.prepare('DELETE FROM local_chats WHERE profile=? AND id=?').run(profile, update.id);
+      if (!update.encrypted) return;
+      const size = this.db.prepare('SELECT count(*) AS n, sum(length(body)) AS bytes FROM local_chats WHERE profile=?').get(profile);
+      if (Number(size?.n) >= 100 || Number(size?.bytes) + update.encrypted.length > 8 * 1024 * 1024)
+        throw new Error('Chat history is full. Export or delete an earlier chat.');
+      this.db.prepare('INSERT INTO local_chats VALUES (?,?,?)').run(profile, update.id, update.encrypted);
+    });
+    return this.db.prepare('SELECT id, body FROM local_chats WHERE profile=? ORDER BY rowid DESC').all(profile) as
+      { id: string; body: Uint8Array }[];
+  }
+
   recordVisit(input: { profileId: string; url: string; title: string; privateMode: boolean; visitedAt?: number }) {
     if (input.privateMode) return;
     const address = sessionNavigationUrl(input.url);

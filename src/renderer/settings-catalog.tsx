@@ -39,6 +39,7 @@ export const settingsSections = {
     "Optional language packs", "Offline translation"] },
   downloads: { id: "downloads", title: "Downloads", terms: ["Download route", "Speed limit (KiB/s)", "Auto-resume downloads", "SADE", "Legacy Chromium"] },
   extensions: { id: "extensions", title: "Extensions", terms: ["Extension Hub", "Chrome Web Store", "Site access", "Permissions", "Extension commands", "Install ZIP", "Install CRX"] },
+  localAI: { id: "local-ai", title: "Local AI", terms: ["Local Models", "GGUF", "Qwen", "Nanbeige", "Ultra AI", "Model routing", "Lokal AI", "Yerel yapay zekâ", "Lokala modeller"] },
   ai: { id: "ai", title: "AI & Integrations", terms: ["AI and research", "Agent Control", "Connected applications", "Agent permissions",
     "Site exceptions", "Agent activity", "Diagnostics", "Recovery", "MCP", "Codex", "ChatGPT",
     "Sapifortis Bilgeulak", "Language packs", "Input language", "Response language",

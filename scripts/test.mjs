@@ -10,7 +10,7 @@ const files = (await readdir(path.join(root, 'tests'), { recursive: true }))
   .map(file => path.join(root, 'tests', file));
 if (files.length === 0) throw new Error('No test files were found');
 const compiled = await build({
-  entryPoints: files,
+  entryPoints: files.filter(file => !file.endsWith('.mjs')),
   bundle: true,
   platform: 'node',
   target: 'node24',
@@ -25,6 +25,6 @@ const compiled = await build({
 const outputs = Object.entries(compiled.metafile.outputs)
   .filter(([, detail]) => detail.entryPoint)
   .map(([file]) => path.resolve(file));
-const child = spawn(process.execPath, ['--test', ...outputs], { stdio: 'inherit', cwd: root });
+const child = spawn(process.execPath, ['--test', ...outputs, ...files.filter(file => file.endsWith('.mjs'))], { stdio: 'inherit', cwd: root });
 child.on('error', error => { console.error(error.message); process.exitCode = 1; });
 child.on('exit', code => { process.exitCode = code ?? 1; });

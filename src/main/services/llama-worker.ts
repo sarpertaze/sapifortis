@@ -16,6 +16,8 @@ const MANIFEST_SHA256 = {
 const VERSION = '1.1.1-dev (b12977, 1579b0254)';
 const HASH = /^[a-f0-9]{64}$/u;
 const MiB = 1024 * 1024;
+export const workerMemory = (modelBytes: number, context: number, projectorBytes = 0) =>
+  modelBytes + projectorBytes + context * 96 * 1024 + 768 * MiB;
 type WorkerState = 'idle' | 'loading' | 'active' | 'running' | 'unloading' | 'failed' | 'unavailable';
 export type RequestedDevice = 'cpu' | 'vulkan';
 type WorkerBackend = { type: 'CPU'; root: string } |
@@ -95,7 +97,7 @@ function runtimeEnvironment() {
   return { SystemRoot: systemRoot, WINDIR: systemRoot, PATH: path.join(systemRoot, 'System32') };
 }
 
-async function qualifiedVulkan(root: string, bytes: number, signal: AbortSignal): Promise<WorkerBackend> {
+async function qualifiedVulkan(root: string, bytes: number, signal: AbortSignal): Promise<Extract<WorkerBackend, { type: 'Vulkan' }>> {
   const binary = await verifyRuntime(root, 'Vulkan');
   const { stdout, stderr } = await execute(binary, ['--list-devices'], {
     cwd: root, windowsHide: true, env: runtimeEnvironment(), timeout: 8000, maxBuffer: 32_768,
@@ -134,8 +136,24 @@ export class LlamaWorker {
   private stopTimer?: NodeJS.Timeout;
   private state: WorkerState = 'idle';
   private error?: string;
+  private inspection?: Promise<{ cpuAvailable: boolean; freeBytes: number; vulkan?: { name: string; freeBytes: number } }>;
 
   constructor(private readonly runtime: string, private readonly scratch: string, private readonly vulkan?: string) {}
+
+  // Deliberately on demand: do not launch a driver probe at browser startup or during model list polling.
+  hardware() {
+    if (!this.inspection) {
+      this.inspection = this.inspectHardware().finally(() => { this.inspection = undefined; });
+    }
+    return this.inspection;
+  }
+
+  private async inspectHardware() {
+    if (process.platform !== 'win32' || process.arch !== 'x64') return { cpuAvailable: false, freeBytes: freemem() };
+    const cpuAvailable = await verifyCpuRuntime(this.runtime).then(() => true, () => false);
+    const adapter = this.vulkan && await qualifiedVulkan(this.vulkan, 0, AbortSignal.timeout(12_000)).catch(() => undefined);
+    return { cpuAvailable, freeBytes: freemem(), vulkan: adapter ? { name: adapter.name, freeBytes: adapter.freeBytes } : undefined };
+  }
 
   availability() {
     const active = this.running;
@@ -162,9 +180,11 @@ export class LlamaWorker {
     const start = performance.now();
     const key = JSON.stringify([options.profile, options.modelPath, options.projectorPath, options.context, options.threads,
       options.thinking, options.device ?? 'cpu']);
-    const required = options.modelBytes + (options.projectorBytes ?? 0) + (options.context * 96 * 1024) + 768 * MiB;
+    const required = workerMemory(options.modelBytes, options.context, options.projectorBytes);
     const reused = this.running?.id === key;
-    if (!reused && freemem() < required) throw new Error('There is insufficient free memory to load this model and context safely.');
+    if (!reused && this.running) this.unload();
+    if (!reused && freemem() < required)
+      throw new Error(`This model needs about ${Math.ceil(required / MiB)} MiB of free memory. Close other applications or choose a smaller model.`);
     if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('The pinned CPU worker requires Windows x64.');
     this.busy = true;
     clearTimeout(this.stopTimer);
@@ -216,6 +236,8 @@ export class LlamaWorker {
       const response = await endpoint(worker, '/v1/chat/completions', signal, requestBody);
       if (response.statusCode !== 200 || !response.headers['content-type']?.startsWith('text/event-stream')) {
         response.destroy();
+        if (response.statusCode === 400 || response.statusCode === 413)
+          throw new Error('This model rejected the request. Try a shorter prompt or start a new chat.');
         throw new Error(`Local inference returned HTTP ${response.statusCode ?? 'unknown'}.`);
       }
       response.setEncoding('utf8');

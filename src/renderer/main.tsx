@@ -2,6 +2,8 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { createRoot } from "react-dom/client";
 import { call, DEFAULT_PREFS, perform, receive, type BrowserState, type Panel, type Preferences, type ReaderContent, type Tab, type Theme } from "./api";
 import type { AddressSuggestion } from "../shared/bridge";
+import { usePageDraft } from "./local-context";
+import { LocalAiProvider, LocalAiComposer, ModelHub } from "./local-ai";
 import { AiComposer, AiProvider, BilgeulakSettings, Research } from "./ai";
 import { AgentBar, AgentProvider, useAgentBarVisible } from "./agent-control";
 import { SettingsSession } from "./settings-catalog";
@@ -30,7 +32,7 @@ import "./shell.css";
 const PdfStudio = lazy(() => import("./pdf-studio").then(({ PdfStudio }) => ({ default: PdfStudio })));
 const Reader = lazy(() => import("./documents").then(({ Reader }) => ({ default: Reader })));
 const INITIAL_BROWSER: BrowserState = { tabs: [], activeId: null, url: "", canBack: false, canForward: false, privateMode: false };
-const isSettingsPage = (panel: Panel | null) => panel === "settings" || panel === "ai-models";
+const isSettingsPage = (panel: Panel | null) => panel === "settings" || panel === "ai-models" || panel === "local-models";
 
 function useSystemMedia(query: string) {
   const [value, setValue] = useState(() => window.matchMedia(query).matches);
@@ -103,6 +105,7 @@ function App() {
   const onboard = bootstrapped && !state.privateMode && prefs.locale === null;
   const historyQuick = panel === "history" && !historyFull;
   const profileQuick = panel === "profiles";
+  const pageDraft = usePageDraft(state.profileId, state.activeId, !restricted && bootstrapped && !onboard && !home, t, setError);
   const modalPanel = Boolean(panel) && !isSettingsPage(panel) && panel !== "history" && !profileQuick;
   const palette = panel === "commands";
   const pageCovered = !bootstrapped || onboard || (Boolean(panel) && !historyQuick && !profileQuick && !palette);
@@ -118,7 +121,7 @@ function App() {
   }, [state.profileId]);
 
   useLayoutEffect(() => {
-    if (restricted && (panel === "recovery" || panel === "research" || panel === "ai" || panel === "ai-models")) setPanel(null);
+    if (restricted && (panel === "recovery" || panel === "research" || panel === "ai" || panel === "ai-models" || panel === "local-ai" || panel === "local-models")) setPanel(null);
     if (restricted && dockTool && !toolAvailable(dockTool, true)) setDockTool("tabs");
   }, [restricted]);
 
@@ -225,7 +228,7 @@ function App() {
 
   function openPanel(picked: Panel | null, topic?: string) {
     setMenu(false); setTabMenu(null); setSuggesting(false); setError(""); setPanelTarget(topic);
-    if (picked === "recovery" && !recoveryEnabled || (picked === "research" || picked === "ai" || picked === "ai-models") && restricted) return;
+    if (picked === "recovery" && !recoveryEnabled || (picked === "research" || picked === "ai" || picked === "ai-models" || picked === "local-ai" || picked === "local-models") && restricted) return;
     if (picked && state.privateMode && regularPanels.has(picked)) {
       setError(t("The requested panel is unavailable in a private window."));
       return;
@@ -339,6 +342,7 @@ function App() {
       "0": "zoom-reset", tab: "next-tab", "shift+tab": "previous-tab",
     };
     const remote = receive<{ command: string; bilgeulakId?: string }>("browser.command", ({ command, bilgeulakId }) => {
+      if (command === "local-ai-context") return;
       if (bilgeulakId && (command === "open-help" || command === "open-settings")) {
         if (restricted || !bootstrapped || onboard) return;
         setRequestedPanel({ requestId: bilgeulakId, panel: command === "open-help" ? "help" : "settings" });
@@ -395,6 +399,7 @@ function App() {
   return <LocaleContext.Provider value={{ locale, t }}>
     <WindowVisibleContext.Provider value={windowVisible}>
     <AiProvider key={privacyKey} allowed={bootstrapped && !onboard && !restricted}>
+    <LocalAiProvider allowed={bootstrapped && !onboard && !restricted} profileId={state.profileId} onOpen={() => { if (panel !== "pdf") openDock("local-ai"); }}>
     <AgentProvider available={bootstrapped && !onboard && !state.privateMode && !state.guestMode} profile={currentProfileLabel}>
     <SettingsSession>
       <div className="app-shell" data-density={prefs.density} data-animate={animate} data-page={!home} data-page-overlay={pageOverlay}
@@ -468,9 +473,9 @@ function App() {
             <button type="button" className="new-rail-tab" onClick={() => shortcut("new-tab")}><Icon name="plus" />{t("New tab")}</button>
           </aside>}
           <main className="page-anchor" id="browser-content">
-            {showHome && <Home key={state.profileId} profile={state.profileId ?? ""} privateMode={state.privateMode} prefs={prefs} theme={theme} update={changePreferences}
+            {showHome && <Home key={state.profileId} profile={state.profileId ?? ""} privateMode={restricted} prefs={prefs} theme={theme} update={changePreferences}
               openPanel={(picked) => openPanel(picked, picked === "help" ? "browser-commands" : undefined)}
-              onSearch={search} showError={setError} ai={<AiComposer openPanel={openPanel} />} />}
+              onSearch={search} showError={setError} localAi={<LocalAiComposer openPanel={openPanel} />} ai={<AiComposer openPanel={openPanel} />} />}
             {!home && state.error && <div className="page-message">
               <h2>{t(active?.crashed ? "The tab stopped responding." : "The page could not be loaded.")}</h2>
               <ErrorLine error={t(state.error.replace(/\(ERR_[A-Z0-9_]+\)\.$/, "({code})."),
@@ -492,6 +497,11 @@ function App() {
             {dock === "downloads" && <Downloads compact browser={browser} />}
             {(dock === "notes" || dock === "sources") && <ResearchWorkspace state={state} view={dock} close={closeDock} />}
             {dock === "translation" && <Translator />}
+            {dock === "local-ai" && <>
+              {!home && <div className="form-row">{["Summarize", "Key points", "Ask about page"].map(task =>
+                <button type="button" key={task} onClick={() => pageDraft(task)}>{t(task)}</button>)}</div>}
+              <LocalAiComposer openPanel={openPanel} />
+            </>}
             {dock === "ai" && <AiComposer openPanel={openPanel} />}
             {dock === "tabs" && tabsPanel}
           </ToolsDock>}
@@ -540,6 +550,8 @@ function App() {
             {panel === "downloads" && <Downloads browser={browser} targetId={panelTarget} />}
             {panel === "extensions" && <Extensions currentUrl={state.url} leave={() => setPanel(null)} browser={browser} />}
             {panel === "ai" && <AiComposer openPanel={openPanel} />}
+            {panel === "local-ai" && <LocalAiComposer openPanel={openPanel} />}
+            {panel === "local-models" && <ModelHub open={openUrl} />}
             {panel === "ai-models" && <BilgeulakSettings />}
             {panel === "research" && !restricted && <div className="stack">
               <ResearchWorkspace key={state.profileId} state={state} view="all" close={closePanel} />
@@ -548,7 +560,7 @@ function App() {
             {panel === "recovery" && <RecoveryCenter state={state} close={closePanel} />}
             {panel === "help" && <Help active={catalog} english={english} openPanel={openPanel} privateMode={restricted} initialTopic={panelTarget} />}
             {panel === "reader" && <Reader content={reader} close={closePanel} />}
-            {panel === "pdf" && <PdfStudio actions={pdfActions} />}
+            {panel === "pdf" && <PdfStudio actions={pdfActions} localAi={!restricted && <LocalAiComposer openPanel={openPanel} />} />}
             {panel === "privacy" && <Privacy state={state} browser={browser} />}
             {panel === "workspaces" && <Workspaces browser={browser} />}
             {panel === "resources" && <Resources />}
@@ -558,6 +570,7 @@ function App() {
       </div>
     </SettingsSession>
     </AgentProvider>
+    </LocalAiProvider>
     </AiProvider>
     </WindowVisibleContext.Provider>
   </LocaleContext.Provider>;
@@ -816,7 +829,7 @@ function BrowserMenu({ state, active, close, perform: run, openPanel, find, togg
 }) {
   const { t } = useLocale();
   const names: Panel[] = ["history", "downloads", "bookmarks", "extensions", "profiles", "workspaces", "tabs", "reader",
-    "pdf", "privacy", "ai", "ai-models", "research", "languages", "resources", "recovery", "help", "settings"];
+    "pdf", "privacy", "ai", "ai-models", "local-ai", "local-models", "research", "languages", "resources", "recovery", "help", "settings"];
   const button = (icon: IconName, name: string, action: () => void, disabled = false) =>
     <button role="menuitem" type="button" disabled={disabled} onClick={action}><Icon name={icon} />{t(name)}</button>;
   return <Menu close={close} label={t("Browser menu")}>
@@ -838,7 +851,7 @@ function BrowserMenu({ state, active, close, perform: run, openPanel, find, togg
     <hr />
     {names.map((panel) => <button role="menuitem" type="button" key={panel} disabled={state.privateMode && regularPanels.has(panel) ||
       panel === "recovery" && (state.recoveryEnabled === false || !!active?.isolated || !!state.guestMode) ||
-      (panel === "research" || panel === "ai" || panel === "ai-models") && (!!active?.isolated || !!state.guestMode) ||
+      (panel === "research" || panel === "ai" || panel === "ai-models" || panel === "local-ai" || panel === "local-models") && (!!active?.isolated || !!state.guestMode) ||
       panel === "reader" && !webUrl(active?.url)} onClick={() => openPanel(panel)}><Icon name={panelIcons[panel]} />{t(panelNames[panel])}</button>)}
     <hr />
     {button("devtools", "Developer Tools", () => run("browser.tabAction", { id: active?.id, action: "devtools" }), !webUrl(active?.url))}

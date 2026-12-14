@@ -59,7 +59,7 @@ function cleanPrefs(values: LocaleInput): Partial<Preferences> {
   const spellcheck = strings(values.spellcheck, 12);
   if (spellcheck?.every(lang => allLocales.has(lang))) result.spellcheck = spellcheck;
   if (typeof values.aiLanguage === 'string' && (values.aiLanguage === 'auto' || allLocales.has(values.aiLanguage))) result.aiLanguage = values.aiLanguage;
-  if (values.homeMode === 'search' || values.homeMode === 'ai' || values.homeMode === 'terminal') result.homeMode = values.homeMode;
+  if (values.homeMode === 'search' || values.homeMode === 'ai' || values.homeMode === 'local-ai' || values.homeMode === 'terminal') result.homeMode = values.homeMode;
   if (values.motion === 'system' || values.motion === 'full' || values.motion === 'off') result.motion = values.motion;
   if (values.density === 'comfortable' || values.density === 'compact') result.density = values.density;
   for (const key of ['minimalHome', 'sameTabSearch', 'wallpaper', 'addressSuggestions', 'suggestBookmarks', 'suggestHistory'] as const) {

@@ -1,13 +1,13 @@
 export type Theme = "midnight" | "matrix" | "nordic" | "silicon" | "adaptive";
 export type SearchEngine = "google" | "duckduckgo" | "bing" | "brave";
-export type HomeMode = "terminal" | "search" | "ai";
+export type HomeMode = "terminal" | "search" | "ai" | "local-ai";
 import { defaultLayout, type HomeLayout } from "../shared/widgets";
 export type { Widget, HomeLayout } from "../shared/widgets";
 import { isBridgeAction, type AddressSuggestion, type BridgeChannel, type ProfileColor, type ReleaseCheck, type SapifortisBridge } from "../shared/bridge";
 import type { ExtensionCompatibilityReport } from "../main/platform/extension-compatibility";
 
 export type Panel = "settings" | "languages" | "history" | "bookmarks" | "downloads" |
-  "extensions" | "ai" | "ai-models" | "help" | "reader" | "pdf" | "privacy" | "profiles" |
+  "extensions" | "ai" | "ai-models" | "local-ai" | "local-models" | "help" | "reader" | "pdf" | "privacy" | "profiles" |
   "workspaces" | "tabs" | "resources" | "research" | "recovery" | "commands";
 
 export interface Preferences {
@@ -122,6 +122,23 @@ export interface Extension {
   scopeExpansion?: string[]; warnings?: string[]; external?: string[]; commands?: string[];
   compatibility?: ExtensionCompatibilityReport;
 }
+export interface Model {
+  id: string; name?: string; label?: string; state?: string; status?: string; bytes?: number; sizeBytes?: number;
+  license?: string; publisherUrl?: string; url?: string; reason?: string; installed?: boolean;
+  source?: "official" | "community" | "local" | "legacy"; filename?: string; receivedBytes?: number; repository?: string;
+  artifact?: { name?: string; bytes?: number; sizeBytes?: number; license?: string; url?: string };
+}
+export interface AiStatus {
+  models: Model[];
+  settings: {
+    enabled: boolean; routing?: string; selected?: string; mode?: "fast" | "thinking"; language?: string;
+    device?: "cpu" | "vulkan";
+  };
+  runtime?: boolean | string | {
+    available?: boolean; cpuAvailable?: boolean; vulkanAvailable?: boolean; reason?: string; backend?: string;
+  };
+}
+export interface AiResult { state: "completed" | "approval-required"; modelId: string; text?: string; reason?: string; approvalToken?: string }
 export interface Source { id: string; url: string; title: string; publisher: string; retrievedAt: string; status: string; excerpt?: string }
 export interface ReaderContent {
   title: string; url: string; text?: string; html?: string; byline?: string;
@@ -131,6 +148,7 @@ export interface PdfContent { name: string; bytes: Uint8Array }
 export interface PrivacyStatus { enabled: boolean; available: boolean; blocked: number; exceptions?: string[]; backend?: string }
 
 interface ActionResults {
+  "ai.models": AiStatus; "ai.settings": AiStatus; "ai.run": AiResult;
   "browser.state": BrowserState; "browser.reader": ReaderContent | null; "browser.workspaces.list": WorkspaceList;
   "prefs.read": Partial<Preferences>; "prefs.update": Partial<Preferences> | void;
   "locale.strings": unknown; "locale.list": { core: string[]; optional: Pack[]; canDownload: boolean; source: "bundled" | "https" | null };

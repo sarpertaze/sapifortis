@@ -211,6 +211,25 @@ try {
     return { windowVisible: false, locale: (await inspect('prefs.read')).locale };
   });
 
+  await check('Bilgeulak and Local AI remain separate, without loading models', async () => {
+    assert.equal(await ui('document.querySelectorAll(".home-modes button").length'), 4);
+    await click('.home-modes button', 'Sapifortis Bilgeulak');
+    await when('Bilgeulak command UI', '!!document.querySelector(".bilge-panel")');
+    await click('.home-modes button', 'Local AI');
+    await when('local model picker', '!!document.querySelector(".local-ai-picker") && !document.querySelector(".bilge-panel")');
+    const ids = await ui('[...document.querySelectorAll(".local-ai-picker option:disabled")].map(o => o.value)');
+    const expected = ['light', 'medium', 'pro', 'pro-q6', 'ultra'];
+    assert.deepEqual(ids, expected);
+    await click('.local-ai .ai-toolbar button');
+    await when('model cards', 'document.querySelectorAll(".local-models [data-model-id]").length === 6');
+    const models = await inspect('ai.models');
+    assert.equal(models.models.some(model => model.installed), false);
+    assert.equal(await ui('!!document.querySelector(".local-models [data-model-id=medium-projector]")'), true);
+    await click('.panel-local-models .panel-header button');
+    await click('.home-modes button', 'Terminal OS');
+    return { ids, modelLoaded: false, promptSent: false };
+  });
+
   await check('Address bar, Back, Forward and Reload controls', async () => {
     first = await goTo('/first');
     const firstPage = await pageFor(first, 'First document');
@@ -235,6 +254,17 @@ try {
       } catch { return false; }
     });
     return { orderedDocuments: ['First', 'Second', 'First', 'Second'], reloadRequestBefore: before, reloadRequestAfter: after };
+  });
+
+  await check('Local AI side panel prepares an editable page draft without sending it', async () => {
+    await click('.dock-toggle');
+    await click('.dock-tools button[data-tool="local-ai"]');
+    await click('.dock-content button', 'Ask about page');
+    await when('page text in local draft', 'document.querySelector(".dock-content .local-ai textarea")?.value.includes("quartz-anchor")');
+    assert.equal(await ui('!!document.querySelector(".dock-content .local-log")'), false);
+    await click('.dock-toggle');
+    await when('closed dock', '!document.querySelector(".tools-dock")');
+    return { userInitiated: true, promptSent: false };
   });
 
   await check('Browser menu overlays the visible website without resizing or resetting it', async () => {
@@ -386,12 +416,13 @@ try {
     return { doi: true, pmid: true };
   });
 
-  await check('Eight dock tools preserve the foreground page and narrow its viewport', async () => {
+  await check('Nine dock tools preserve the foreground page and narrow its viewport', async () => {
     const before = await state();
     const width = await ui('document.querySelector(".page-anchor").getBoundingClientRect().width');
     await click('.dock-toggle');
-    await when('dock visible', 'document.querySelectorAll(".dock-tools button").length === 8');
+    await when('dock visible', 'document.querySelectorAll(".dock-tools button").length === 9');
     const tools = await ui('Array.from(document.querySelectorAll(".dock-tools button"), el => el.dataset.tool)');
+    assert.deepEqual(tools, ['bookmarks', 'history', 'downloads', 'notes', 'translation', 'ai', 'local-ai', 'sources', 'tabs']);
     for (const id of tools) {
       await click('.dock-tools button[data-tool=' + id + ']');
       await when('active dock tool ' + id, `document.querySelector("#tools-dock")?.dataset.tool === "${id}"`);

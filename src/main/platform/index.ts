@@ -14,6 +14,7 @@ import { BaseWindow, BrowserWindow, clipboard, dialog, Menu, screen, session, we
 import type { DownloadItem, Input, MenuItemConstructorOptions, OnBeforeRequestListenerDetails, Rectangle, Session,
   WebContents, WebFrameMain, WebPreferences, WindowOpenHandlerResponse } from 'electron';
 import { ExtensionHub } from './extension-hub';
+import { localLabel } from '../../shared/local-ai-copy';
 import { ExtensionContextMenu, matchExtensionUrl } from './extension-context-menu';
 import type { CompatCaller, CompatSidePanelPortSender } from './extension-context-menu';
 import { ExtensionSidePanels } from './extension-side-panel';
@@ -31,6 +32,7 @@ import type { Arrangement, StoredTab, Workspace } from './workspaces';
 
 export interface BrowserContext {
   profileId: string;
+  localAiRestricted?: boolean;
   localeProfileId?: string;
   privateMode: boolean;
   window: BaseWindow;
@@ -576,6 +578,7 @@ class BrowserPlatform {
     return {
       profileId,
       localeProfileId: owner.localeProfileId,
+      localAiRestricted: privateMode || !!owner.guestMode || !!owner.switching || !!owner.tabs.find(tab => tab.id === owner.activeId)?.isolated,
       privateMode,
       window: owner.window,
       session,
@@ -1905,7 +1908,8 @@ class BrowserPlatform {
     this.guardContents(owner, contents, allow);
     contents.setWindowOpenHandler((details) => (extensionId ? { action: 'deny' } : this.popup(owner, tab, details)));
     contents.on('context-menu', (_event, params) => {
-      if (!owner.closed && tab.view?.getVisible()) this.contextMenu(owner, tab, params);
+      if (!owner.closed && tab.view?.getVisible()) void this.contextMenu(owner, tab, params)
+        .catch(() => console.warn('Context menu unavailable'));
     });
     contents.on('focus', () => {
       if (tab.id === owner.splitId && !owner.fullscreenId && view.getVisible()) {
@@ -2151,7 +2155,7 @@ class BrowserPlatform {
     if (!this.options.hiddenTestWindow) owner.window.setFullScreen(false);
   }
 
-  private contextMenu(owner: BrowserOwner, tab: Tab, params: Electron.ContextMenuParams) {
+  private async contextMenu(owner: BrowserOwner, tab: Tab, params: Electron.ContextMenuParams) {
     const contents = tab.view?.webContents;
     if (!contents || contents.isDestroyed()) return;
     const link = httpUrl(params.linkURL);
@@ -2228,6 +2232,23 @@ class BrowserPlatform {
           },
         },
       );
+    if (!owner.privateMode && !owner.guestMode && !tab.isolated && !params.isEditable &&
+        owner.activeId === tab.id && httpUrl(tab.url)) {
+      const profileId = owner.profileId;
+      const url = tab.url;
+      const valid = () => active() && !owner.switching && owner.profileId === profileId &&
+        owner.activeId === tab.id && tab.url === url && !tab.isolated;
+      const locale = await this.options.locale?.(profileId).catch(() => 'en-US') ?? 'en-US';
+      if (!valid()) return;
+      const selection = params.selectionText.trim().slice(0, 4001);
+      const tasks = selection ? ['Explain', 'Summarize', 'Rewrite', 'Translate', 'Ask about selection']
+        : ['Summarize', 'Key points', 'Ask about page'];
+      template.push({ label: localLabel(locale, 'Local AI') ?? 'Local AI',
+        submenu: tasks.map(task => ({ label: localLabel(locale, task) ?? task, click: () => {
+          if (valid()) this.options.notify(owner.shell.webContents, 'browser.command',
+            { command: 'local-ai-context', profileId, tabId: tab.id, task, selection });
+        } })) });
+    }
     if (!owner.privateMode && !tab.isolated) {
       const items = this.extensionMenus.menuItems(owner.session, contents, params);
       if (items.length) {

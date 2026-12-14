@@ -3,6 +3,7 @@ import { app, type OnBeforeRequestListenerDetails, type Session } from 'electron
 import { freemem, totalmem } from 'node:os';
 import { createPrivacyShield } from '../privacy-shield.js';
 import type { Settings } from '../../shared/bilgeulak';
+import { AiService } from './ai.js';
 import { BrowserDataStore } from './data-store.js';
 import { CredentialService } from './credentials.js';
 import { DownloadService, type ServiceContext } from './downloads.js';
@@ -28,11 +29,13 @@ export function createServices(options: ServicesOptions) {
   const credentials = new CredentialService(options.dataRoot, data, options.notify, options.credentialLocale, options.credentialConsent);
   const extensionLibrary = new ExtensionLibrary(data);
   const research = new ResearchService(data);
-  const workspace = new ResearchWorkspaceService(data, async () => { throw Error('Legacy AI unavailable'); },
+  const ai = new AiService(options.dataRoot, options.assetRoot, data, options.notify);
+  const workspace = new ResearchWorkspaceService(data, (owner, input) => ai.handle(owner, 'run', input),
     profile => options.notify(profile, 'research.state', {}));
   const privacy = createPrivacyShield({ nativeRoot: options.assetRoot, rulesFile: options.filterRulesPath, dataRoot: options.dataRoot });
   let closed = false;
   return {
+    releaseLocalAi: (windowId: number) => ai.releaseWindow(windowId),
     bilgeulakSettings(profile:string, value?:Settings) {
       if (closed) throw Error('Browser closed');
       const key = 'bilgeulak.v1.settings';
@@ -68,8 +71,12 @@ export function createServices(options: ServicesOptions) {
         return input.text;
       }
       if (service === 'downloads') return downloads.handle(owner, command, input);
-      if (service === 'ai' || (action === 'research.workspace' && ['preview','approve'].includes(String(input.op))))
-        throw Error('Legacy AI unavailable');
+      if (service === 'ai') {
+        if (command === 'apply' || (command === 'run' && ['control', 'tabs', 'bookmarks'].includes(String(input.task)))) {
+          throw new Error('Use Sapifortis Bilgeulak for browser commands.');
+        }
+        return ai.handle(owner, command, input);
+      }
       if (service === 'library') {
         const result = await library.handle(owner, command, input, context);
         if (!owner.privateMode && result && ['clearHistory', 'removeHistory', 'restore', 'rollback'].includes(command)) {
@@ -91,6 +98,7 @@ export function createServices(options: ServicesOptions) {
       }
       if (service === 'resources' && command === 'status') {
         const freeBytes = freemem();
+        if (freeBytes < 768 * 1024 * 1024) ai.pressure();
         return { policy: 'automatic', freeBytes, totalBytes: totalmem(),
           processes: app.getAppMetrics().map(({ pid, type, memory, cpu }) => ({
             pid, type, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes, cpuPercent: cpu.percentCPUUsage,
@@ -101,6 +109,7 @@ export function createServices(options: ServicesOptions) {
     dispose() {
       if (closed) return;
       closed = true;
+      ai.dispose();
       downloads.dispose();
       research.dispose();
       credentials.dispose();

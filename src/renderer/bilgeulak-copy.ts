@@ -16,9 +16,9 @@ const labels: Record<string, [string, string]> = {
   "Agent Control manages pairing and permissions. An external client can use network services.": [
     "Eşleştirme ve izinler Ajan Denetimi’nden yönetilir. Harici istemci ağ hizmetleri kullanabilir.",
     "Parkoppling och behörigheter hanteras i Agentkontroll. En extern klient kan använda nätverkstjänster."],
-  "The Nano LLM is unavailable. This pilot uses fixed command patterns and local Help articles.": [
-    "Nano LLM kullanılamıyor. Bu pilot sürüm belirli komut kalıplarını ve yerel yardım makalelerini kullanır.",
-    "Nano LLM är inte tillgänglig. Den här pilotversionen använder fasta kommandomönster och lokala hjälpartiklar."],
+  "The Bilgeulak model is unavailable. This pilot uses fixed command patterns and local Help articles.": [
+    "Bilgeulak modeli kullanılamıyor. Bu pilot sürüm belirli komut kalıplarını ve yerel yardım makalelerini kullanır.",
+    "Bilgeulak-modellen är inte tillgänglig. Den här pilotversionen använder fasta kommandomönster och lokala hjälpartiklar."],
   "Requests stay on this device. Review each proposed change before you approve it.": [
     "İstekler bu cihazda kalır. Onaylamadan önce önerilen her değişikliği inceleyin.",
     "Förfrågningarna stannar på den här enheten. Granska varje föreslagen ändring innan du godkänner den."],
@@ -72,7 +72,7 @@ const labels: Record<string, [string, string]> = {
     "Doğrulanmış makale bulunamadı. Yardım merkezinde arama yapmayı deneyin.", "Ingen verifierad artikel hittades. Försök att söka i hjälpcentret."],
   "Sapifortis Bilgeulak is off.": ["Sapifortis Bilgeulak kapalı.", "Sapifortis Bilgeulak är avstängd."],
   "Cannot load Sapifortis Bilgeulak.": ["Sapifortis Bilgeulak yüklenemiyor.", "Det går inte att läsa in Sapifortis Bilgeulak."],
-  "The Nano LLM is unavailable.": ["Nano LLM kullanılamıyor.", "Nano LLM är inte tillgänglig."],
+  "The Bilgeulak model is unavailable.": ["Bilgeulak modeli kullanılamıyor.", "Bilgeulak-modellen är inte tillgänglig."],
   "Could not save these settings.": ["Bu ayarlar kaydedilemedi.", "Det gick inte att spara inställningarna."],
 };
 

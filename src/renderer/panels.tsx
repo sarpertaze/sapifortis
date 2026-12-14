@@ -1,6 +1,7 @@
 import { Disclosure } from "./disclosure";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Inspection, Security } from "./security";
+import { ModelHub } from "./local-ai";
 import { BilgeulakSettings, Research } from "./ai";
 import { BookmarkTransfer, BrowserDataTransfer } from "./browser-transfer";
 import { CredentialSettings } from "./credential-settings";
@@ -107,6 +108,7 @@ export function Settings({
             onChange={(event) => change({ homeMode: event.currentTarget.value as Preferences["homeMode"] })}>
             <option value="terminal">{t("Terminal OS")}</option>
             <option value="search">{t("Web Search")}</option>
+            <option value="local-ai">{t("Local AI")}</option>
             <option value="ai">{t("Sapifortis Bilgeulak")}</option>
           </select></Field>
           <Field label={t("Widget columns")}><select id="settings-home-columns" value={homeLayout.columns} disabled={prefs.minimalHome}
@@ -174,6 +176,9 @@ export function Settings({
       <BilgeulakSettings />
       <Research open={open} />
     </> },
+  { ...settingsSections.localAI,
+    content: state.privateMode || state.guestMode || state.tabs.some(tab => tab.id === state.activeId && tab.isolated)
+      ? privateNotice : <ModelHub open={open} /> },
   { ...settingsSections.library,
     content: state.privateMode ? privateNotice : <>
     <Disclosure className="settings-card" title={t("Bookmarks")}>

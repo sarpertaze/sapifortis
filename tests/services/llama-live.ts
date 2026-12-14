@@ -3,14 +3,15 @@ import { mkdtemp, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { diskSha256, LlamaWorker } from '../../src/main/services/llama-worker.js';
-import { OFFICIAL_MODELS } from '../../src/main/services/model-registry.js';
 import { interpretNano, nanoMessages, nanoSchema, validateNanoOutput } from '../../src/main/services/nano-proposal.js';
 
 const modelPath = process.argv[2];
 const vulkan = process.argv.includes('--vulkan');
 assert.ok(modelPath, 'Pass the path to the pinned Nano fixture.');
 const root = await mkdtemp(path.join(tmpdir(), 'sapifortis-worker-test-'));
-const pin = OFFICIAL_MODELS.find((model) => model.id === 'nano')!;
+// Historical worker fixture only. This is not a selectable browser model.
+const pin = { filename: 'LFM2.5-230M-QAD-Q4_0.gguf', bytes: 149081056, context: 1024,
+  sha256: 'e75f83268de11b2a1bcfab5f3b5c5c0c97569ddbbc0990aad88437e45b8ba292' };
 assert.equal(await diskSha256(modelPath), pin.sha256);
 const worker = new LlamaWorker(path.resolve('.cache/native/llama'), root,
   vulkan ? path.resolve('.cache/native/llama-vulkan') : undefined);

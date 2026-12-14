@@ -87,6 +87,7 @@ const modes: Array<{ id: HomeMode; name: string; icon: IconName }> = [
   { id: "terminal", name: "Terminal OS", icon: "terminal" },
   { id: "search", name: "Web Search", icon: "search" },
   { id: "ai", name: "Sapifortis Bilgeulak", icon: "orbital" },
+  { id: "local-ai", name: "Local AI", icon: "ai-core" },
 ];
 
 type Update = (values: Partial<Preferences>) => Promise<void>;
@@ -136,10 +137,10 @@ function useWidgetGrid(layoutKey: string) {
 }
 
 export function Home({
-  prefs, theme, update, openPanel, ai, onSearch, showError, profile, privateMode,
+  prefs, theme, update, openPanel, ai, localAi, onSearch, showError, profile, privateMode,
 }: {
   prefs: Preferences; theme: Theme; update: Update; openPanel: (panel: Panel) => void;
-  profile: string; privateMode: boolean; ai: ReactNode; onSearch: (query: string, newTab: boolean) => Promise<void>; showError: (error: string) => void;
+  profile: string; privateMode: boolean; ai: ReactNode; localAi: ReactNode; onSearch: (query: string, newTab: boolean) => Promise<void>; showError: (error: string) => void;
 }) {
   const { t, locale } = useLocale();
   const [query, setQuery] = useState("");
@@ -148,7 +149,7 @@ export function Home({
   const history = useRef<string[]>([]);
   const position = useRef(0);
   const draft = useRef("");
-  const mode = prefs.minimalHome || (privateMode && prefs.homeMode === "ai") ? "search" : prefs.homeMode;
+  const mode = prefs.minimalHome || (privateMode && (prefs.homeMode === "ai" || prefs.homeMode === "local-ai")) ? "search" : prefs.homeMode;
   const layout = prefs.homeLayout ?? DEFAULT_LAYOUT;
   const order = [...new Set(layout.order)];
   const visible = order.filter((id) => !layout.hidden.includes(id)).slice(0, widgetLimit);
@@ -211,10 +212,10 @@ export function Home({
         <h1>Sapifortis</h1>
         {!prefs.minimalHome && <p className="motto" lang="la">Sapientia <span>·</span> Vis <span>·</span> Libertas</p>}
         {!prefs.minimalHome && <div className="home-modes" role="group" aria-label={t("Home")}>
-          {modes.filter(({ id }) => !privateMode || id !== "ai").map(({ id, name, icon }) => <button key={id} type="button" data-active={mode === id}
+          {modes.filter(({ id }) => !privateMode || (id !== "ai" && id !== "local-ai")).map(({ id, name, icon }) => <button key={id} type="button" data-active={mode === id}
             aria-pressed={mode === id} onClick={() => change({ homeMode: id })}><Icon name={icon} />{t(name)}</button>)}
         </div>}
-        {mode === "ai" ? ai : <div className={`home-composer ${mode}`}>
+        {mode === "local-ai" ? localAi : mode === "ai" ? ai : <div className={`home-composer ${mode}`}>
           {mode === "terminal" && <div className="terminal-caption"><Icon name="terminal" />{t("Terminal OS")}</div>}
           <form onSubmit={(event) => { void submit(event).catch((error: unknown) => setMessage(t(errorText(error)))); }}>
             <div className="home-input-row">

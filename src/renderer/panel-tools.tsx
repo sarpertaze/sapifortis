@@ -5,6 +5,7 @@ import { IconButton, useLocale, type IconName } from "./ui";
 export const panelNames: Record<Panel, string> = {
   settings: "Settings", languages: "Language Manager", history: "History", bookmarks: "Bookmarks",
   downloads: "Downloads", extensions: "Extension Hub", ai: "Sapifortis Bilgeulak", "ai-models": "Sapifortis Bilgeulak settings",
+  "local-ai": "Local AI", "local-models": "Local Models",
   help: "Help Center", reader: "Reader", pdf: "PDF Studio", privacy: "Privacy Shield", workspaces: "Workspaces",
   tabs: "Tabs", resources: "Resources", research: "Source research", profiles: "Profiles",
   recovery: "Session recovery", commands: "Search the browser",
@@ -12,10 +13,11 @@ export const panelNames: Record<Panel, string> = {
 export const panelIcons: Record<Panel, IconName> = {
   settings: "settings", languages: "languages", history: "history", bookmarks: "bookmark", downloads: "download",
   extensions: "extensions", ai: "orbital", "ai-models": "model-hub", help: "molecule", reader: "reader", pdf: "pdf",
+  "local-ai": "ai-core", "local-models": "model-hub",
   privacy: "shield", workspaces: "workspace", tabs: "tabs", resources: "memory", research: "search", profiles: "workspace",
   recovery: "history", commands: "search",
 };
-export const regularPanels = new Set<Panel>(["ai", "ai-models", "research", "history", "extensions", "workspaces", "profiles", "recovery"]);
+export const regularPanels = new Set<Panel>(["ai", "ai-models", "local-ai", "local-models", "research", "history", "extensions", "workspaces", "profiles", "recovery"]);
 
 export const dockTools = [
   { id: "bookmarks", label: "Bookmarks", icon: "bookmark" },
@@ -24,6 +26,7 @@ export const dockTools = [
   { id: "notes", label: "Notes", icon: "reader" },
   { id: "translation", label: "Translation", icon: "languages" },
   { id: "ai", label: "Sapifortis Bilgeulak", icon: "orbital" },
+  { id: "local-ai", label: "Local AI", icon: "ai-core" },
   { id: "sources", label: "Research sources", icon: "search" },
   { id: "tabs", label: "Tab list", icon: "tabs" },
 ] as const;

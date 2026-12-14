@@ -6,6 +6,7 @@ import { call, type PdfContent } from './api';
 import { localizedSearch } from './logic';
 import { ErrorLine, errorText, useLocale } from './ui';
 import { change, fitText, originalOrder, rotate, sheets, startEdition, step, type Mark, type Sheet, type WriteRequest } from './pdf-model';
+import { prepareContext } from './local-context';
 import { Paper, Thumbnail, type Tool } from './pdf-view';
 import { PdfButton, PdfIcon } from './pdf-tools';
 import './pdf-studio.css';
@@ -73,7 +74,7 @@ async function exportBytes(files: Source[], pages: Sheet[]) {
   } finally { worker.terminate(); }
 }
 
-export function PdfStudio({ actions }: { actions: RefObject<PdfActions | null> }) {
+export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions | null>; localAi?: React.ReactNode }) {
   const { t, locale } = useLocale();
   const sources = useRef<Source[]>([]);
   const [history, setHistory] = useState(() => startEdition([]));
@@ -91,6 +92,7 @@ export function PdfStudio({ actions }: { actions: RefObject<PdfActions | null> }
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
+  const [assistant, setAssistant] = useState(false);
   const [find, setFind] = useState(false);
   const [rail, setRail] = useState(true);
   const [printing, setPrinting] = useState(false);
@@ -268,12 +270,35 @@ export function PdfStudio({ actions }: { actions: RefObject<PdfActions | null> }
     <ErrorLine error={t(error)} />
   </div>;
 
+  async function draftDocument() {
+    // Sample each page within the local prompt budget and mark excerpts explicitly.
+    setBusy(true);
+    const selected = pages.length > 64 ? Array.from({length: 64}, (_, n) =>
+      pages[Math.round(n * (pages.length - 1) / 63)]) : pages;
+    const budget = Math.floor(3400 / selected.length);
+    let partial = selected.length !== pages.length;
+    const parts: string[] = [];
+    try {
+      for (const item of selected) {
+        const page = await sources.current[item.source].pdf.getPage(item.page + 1);
+        const content = await page.getTextContent();
+        const value = content.items.map(part => 'str' in part ? part.str : '').join(' ').trim();
+        partial ||= value.length > budget;
+        parts.push(value.slice(0, budget));
+      }
+      if (!parts.join('').trim()) setError('No extractable text on this page.');
+      else if (paper.current) prepareContext(t, 'Summarize', parts.join('\n'), partial);
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+
   const currentLabel = t('Page {current} of {total}', { current: index + 1, total: pages.length });
   return <div className={`pdf-studio${printing ? ' print-current-pdf' : ''}`} aria-busy={busy}>
     <div className="pdf-file">
       <PdfButton icon="folder" label="Choose PDF" onClick={() => void chooseFile()} disabled={busy} />
       <strong title={first.name} dir="auto">{first.name}</strong>
       {dirty && <small className="pdf-dirty">{t('Unsaved changes')}</small>}
+      {localAi && <button type="button" aria-pressed={assistant} onClick={() => setAssistant(!assistant)}>{t('Local AI')}</button>}
       <PdfButton icon="find" label="Find in page" aria-pressed={find} onClick={() => setFind(!find)} />
       <PdfButton icon="print" label="Print current page" disabled={busy || !ready} onClick={() => setPrinting(true)} />
       <PdfButton icon="save" label="Save a copy" show className="primary" disabled={busy} onClick={() => void save()} />
@@ -325,11 +350,28 @@ export function PdfStudio({ actions }: { actions: RefObject<PdfActions | null> }
           zoom={zoom} controls={{ bounds, tool, selected, select, update: put, color: ink, size, labelText: label, warn: setError }}
           onText={setText} onReady={setReady} onError={setError} />
       </div>
+      {localAi && assistant && <aside className="pdf-local" aria-label={t('Local AI')}>
+        <div className="form-row">
+          <button type="button" disabled={busy} onClick={() => void draftDocument()}>{t('Summarize PDF')}</button>
+          <button type="button" disabled={!currentText.trim() || busy} onClick={() =>
+            prepareContext(t, 'Ask about page', currentText)}>{t('Ask about page')}</button>
+        </div>
+        {localAi}
+      </aside>}
       {find && <aside className="pdf-find">
         <div><strong>{t('Text on this page')}</strong><PdfButton label="Close" icon="close" onClick={() => setFind(false)} /></div>
         <input autoFocus type="search" aria-label={t('Find in page')} placeholder={t('Find in page')}
           value={query} onChange={event => setQuery(event.currentTarget.value)} />
         {query && <output aria-live="polite">{t('{count} matches', { count: matches })}</output>}
+        {localAi && <button type="button" onMouseDown={event => event.preventDefault()} onClick={event => {
+          const range = window.getSelection();
+          const pre = event.currentTarget.nextElementSibling;
+          if (!range?.toString().trim() || !pre?.contains(range.anchorNode) || !pre.contains(range.focusNode)) {
+            setError('Select text on this page.'); return;
+          }
+          setError(''); setAssistant(true); setFind(false);
+          prepareContext(t, 'Explain', range.toString());
+        }}>{t('Explain selection')}</button>}
         <pre dir="auto">{currentText.trim() || t('No extractable text on this page.')}</pre>
       </aside>}
     </div>

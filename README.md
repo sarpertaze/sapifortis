@@ -25,6 +25,14 @@ Use **Reader Mode** for a long article and switch back to inspect the original l
 
 The browser has ten interface languages. English, Turkish and Swedish are built in, and the Full installer includes seven more interface packs for offline activation. Interface language, page translation and Bilgeulak commands have separate coverage.
 
+## Bring a page into a private conversation
+
+Open **Local AI** on a new tab or in the side panel. Start with a passage you want to understand. Select it, choose **Explain**, and add a question of your own. Sapifortis puts the text in an editable draft so you can decide what to send. In PDF Studio, try **Summarize PDF** and check the answer against the original. Long documents are sampled and marked as excerpts.
+
+Choose **Manage models** to review the license and download size, import a compatible GGUF file, or check available memory. **Light AI, Medium AI, Pro AI, Pro AI Q6_K and Ultra AI** are optional. Select one yourself, let Sapifortis choose from installed models, or ask for confirmation before switching. Medium AI supports PNG input with its matching projector.
+
+Once installed, models run on your computer using the CPU or a compatible Vulkan GPU. Saved conversations are encrypted by profile. Choose **Temporary chat** to keep a conversation out of history. You can also export a conversation to a readable Markdown file. Model searches and downloads use the network. Prompts stay on your device.
+
 ## Meet Bilgeulak v1.0
 
 Bilgeulak is a small local assistant for two jobs. It finds reviewed Sapifortis help and interprets supported browser commands. The browser checks a proposed action and shows a preview before you decide whether to proceed. For a first try, choose your input language and ask to open settings.
