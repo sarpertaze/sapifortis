@@ -8,4 +8,4 @@
 | protocol.json | 136 | `9f99386fb08b01d94361e53e09ccbd6b790223483566713c1964980118db3e3c` |
 | tokenizer.json | 1139009 | `299b32057e0b2f4713ecfd77913864081f127792ca1b52279097229065f9fdce` |
 
-[MIT license](../../docs/BILGEULAK-MIT-LICENSE.txt) for contributor-owned rights · [Model card](../../docs/BILGEULAK-MODEL-CARD.md) · [Training code](../../training/bilgeulak/) · [Third-party sources](../../docs/BILGEULAK-SOURCES.md) · [Historical translation credits](../../docs/BILGEULAK-TRANSLATION-CREDITS.md)
+[MIT license](../../docs/BILGEULAK-MIT-LICENSE.txt) for rights held by Sarper Hikmet Taze · [Model card](../../docs/BILGEULAK-MODEL-CARD.md) · [Training code](../../training/bilgeulak/) · [Third-party sources](../../docs/BILGEULAK-SOURCES.md) · [Historical translation credits](../../docs/BILGEULAK-TRANSLATION-CREDITS.md)

@@ -4,9 +4,9 @@ Bilgeulak is an English Nano LLM for local browser commands and help in Sapifort
 
 ## License and scope
 
-Copyright (c) 2026 Sapifortis contributors. The contributors grant the permissions in the [MIT License](BILGEULAK-MIT-LICENSE.txt) for their own model weights, including the Q4_K_M export identified below, training and inference code, model configurations, tokenizer and documentation, to the extent that they own the rights to those components. The license file reproduces the project MIT text unchanged.
+Copyright (c) 2026 Sarper Hikmet Taze. The copyright holder grants the permissions in the [MIT License](BILGEULAK-MIT-LICENSE.txt) for the model weights, including the Q4_K_M export identified below, training and inference code, model configurations, tokenizer and documentation, to the extent that he holds rights in those components. The license file reproduces the project MIT text unchanged.
 
-This grant covers only the contributors' rights. Third-party training materials, translations, libraries, runtimes and other external components retain their respective terms. This card grants no additional rights to distribute those materials. See the [source notices](BILGEULAK-SOURCES.md), [offline attribution index](Bilgeulak-sources-v1.zip) and [third-party notices](THIRD_PARTY_NOTICES.md).
+This grant covers only rights held by Sarper Hikmet Taze. Third-party training materials, translations, libraries, runtimes and other external components retain their respective terms. This card grants no additional rights to distribute those materials. See the [source notices](BILGEULAK-SOURCES.md), [offline attribution index](Bilgeulak-sources-v1.zip) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 The [model files](../models/bilgeulak-v1/) were evaluated locally. This publication does not certify third-party rights clearance or Windows installer signing. See the [translation credits](BILGEULAK-TRANSLATION-CREDITS.md) for unresolved historical attributions.
 

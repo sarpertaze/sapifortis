@@ -22,7 +22,7 @@ The [dataset card](https://huggingface.co/datasets/wikimedia/wikipedia) labels t
 
 **Books** — Authors and credited translators are listed alongside Project Gutenberg ebook links in `Books.txt`. Source selection from [Common Pile, filtered Project Gutenberg](https://huggingface.co/datasets/common-pile/project_gutenberg_filtered/tree/3cdf6879c807f4e4e063f2ceb23bc268d8c29ab7). See Nikhil Kandpal et al., [The Common Pile v0.1](https://arxiv.org/abs/2506.05209), 2025, and Jack W. Rae et al., [Compressive Transformers for Long-Range Sequence Modelling](https://arxiv.org/abs/1911.05507), 2019. English passages were selected, filtered, segmented and tokenized. [Project Gutenberg's copyright determinations](https://www.gutenberg.org/policy/permission.html) concern the United States. Missing translator credits do not establish original authorship or worldwide public domain status.
 
-**Sapifortis** — Copyright (c) 2026 Sapifortis contributors. English Help topics, local synthetic browser exercises, command and correction examples. The project MIT notice is reproduced in `Sapifortis-LICENSE.txt`. These credits do not extend that license to third-party source material.
+**Sapifortis** — Copyright (c) 2026 Sarper Hikmet Taze. English Help topics, local synthetic browser exercises, command and correction examples. The project MIT notice is reproduced in `Sapifortis-LICENSE.txt`. These credits do not extend that license to third-party source material.
 
 ## Türkçe kullanım notu
 
