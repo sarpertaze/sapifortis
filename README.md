@@ -1,37 +1,78 @@
+<p align="center"><img src="assets/branding/sapifortis-icon-128.png" width="88" alt="Sapifortis"></p>
+
 # Sapifortis Browser 1.2.0
 
-**Sapifortis is a Chromium-based browser for Windows 11 x64.** Keep a group of papers together, compare pages side by side, and save the passages you want to revisit. The browser combines everyday navigation with PDF editing, offline translation, and local command assistance.
+**A Windows browser for the work that starts after you find a page.**
 
-[Bilgeulak model files](models/bilgeulak-v1/) · [Build on Windows](docs/BUILD-WINDOWS.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md)
+A footnote sends you to a second paper. A chart in the appendix raises a question. By the time you find the answer, the most useful thing on your screen is a single sentence buried somewhere in twelve tabs.
 
-## Explore the browser
+Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
 
-- **Workspaces and tabs.** Choose horizontal or vertical tabs, pin frequent destinations, and use split view to compare two pages. The side panel keeps bookmarks, history, downloads, notes, translation, AI, sources, and tabs within reach.
-- **Research.** Save open articles, including PubMed and arXiv pages. Review available DOI and PMID identifiers, highlight passages, add notes, and generate a bibliography. Save selected sources and notes as a named research session.
-- **Reading and documents.** Use Reader Mode for long articles. Translate English to and from Turkish or Swedish offline. Open a local file in PDF Studio to annotate, reorder, or extract pages and save a new copy.
-- **Bilgeulak v1.0.** Ask for help or preview browser commands in English, Turkish, Swedish, French or Spanish. Review the affected tabs before confirming an action.
-- **Session recovery.** Select tabs from recent sessions, closed windows, or workspace history. Private and isolated tabs stay out of saved recovery records.
-- **Automatic performance management.** Inspect active, sleeping, and protected tabs under Resources. Keep a site active when a background connection matters.
+**[Download for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.0/Sapifortis-Full-Setup-1.2.0-x64.exe)** · [Verify your download](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.0) · [Build from source](docs/BUILD-WINDOWS.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md)
+
+The free, open-source Full installer includes **Bilgeulak v1.0**, the local command model, and offline translation data. The 1.2.0 installer is **unsigned**. Windows may display a warning. Check the SHA-256 on the release page before installing.
+
+## From a question to a bibliography
+
+1. **Make room for the comparison.** Put a project in its own workspace. Pin the pages you return to, choose a horizontal or vertical tab strip and open two pages side by side. Keep the original claim in view as you read the source.
+2. **Collect the evidence.** Open **Research workspace** from the command panel. Select the articles you want to keep, including PubMed and arXiv pages. Check any DOI or PMID the browser finds before you cite a paper.
+3. **Record why it matters.** Highlight a passage and add a note. A sentence like “The follow-up ended at six months” can save you a second trip through the methods section.
+4. **Return to the question.** Save selected sources and notes as a named research session. Generate a bibliography when you are ready to write and check the entries against the originals.
+
+## Read across pages, files and languages
+
+Use **Reader Mode** for a long article and switch back to inspect the original layout. Translate text offline between English and Turkish or Swedish. Open a local document in **PDF Studio** to search, highlight, add text, draw, rotate, reorder or extract pages. Save a separate copy to keep the source document intact.
+
+The browser has ten interface languages. English, Turkish and Swedish are built in, and the Full installer includes seven more interface packs for offline activation. Interface language, page translation and Bilgeulak commands have separate coverage.
+
+## Meet Bilgeulak v1.0
+
+Bilgeulak is a small local assistant for two jobs. It finds reviewed Sapifortis help and interprets supported browser commands. The browser checks a proposed action and shows a preview before you decide whether to proceed. For a first try, choose your input language and ask to open settings.
+
+| Input language | Try this |
+| --- | --- |
+| English | Open settings |
+| Turkish | Ayarları aç |
+| Swedish | Öppna inställningar |
+| French | Ouvre les paramètres. |
+| Spanish | Abre la configuración. |
+
+For a command such as **“Close other tabs”**, inspect which tabs would close and which would stay open. Cancel if the scope is wrong. Language interpretation can miss an exception. Bilgeulak is designed for browser tasks and has no general chat mode.
+
+<details>
+<summary>How the local model works</summary>
+
+The browser combines language-specific interpretation, offline translation and one English model. The 62,927,616-parameter model runs in a local worker using a 41.1 MB Q4_K_M file. The browser validates the proposal and retains control over execution. The Full installer already contains the weights.
+
+[Model files](models/bilgeulak-v1/) · [Architecture and evaluation](docs/BILGEULAK-MODEL-CARD.md) · [Training guide](docs/BILGEULAK-TRAINING.md) · [Source credits](docs/BILGEULAK-SOURCES.md)
+
+</details>
+
+## Keep a busy window manageable
+
+Use the side panel to switch between bookmarks, history, downloads, notes, translation, sources and open tabs. Under **Resources**, see which tabs are active, sleeping or protected. Choose **Keep this site active** for a dashboard that needs a continuous connection.
+
+**Session recovery** lets you choose tabs from recent sessions, closed windows and workspace history. Private and isolated tabs stay out of saved recovery records. A research session keeps selected evidence together, while session recovery helps you reopen pages.
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl + K` | Search tabs, bookmarks, history, settings, downloads, workspaces, and commands |
-| `Ctrl + Shift + A` | Find a tab by title, address, or group |
+| `Ctrl + K` | Search tabs, bookmarks, history, settings, downloads and commands |
+| `Ctrl + Shift + A` | Find a tab by title, address or group |
 | `Ctrl + Shift + T` | Reopen a recently closed tab |
 | `Ctrl + 1` through `Ctrl + 8` | Select a tab by position |
 | `Ctrl + 9` | Select the last tab |
 
-## Bilgeulak v1.0
+## Connect an agent with your approval
 
-The [model](models/bilgeulak-v1/) runs locally. The integrated Windows build packages the Q4_K_M weights, inference worker and offline translation files with the browser. The model proposes structured actions. The browser checks the scope and asks for confirmation. There is no general chat mode.
+**Agent Control** lets a compatible local client ask Sapifortis for access over the Model Context Protocol (MCP). Pair the client and review the requested access in the browser. Bilgeulak tools can look up help, interpret a command and preview its scope. For example, an agent can check how many tabs a proposed action would affect. A preview grants no permission to make the change.
 
-See the [model card](docs/BILGEULAK-MODEL-CARD.md), [training guide](docs/BILGEULAK-TRAINING.md), [source notices](docs/BILGEULAK-SOURCES.md) and [integrated build instructions](docs/BUILD-WINDOWS.md#package-the-windows-installer).
+The [MCP server](integration/mcp) and [plugin](integration/plugin) share a [catalog of 53 tools](src/shared/agent-catalog.ts). See the [pairing guide](docs/agent/SETUP.md) for setup and controls.
 
-## Agent Control and MCP
+## Privacy, security and builds
 
-Use the [Windows setup guide](docs/agent/SETUP.md) to pair Sapifortis with a local client. Build a matching plugin with `npm.cmd run package:plugin`.
+Local model inference and offline translation work on your computer. Visiting websites, requesting online metadata and refreshing connected widgets can contact external services. Read the [privacy policy](docs/PRIVACY.md), [security model](SECURITY.md) and [browser architecture](docs/ARCHITECTURE.md).
 
-The [MCP server](integration/mcp) and [plugin](integration/plugin) share a [catalog](src/shared/agent-catalog.ts) of 53 tools. Local access requires browser approval. Optional Bilgeulak tools support Help search and command previews.
+The [Windows build workflow](.github/workflows/windows-installer.yml) starts manually. It produces an unsigned installer by default. [Signing setup](docs/SIGNING-SETUP.md) describes the separate approval process.
 
 ## Run from source
 

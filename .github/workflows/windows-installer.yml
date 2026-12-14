@@ -1,0 +1,121 @@
+name: Windows installer
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Request SignPath signing for a reviewed, protected version tag
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      installer: ${{ steps.package.outputs.installer }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - name: Check release eligibility
+        if: inputs.sign
+        env:
+          ENABLED: ${{ vars.SIGNPATH_ENABLED }}
+        run: |
+          if ($env:ENABLED -cne 'true' -or $env:GITHUB_REPOSITORY -ne 'sarpertaze/sapifortis' -or
+              $env:GITHUB_REF_PROTECTED -ne 'true' -or $env:GITHUB_REF -cnotmatch '^refs/tags/v\d+\.\d+\.\d+$') {
+            throw 'Signing requires an enabled repository and a protected release tag'
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Test and build Sapifortis with Bilgeulak
+        id: package
+        run: ./scripts/ci-windows.ps1
+      - name: Upload only the unsigned installer
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.package.outputs.folder }}/${{ steps.package.outputs.installer }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Save verification evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checks-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ steps.package.outputs.folder }}/package-verification.json
+            ${{ steps.package.outputs.folder }}/installer-sha256.txt
+          retention-days: 7
+
+  sign:
+    if: inputs.sign && vars.SIGNPATH_ENABLED == 'true' && github.repository == 'sarpertaze/sapifortis' && github.ref_type == 'tag' && github.ref_protected
+    needs: build
+    environment: signpath-production
+    runs-on: windows-2025
+    timeout-minutes: 80
+    permissions:
+      contents: read
+      actions: read
+    env:
+      EXPECTED_NAME: ${{ needs.build.outputs.installer }}
+      CERT_SHA256: ${{ vars.SIGNPATH_CERT_SHA256 }}
+    steps:
+      - name: Check configuration
+        env:
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          CONFIG: ${{ vars.SIGNPATH_ARTIFACT_SLUG }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+          UNSIGNED: ${{ needs.build.outputs.sha256 }}
+        run: |
+          if (!$env:ORG -or !$env:PROJECT -or !$env:POLICY -or !$env:CONFIG -or
+              $env:ARTIFACT -notmatch '^\d+$' -or $env:CERT_SHA256 -notmatch '^[a-fA-F0-9]{64}$' -or
+              $env:EXPECTED_NAME -cne "Sapifortis-Full-Setup-$($env:GITHUB_REF_NAME.Substring(1))-x64.exe") {
+            throw 'Missing or inconsistent signing configuration'
+          }
+          Write-Output "Unsigned installer SHA-256 $env:UNSIGNED"
+      - name: Request manual SignPath approval
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Verify the returned Windows signature and certificate
+        run: |
+          $files = @(Get-ChildItem signed -File -Force -Recurse)
+          if ($files.Count -ne 1 -or $files[0].Name -cne $env:EXPECTED_NAME) { throw 'Unexpected signed output' }
+          $file = $files[0]
+          $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+          if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
+              !$signature.TimeStamperCertificate -or
+              $signature.SignerCertificate.GetCertHashString('SHA256') -ne $env:CERT_SHA256) {
+            throw 'Untrusted signer, invalid signature or missing timestamp'
+          }
+          $hash = (Get-FileHash $file.FullName).Hash.ToLowerInvariant()
+          "$hash  $($file.Name)" | Set-Content signed/SHA256SUMS.txt -Encoding ascii
+      - name: Retain verified output for release review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
