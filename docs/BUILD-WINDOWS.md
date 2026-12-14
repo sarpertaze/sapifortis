@@ -1,6 +1,6 @@
 # Build Sapifortis Full on Windows
 
-Use Windows 11 x64, Git, Node.js 24.14 or newer in the 24.x series, npm 11, Python 3.12 or later, PowerShell 7, Rust 1.94 or later with the MSVC x64 target, and Visual Studio Build Tools with the C++ x64 workload. Run the commands from the repository root.
+Use Windows 11 x64, Git, Node.js 24.14 or newer in the 24.x series, npm 11, Python 3.12 or later, PowerShell 7, Rust 1.94 or later with the MSVC x64 target, and Visual Studio Build Tools with the C++ x64 workload, MSVC 14.52 and Windows SDK 10.0.26100.0. The worker explicitly selects this SDK even when a newer SDK is installed. For historical releases, follow the instructions at the corresponding tag. Run the commands from the repository root.
 
 ## Install dependencies and prepare the runtime
 

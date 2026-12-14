@@ -21,7 +21,7 @@ $env:BILGE_BUILD_VARS = Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
 $env:BILGE_BUILD_SRC = Join-Path $PSScriptRoot 'worker.cpp'
 Push-Location $target
 try {
-    & cmd.exe /d /c 'call "%BILGE_BUILD_VARS%" >nul && cl /nologo /O2 /MT /std:c++17 /EHsc /W3 /guard:cf /Iheaders "%BILGE_BUILD_SRC%" /Febilgeulak-worker.exe /link /Brepro /DYNAMICBASE /NXCOMPAT psapi.lib'
+    & cmd.exe /d /c 'call "%BILGE_BUILD_VARS%" 10.0.26100.0 -vcvars_ver=14.52 >nul && set WindowsSDKVersion && set VCToolsVersion && cl /nologo /O2 /MT /std:c++17 /EHsc /W3 /guard:cf /Iheaders "%BILGE_BUILD_SRC%" /Febilgeulak-worker.exe /link /Brepro /DYNAMICBASE /NXCOMPAT psapi.lib'
     if ($LASTEXITCODE -ne 0) { throw "Native build failed ($LASTEXITCODE)" }
     Get-FileHash -LiteralPath 'bilgeulak-worker.exe'
 } finally {
