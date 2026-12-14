@@ -1,0 +1,65 @@
+/* Reserve shell space outside the native page view, including during approval. */
+.app-shell:has(> .agent-bar) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+.app-shell:has(> .agent-bar) > :is(.menu-layer, .panel-scrim:not(.settings-page)) {
+  grid-area: 1 / 1 / 4 / 2;
+}
+.agent-bar {
+  grid-area: 4 / 1;
+  z-index: 9;
+  border-block-start: 1px solid var(--line);
+  background: var(--shell);
+  font-size: .9rem;
+  min-inline-size: 0;
+}
+.agent-summary, .agent-brand, .agent-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-summary { padding: 5px 12px; }
+.agent-summary img, .agent-brand img { flex: none; object-fit: contain; }
+.agent-summary [role=status] {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  max-block-size: 3.6em;
+  overflow: auto;
+}
+.agent-summary strong, .agent-request strong { color: var(--accent); }
+.agent-summary .danger { border-color: var(--danger); }
+.agent-request {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: var(--panel);
+  border-block-start: var(--hairline);
+  max-block-size: calc(42dvb / var(--shell-zoom, 1));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.agent-request [role=alert] { flex: 1 1 360px; }
+.agent-request p:last-child, .agent-brand p { color: var(--muted); }
+.agent-actions { flex-wrap: wrap; }
+.agent-brand { font-size: 1.05rem; }
+.agent-settings, .agent-settings button, .agent-actions button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-inline-size: 0;
+}
+.agent-settings ul { margin: 0; padding-inline-start: 20px; max-block-size: 14rem; overflow: auto; }
+.agent-settings .agent-rules { padding-inline-start: 0; }
+.agent-rules li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 6px; gap: 8px; }
+.agent-rules li + li { border-block-start: var(--hairline); }
+.agent-rules li p:last-child { color: var(--muted); }
+.agent-bar { container: agent / inline-size; }
+@container agent (max-width: 440px) {
+  .agent-summary { gap: 5px; padding-inline: 6px; }
+  .agent-summary button { padding-inline: 6px; }
+  .agent-summary [role=status] { font-size: .88em; }
+  .agent-summary:has(+ .agent-request) [role=status] span:first-of-type { display: none; }
+}
+@media print { .agent-bar { display: none; } }

@@ -1,0 +1,9 @@
+{
+  "id": "bilgeulak-v1",
+  "version": "1.0",
+  "quantization": "Q4_K_M",
+  "bytes": 41083008,
+  "sha256": "51fd2cb8337095c01670cb4ec264bea12f79d1ecc1e4ede91f8ccaf13ce30040",
+  "checkpointSha256": "f58102fc16ae8da5551d3e32f52e16782a63e1fd9e0f255355f9bc76adc902e5",
+  "tokenizerSha256": "299b32057e0b2f4713ecfd77913864081f127792ca1b52279097229065f9fdce"
+}

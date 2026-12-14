@@ -1,0 +1,728 @@
+{
+  "kitSha256": "416a3fcad7c734dbce5fd225a7409a0dc30f8e6aff0e0605cf09c7c12ab58674",
+  "entries": [
+    {
+      "archivePath": "assets/backgrounds/matrix-classic-matrix.svg",
+      "bytes": 46834,
+      "role": "runtime-background",
+      "sha256": "c48eba8a714b6e7a18e063f914f4aec7e2ebd4e378029ad4c004059a59cfaa59",
+      "source": "sapifortis/assets/backgrounds/matrix-classic-matrix.svg",
+      "path": "assets/backgrounds/matrix-classic-matrix.svg"
+    },
+    {
+      "archivePath": "assets/backgrounds/midnight-intelligence-matrix.svg",
+      "bytes": 46834,
+      "role": "runtime-background",
+      "sha256": "6f1a7c992e40cc9578eec990f7a28be0153624170e99fdfb2ed6d318ca815c36",
+      "source": "sapifortis/assets/backgrounds/midnight-intelligence-matrix.svg",
+      "path": "assets/backgrounds/midnight-intelligence-matrix.svg"
+    },
+    {
+      "archivePath": "assets/backgrounds/nordic-light-matrix.svg",
+      "bytes": 46834,
+      "role": "runtime-background",
+      "sha256": "f4e091b939b63be99c9c96554e61ad32321f0a08a59980fb24da909e5f1bcab2",
+      "source": "sapifortis/assets/backgrounds/nordic-light-matrix.svg",
+      "path": "assets/backgrounds/nordic-light-matrix.svg"
+    },
+    {
+      "archivePath": "assets/backgrounds/silicon-black-matrix.svg",
+      "bytes": 46834,
+      "role": "runtime-background",
+      "sha256": "8256ee1c397533d6889c0b0dbb117973724d011a6c6a2b6d0551788c93504753",
+      "source": "sapifortis/assets/backgrounds/silicon-black-matrix.svg",
+      "path": "assets/backgrounds/silicon-black-matrix.svg"
+    },
+    {
+      "archivePath": "assets/branding/nsis-header.bmp",
+      "bytes": 25818,
+      "dimensions": [
+        150,
+        57
+      ],
+      "role": "branding-original",
+      "sha256": "82c0c681fcd7af54406b3ed0756904f8376e08f6b1f0fb17ddff16950caceb6b",
+      "source": "sapifortis/assets/branding/nsis-header.bmp",
+      "path": "assets/branding/nsis-header.bmp"
+    },
+    {
+      "archivePath": "assets/branding/nsis-orbit-frames.bmp",
+      "bytes": 3774006,
+      "dimensions": [
+        288,
+        4368
+      ],
+      "role": "branding-original",
+      "sha256": "d5d41e07d9232814f90fbcda94ac6300fbe7d4877c585805e97399c8d5e17622",
+      "source": "sapifortis/assets/branding/nsis-orbit-frames.bmp",
+      "path": "assets/branding/nsis-orbit-frames.bmp"
+    },
+    {
+      "archivePath": "assets/branding/nsis-sidebar-install.bmp",
+      "bytes": 154542,
+      "dimensions": [
+        164,
+        314
+      ],
+      "role": "branding-original",
+      "sha256": "fd751163850bfaa008bb417e849e57f7cc08401705d0de28a7131b63267c8667",
+      "source": "sapifortis/assets/branding/nsis-sidebar-install.bmp",
+      "path": "assets/branding/nsis-sidebar-install.bmp"
+    },
+    {
+      "archivePath": "assets/branding/nsis-sidebar-uninstall.bmp",
+      "bytes": 154542,
+      "dimensions": [
+        164,
+        314
+      ],
+      "role": "branding-original",
+      "sha256": "fd751163850bfaa008bb417e849e57f7cc08401705d0de28a7131b63267c8667",
+      "source": "sapifortis/assets/branding/nsis-sidebar-uninstall.bmp",
+      "path": "assets/branding/nsis-sidebar-uninstall.bmp"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-app-icon-1024.png",
+      "bytes": 240976,
+      "dimensions": [
+        1024,
+        1024
+      ],
+      "role": "branding-original",
+      "sha256": "2f386427dd6cbbd0eb6b14dd444e6ddce550c617eb8b566b97843f522ffcf1b9",
+      "source": "sapifortis/assets/branding/sapifortis-app-icon-1024.png",
+      "path": "assets/branding/sapifortis-app-icon-1024.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-128.png",
+      "bytes": 11938,
+      "dimensions": [
+        128,
+        128
+      ],
+      "role": "branding-original",
+      "sha256": "ed343e9b7addec8a1d5d471157e7811fd136884c960ea79d72f22eefc301d137",
+      "source": "sapifortis/assets/branding/sapifortis-icon-128.png",
+      "path": "assets/branding/sapifortis-icon-128.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-16.png",
+      "bytes": 742,
+      "dimensions": [
+        16,
+        16
+      ],
+      "role": "branding-original",
+      "sha256": "63695c4907cd3f8bf862fb8dc6f1274d0361d9b7d6ced9760aae1d2c504d08a9",
+      "source": "sapifortis/assets/branding/sapifortis-icon-16.png",
+      "path": "assets/branding/sapifortis-icon-16.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-24.png",
+      "bytes": 1229,
+      "dimensions": [
+        24,
+        24
+      ],
+      "role": "branding-original",
+      "sha256": "148375c54fad1d3308b28ad038f8d7cf90d0ecc91625da526770fa499cd05d76",
+      "source": "sapifortis/assets/branding/sapifortis-icon-24.png",
+      "path": "assets/branding/sapifortis-icon-24.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-256.png",
+      "bytes": 32191,
+      "dimensions": [
+        256,
+        256
+      ],
+      "role": "branding-original",
+      "sha256": "04d7bfc72e2a6b8af7e9aec78ab6a998f031e458e2ec5a94bf2527a8a5b4d18e",
+      "source": "sapifortis/assets/branding/sapifortis-icon-256.png",
+      "path": "assets/branding/sapifortis-icon-256.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-32.png",
+      "bytes": 1823,
+      "dimensions": [
+        32,
+        32
+      ],
+      "role": "branding-original",
+      "sha256": "c1fab2eb8775efc103f1987123599f1c07e5ef3891d6f41a40f9ff7039339654",
+      "source": "sapifortis/assets/branding/sapifortis-icon-32.png",
+      "path": "assets/branding/sapifortis-icon-32.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-48.png",
+      "bytes": 3137,
+      "dimensions": [
+        48,
+        48
+      ],
+      "role": "branding-original",
+      "sha256": "3e3133cfde52be2c81eb32102c12c51523801a57b54d7b03dcc6c341a70a8358",
+      "source": "sapifortis/assets/branding/sapifortis-icon-48.png",
+      "path": "assets/branding/sapifortis-icon-48.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-512.png",
+      "bytes": 90437,
+      "dimensions": [
+        512,
+        512
+      ],
+      "role": "branding-original",
+      "sha256": "980ac4f0a40204f5d12016b607944dba5017a52b2442ac489e159a66214fa9f9",
+      "source": "sapifortis/assets/branding/sapifortis-icon-512.png",
+      "path": "assets/branding/sapifortis-icon-512.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-icon-64.png",
+      "bytes": 4656,
+      "dimensions": [
+        64,
+        64
+      ],
+      "role": "branding-original",
+      "sha256": "1d092399e80cd87c59da331af0c247155a2927b7719f9b2fbe9938d5413dd8d6",
+      "source": "sapifortis/assets/branding/sapifortis-icon-64.png",
+      "path": "assets/branding/sapifortis-icon-64.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo-light.svg",
+      "bytes": 13169,
+      "role": "branding-original",
+      "sha256": "e2544f7570d68d68aebed8d03d5704beb070c7af61294ad10d280b834b4685d3",
+      "source": "sapifortis/assets/branding/sapifortis-logo-light.svg",
+      "path": "assets/branding/sapifortis-logo-light.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo-master.png",
+      "bytes": 1268680,
+      "dimensions": [
+        1254,
+        1254
+      ],
+      "role": "branding-original",
+      "sha256": "9e373ccf891a53e8b0c7e8454f2b1757a529ac113459617089c221be5a3031d0",
+      "source": "sapifortis/assets/branding/sapifortis-logo-master.png",
+      "path": "assets/branding/sapifortis-logo-master.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo-matrix.svg",
+      "bytes": 13169,
+      "role": "branding-original",
+      "sha256": "52fecc001e5f13a767a52e925715193cf56e95721045ab68ffe8575d3f28c5cd",
+      "source": "sapifortis/assets/branding/sapifortis-logo-matrix.svg",
+      "path": "assets/branding/sapifortis-logo-matrix.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo-monochrome-dark.svg",
+      "bytes": 13169,
+      "role": "branding-original",
+      "sha256": "becff09d5382b86bf60ce6b6282c6d7a00e08e6e306da2bca8b5a1b47988a1d5",
+      "source": "sapifortis/assets/branding/sapifortis-logo-monochrome-dark.svg",
+      "path": "assets/branding/sapifortis-logo-monochrome-dark.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo-monochrome-light.svg",
+      "bytes": 13169,
+      "role": "branding-original",
+      "sha256": "acf25f35ff3c3d9887a65fa0ed6b9f9d97dac279e5bc95e0983b50c5d6d064fa",
+      "source": "sapifortis/assets/branding/sapifortis-logo-monochrome-light.svg",
+      "path": "assets/branding/sapifortis-logo-monochrome-light.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo-silicon.svg",
+      "bytes": 13169,
+      "role": "branding-original",
+      "sha256": "e44959db6a756cab56fb6cd39dbce9e89de6945847b21986e65afa36f436eef5",
+      "source": "sapifortis/assets/branding/sapifortis-logo-silicon.svg",
+      "path": "assets/branding/sapifortis-logo-silicon.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo-transparent.png",
+      "bytes": 201749,
+      "dimensions": [
+        786,
+        865
+      ],
+      "role": "branding-original",
+      "sha256": "d13262ac935cadb0fc6e5f78ab077beb58430c2f133c823beb0176448fd525bf",
+      "source": "sapifortis/assets/branding/sapifortis-logo-transparent.png",
+      "path": "assets/branding/sapifortis-logo-transparent.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-logo.svg",
+      "bytes": 13169,
+      "role": "branding-original",
+      "sha256": "ba1e5e0b7b966235ed243fead0c011398dffc5b2db024bdf98ac3fffad1fea55",
+      "source": "sapifortis/assets/branding/sapifortis-logo.svg",
+      "path": "assets/branding/sapifortis-logo.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-symbol-light.svg",
+      "bytes": 6863,
+      "role": "branding-original",
+      "sha256": "7894565eaffd4831b43137eca470461585e8cc1d6983833517c77282a9b8a6f7",
+      "source": "sapifortis/assets/branding/sapifortis-symbol-light.svg",
+      "path": "assets/branding/sapifortis-symbol-light.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-symbol-matrix.svg",
+      "bytes": 6863,
+      "role": "branding-original",
+      "sha256": "80fa22ed730773ce374f2b362341f2f030874504ddfaf2fc145d319502d64ab2",
+      "source": "sapifortis/assets/branding/sapifortis-symbol-matrix.svg",
+      "path": "assets/branding/sapifortis-symbol-matrix.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-symbol-monochrome-dark.svg",
+      "bytes": 6863,
+      "role": "branding-original",
+      "sha256": "9da29cc26226a545da25f3af0fda567e2b8bb6273a885182c6dc25f5301501e3",
+      "source": "sapifortis/assets/branding/sapifortis-symbol-monochrome-dark.svg",
+      "path": "assets/branding/sapifortis-symbol-monochrome-dark.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-symbol-monochrome-light.svg",
+      "bytes": 6863,
+      "role": "branding-original",
+      "sha256": "6056b110114e2d0897aeb9ebaa3bcb4ae0aa1290cc520b6e8244b12e9c50c64b",
+      "source": "sapifortis/assets/branding/sapifortis-symbol-monochrome-light.svg",
+      "path": "assets/branding/sapifortis-symbol-monochrome-light.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-symbol-silicon.svg",
+      "bytes": 6863,
+      "role": "branding-original",
+      "sha256": "1bb8e367f69c78d149f9847b6f213d4890c463fcc3fc5524b21ce90c18c236ad",
+      "source": "sapifortis/assets/branding/sapifortis-symbol-silicon.svg",
+      "path": "assets/branding/sapifortis-symbol-silicon.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-symbol-transparent.png",
+      "bytes": 135768,
+      "dimensions": [
+        483,
+        670
+      ],
+      "role": "branding-original",
+      "sha256": "0cca80c6bf2c72fb9921dc36ca9f7dc5aadd96486606d37222bb220d5a2c17c7",
+      "source": "sapifortis/assets/branding/sapifortis-symbol-transparent.png",
+      "path": "assets/branding/sapifortis-symbol-transparent.png"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis-symbol.svg",
+      "bytes": 6863,
+      "role": "branding-original",
+      "sha256": "9f6e53f07b5136a34036659787217e3e0b71bac765ff1a4a66653a907add8f55",
+      "source": "sapifortis/assets/branding/sapifortis-symbol.svg",
+      "path": "assets/branding/sapifortis-symbol.svg"
+    },
+    {
+      "archivePath": "assets/branding/sapifortis.ico",
+      "bytes": 55834,
+      "iconSizes": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256
+      ],
+      "role": "branding-original",
+      "sha256": "d0edf8eac05f78c074679d98e03c7654deae9d4eee0713146ffe4902add5ae65",
+      "source": "sapifortis/assets/branding/sapifortis.ico",
+      "path": "assets/branding/sapifortis.ico"
+    },
+    {
+      "archivePath": "assets/icons/ai-core.svg",
+      "bytes": 250,
+      "role": "runtime-icon",
+      "sha256": "3659afa6843c34c935d59f4584e0acf6c15a6c6513b5834245660624576c9057",
+      "source": "sapifortis/assets/icons/ai-core.svg",
+      "path": "assets/icons/ai-core.svg"
+    },
+    {
+      "archivePath": "assets/icons/back.svg",
+      "bytes": 220,
+      "role": "runtime-icon",
+      "sha256": "f9df91640c2c92213c1b58e4936b43f9c5ac23ec6be45f7300e7ab201601502e",
+      "source": "sapifortis/assets/icons/back.svg",
+      "path": "assets/icons/back.svg"
+    },
+    {
+      "archivePath": "assets/icons/bookmark.svg",
+      "bytes": 215,
+      "role": "runtime-icon",
+      "sha256": "58c7f63282b9bf4f325010af670e1612efdcd30ee872d01d28dfd90f7620fdca",
+      "source": "sapifortis/assets/icons/bookmark.svg",
+      "path": "assets/icons/bookmark.svg"
+    },
+    {
+      "archivePath": "assets/icons/close.svg",
+      "bytes": 219,
+      "role": "runtime-icon",
+      "sha256": "15b956c03133b5ca5f7ed2910b6800fd6159ec44d20e6bcf516a8c6160246891",
+      "source": "sapifortis/assets/icons/close.svg",
+      "path": "assets/icons/close.svg"
+    },
+    {
+      "archivePath": "assets/icons/devtools.svg",
+      "bytes": 261,
+      "role": "runtime-icon",
+      "sha256": "c83c5143a8124793e0a16251674dbecc0edf10b436b72564d7dbb9903fc3b6b2",
+      "source": "sapifortis/assets/icons/devtools.svg",
+      "path": "assets/icons/devtools.svg"
+    },
+    {
+      "archivePath": "assets/icons/download.svg",
+      "bytes": 232,
+      "role": "runtime-icon",
+      "sha256": "53d1100d59fd24afb4138d9f893375715f8c461cec6b2c6b17349a3e7259f60b",
+      "source": "sapifortis/assets/icons/download.svg",
+      "path": "assets/icons/download.svg"
+    },
+    {
+      "archivePath": "assets/icons/extensions.svg",
+      "bytes": 284,
+      "role": "runtime-icon",
+      "sha256": "1eb6fe6a6b6f02f58f25725b1d88f2d1504645edf750731081fda78dfd858e25",
+      "source": "sapifortis/assets/icons/extensions.svg",
+      "path": "assets/icons/extensions.svg"
+    },
+    {
+      "archivePath": "assets/icons/forward.svg",
+      "bytes": 222,
+      "role": "runtime-icon",
+      "sha256": "7dfc22e444e9e95c6eaf5db9a0da8be5f8d6a71643789c6148c91fbed88b950c",
+      "source": "sapifortis/assets/icons/forward.svg",
+      "path": "assets/icons/forward.svg"
+    },
+    {
+      "archivePath": "assets/icons/history.svg",
+      "bytes": 216,
+      "role": "runtime-icon",
+      "sha256": "e94dedd4b92899b9c67c45fd4a16c242feb08e93fc12d4d83f5fc4795a54a2b5",
+      "source": "sapifortis/assets/icons/history.svg",
+      "path": "assets/icons/history.svg"
+    },
+    {
+      "archivePath": "assets/icons/languages.svg",
+      "bytes": 263,
+      "role": "runtime-icon",
+      "sha256": "9d070292f14fb1abc772b93b8bf68d9faeac8d1115e334cf52dd3efc67bacf36",
+      "source": "sapifortis/assets/icons/languages.svg",
+      "path": "assets/icons/languages.svg"
+    },
+    {
+      "archivePath": "assets/icons/memory.svg",
+      "bytes": 258,
+      "role": "runtime-icon",
+      "sha256": "d18acb9e68d5ac9839cbcdc219f035bf37dcd2b203fef73b74e18a570ad2db07",
+      "source": "sapifortis/assets/icons/memory.svg",
+      "path": "assets/icons/memory.svg"
+    },
+    {
+      "archivePath": "assets/icons/model-hub.svg",
+      "bytes": 364,
+      "role": "runtime-icon",
+      "sha256": "cd4b0ea590b54a3c0b15d4f5c49279631bb68a791433b1155a8643e5e0fb03eb",
+      "source": "sapifortis/assets/icons/model-hub.svg",
+      "path": "assets/icons/model-hub.svg"
+    },
+    {
+      "archivePath": "assets/icons/molecule.svg",
+      "bytes": 376,
+      "role": "runtime-icon",
+      "sha256": "0cff244f6da29d94a9fe9f901fade54c6c66e8681e9de4d48f12fbce46fd03a2",
+      "source": "sapifortis/assets/icons/molecule.svg",
+      "path": "assets/icons/molecule.svg"
+    },
+    {
+      "archivePath": "assets/icons/more.svg",
+      "bytes": 328,
+      "role": "runtime-icon",
+      "sha256": "f911dab06824489b34bddf8d55259e8297541e9f50ff241a8449bd1409866fb0",
+      "source": "sapifortis/assets/icons/more.svg",
+      "path": "assets/icons/more.svg"
+    },
+    {
+      "archivePath": "assets/icons/new-tab.svg",
+      "bytes": 311,
+      "role": "runtime-icon",
+      "sha256": "e3ba2e5f71861fce78e41cda1256b193357c1d788f889e274a9d607418742d1a",
+      "source": "sapifortis/assets/icons/new-tab.svg",
+      "path": "assets/icons/new-tab.svg"
+    },
+    {
+      "archivePath": "assets/icons/new-window.svg",
+      "bytes": 290,
+      "role": "runtime-icon",
+      "sha256": "97457edea7f4a0267ffcaf44bc8850cd0176d6ac22e81219448c98d4d9b98a84",
+      "source": "sapifortis/assets/icons/new-window.svg",
+      "path": "assets/icons/new-window.svg"
+    },
+    {
+      "archivePath": "assets/icons/orbital.svg",
+      "bytes": 301,
+      "role": "runtime-icon",
+      "sha256": "a5a16678c76500582981bc24fc6527fcc49744b83bfd4bfc21a6f1ac0269c736",
+      "source": "sapifortis/assets/icons/orbital.svg",
+      "path": "assets/icons/orbital.svg"
+    },
+    {
+      "archivePath": "assets/icons/pdf.svg",
+      "bytes": 232,
+      "role": "runtime-icon",
+      "sha256": "20852a562003ae7a7b3bfee106268474a25bd3db931777fb6069f48054ca8c9a",
+      "source": "sapifortis/assets/icons/pdf.svg",
+      "path": "assets/icons/pdf.svg"
+    },
+    {
+      "archivePath": "assets/icons/plus.svg",
+      "bytes": 214,
+      "role": "runtime-icon",
+      "sha256": "ec1cf661e3d85780c505aa6eac303cf61a81f803b493b15c4f27b17e0def5dd9",
+      "source": "sapifortis/assets/icons/plus.svg",
+      "path": "assets/icons/plus.svg"
+    },
+    {
+      "archivePath": "assets/icons/private.svg",
+      "bytes": 258,
+      "role": "runtime-icon",
+      "sha256": "60cc4aa9a317632b4d73ebeaae5e7ff553623ccf36b8160fcd64a0451d42701e",
+      "source": "sapifortis/assets/icons/private.svg",
+      "path": "assets/icons/private.svg"
+    },
+    {
+      "archivePath": "assets/icons/reader.svg",
+      "bytes": 277,
+      "role": "runtime-icon",
+      "sha256": "11404fa743e8f5d866c0953bb8bcbd5d93a783d9db025242ee53cd1834dedad9",
+      "source": "sapifortis/assets/icons/reader.svg",
+      "path": "assets/icons/reader.svg"
+    },
+    {
+      "archivePath": "assets/icons/reload.svg",
+      "bytes": 239,
+      "role": "runtime-icon",
+      "sha256": "826fe857a188e25d5e7dcebc27ec3bd4c1bf0e8ff1b24ee0aee6f0ec7919a2a3",
+      "source": "sapifortis/assets/icons/reload.svg",
+      "path": "assets/icons/reload.svg"
+    },
+    {
+      "archivePath": "assets/icons/search.svg",
+      "bytes": 247,
+      "role": "runtime-icon",
+      "sha256": "39aee8920a5fefbcc65c3ef62f3775fae90beeb47dc05c3d05577833329c4087",
+      "source": "sapifortis/assets/icons/search.svg",
+      "path": "assets/icons/search.svg"
+    },
+    {
+      "archivePath": "assets/icons/settings.svg",
+      "bytes": 264,
+      "role": "runtime-icon",
+      "sha256": "72eb34e48929e457f8e8df3aba834cd1be8670185415fe154da0b7434469a36e",
+      "source": "sapifortis/assets/icons/settings.svg",
+      "path": "assets/icons/settings.svg"
+    },
+    {
+      "archivePath": "assets/icons/shield.svg",
+      "bytes": 286,
+      "role": "runtime-icon",
+      "sha256": "ec18962032e18cd7faac727f2f4e482f6a1cdd8989c9db637a08c63c2ec4d8ba",
+      "source": "sapifortis/assets/icons/shield.svg",
+      "path": "assets/icons/shield.svg"
+    },
+    {
+      "archivePath": "assets/icons/sidebar.svg",
+      "bytes": 234,
+      "role": "runtime-icon",
+      "sha256": "a5b671df39c246085c3e7d33e5562c39a9bdaf39751639303ac18d9fbe76044e",
+      "source": "sapifortis/assets/icons/sidebar.svg",
+      "path": "assets/icons/sidebar.svg"
+    },
+    {
+      "archivePath": "assets/icons/tabs.svg",
+      "bytes": 278,
+      "role": "runtime-icon",
+      "sha256": "7ce0373ac90600e57a6881375640f77720d54010f8e5b05befbe4f1e78aa47a9",
+      "source": "sapifortis/assets/icons/tabs.svg",
+      "path": "assets/icons/tabs.svg"
+    },
+    {
+      "archivePath": "assets/icons/terminal.svg",
+      "bytes": 219,
+      "role": "runtime-icon",
+      "sha256": "e61cdbe354a5e8f11c5a60a7c070edc1e6c4002dbe7b4f542fbea7568da90205",
+      "source": "sapifortis/assets/icons/terminal.svg",
+      "path": "assets/icons/terminal.svg"
+    },
+    {
+      "archivePath": "assets/icons/theme.svg",
+      "bytes": 360,
+      "role": "runtime-icon",
+      "sha256": "38fc2f68a89a7cdc52ae7f20da4e954a42cb97d294d77fd4881435fe2c5f4aa8",
+      "source": "sapifortis/assets/icons/theme.svg",
+      "path": "assets/icons/theme.svg"
+    },
+    {
+      "archivePath": "assets/icons/workspace.svg",
+      "bytes": 333,
+      "role": "runtime-icon",
+      "sha256": "a14970a1eaf6061cadd89da471c9f776b85cbd76b3857e07354980f265f0aadc",
+      "source": "sapifortis/assets/icons/workspace.svg",
+      "path": "assets/icons/workspace.svg"
+    },
+    {
+      "archivePath": "assets/languages/ar.json",
+      "bytes": 83642,
+      "role": "optional-ui-overlay",
+      "sha256": "412232dcd11c11abc84b9004e626d0b59e9edaad2e1ee633c7daaba1c7bcd599",
+      "source": "sapifortis/assets/languages/ar.json",
+      "path": "assets/languages/optional/ar.json"
+    },
+    {
+      "archivePath": "assets/languages/bergamot-artifacts.reference.json",
+      "bytes": 34353,
+      "role": "translation-artifact-metadata",
+      "sha256": "c453fbd740722ff363cfb0cbe1a40799b6280d1838f50ad8ab81a404d260e87d",
+      "source": "sapifortis/src/main/bergamot-artifacts.json",
+      "path": "assets/languages/bergamot-artifacts.reference.json"
+    },
+    {
+      "archivePath": "assets/languages/core/en-US.json",
+      "bytes": 101582,
+      "role": "core-ui-data-extract",
+      "sha256": "d9301dd2ff714eff7c1dd4b5d75bedd8541df46e7b502493d4660beab9ee2fac",
+      "source": [
+        "sapifortis/src/renderer/i18n.ts",
+        "sapifortis/src/renderer/home-ai-translations.ts",
+        "sapifortis/src/renderer/revision-translations.ts",
+        "sapifortis/src/main/messages.ts",
+        "sapifortis/src/main/ai/runtime-messages.ts",
+        "sapifortis/assets/branding/sapifortis-wizard.nsh",
+        "sapifortis/src/renderer/help/en.ts"
+      ],
+      "path": "assets/languages/core/en-US.json"
+    },
+    {
+      "archivePath": "assets/languages/core/help-routing.json",
+      "bytes": 7978,
+      "role": "help-data-extract",
+      "sha256": "0378ac8094176195ecea292ced291bb0f6d54c6c878b246779ed4236d5fecc3e",
+      "source": [
+        "sapifortis/src/shared/help.ts"
+      ],
+      "path": "assets/languages/core/help-routing.json"
+    },
+    {
+      "archivePath": "assets/languages/core/sv.json",
+      "bytes": 110005,
+      "role": "core-ui-data-extract",
+      "sha256": "e8a5acc29679f5fcba8fe2e66e2e3133315ecbcc0d02c199d7dfaa69532b4de6",
+      "source": [
+        "sapifortis/src/renderer/i18n.ts",
+        "sapifortis/src/renderer/home-ai-translations.ts",
+        "sapifortis/src/renderer/revision-translations.ts",
+        "sapifortis/src/main/messages.ts",
+        "sapifortis/src/main/ai/runtime-messages.ts",
+        "sapifortis/assets/branding/sapifortis-wizard.nsh",
+        "sapifortis/src/renderer/help/sv.ts"
+      ],
+      "path": "assets/languages/core/sv.json"
+    },
+    {
+      "archivePath": "assets/languages/core/tr.json",
+      "bytes": 109855,
+      "role": "core-ui-data-extract",
+      "sha256": "728bc1ee4719968dc1d882f42d920a5e9259a5a9bb2426f81d588a2b6f97b379",
+      "source": [
+        "sapifortis/src/renderer/i18n.ts",
+        "sapifortis/src/renderer/home-ai-translations.ts",
+        "sapifortis/src/renderer/revision-translations.ts",
+        "sapifortis/src/main/messages.ts",
+        "sapifortis/src/main/ai/runtime-messages.ts",
+        "sapifortis/assets/branding/sapifortis-wizard.nsh",
+        "sapifortis/src/renderer/help/tr.ts"
+      ],
+      "path": "assets/languages/core/tr.json"
+    },
+    {
+      "archivePath": "assets/languages/de.json",
+      "bytes": 70498,
+      "role": "optional-ui-overlay",
+      "sha256": "990e7609f74177c59216bdaf52a29f87e83331e887ccd29bbe921bffeca653be",
+      "source": "sapifortis/assets/languages/de.json",
+      "path": "assets/languages/optional/de.json"
+    },
+    {
+      "archivePath": "assets/languages/es.json",
+      "bytes": 70864,
+      "role": "optional-ui-overlay",
+      "sha256": "cff211cac94bf418b7736e7bf10e4b68d1aa77596c2ef19cd6f4d0b748118c4d",
+      "source": "sapifortis/assets/languages/es.json",
+      "path": "assets/languages/optional/es.json"
+    },
+    {
+      "archivePath": "assets/languages/fr.json",
+      "bytes": 72207,
+      "role": "optional-ui-overlay",
+      "sha256": "722a7660e8e0428eea35dfbf791d6069c5b05184424481c4f63d780cd101231f",
+      "source": "sapifortis/assets/languages/fr.json",
+      "path": "assets/languages/optional/fr.json"
+    },
+    {
+      "archivePath": "assets/languages/inventory.json",
+      "bytes": 955,
+      "role": "optional-ui-inventory",
+      "sha256": "c544209b1d8c7dc803e0ed9ea814abde220e4143d42457493d3d7c4b165b6b03",
+      "source": "sapifortis/assets/languages/inventory.json",
+      "path": "assets/languages/optional/inventory.json"
+    },
+    {
+      "archivePath": "assets/languages/pt-BR.json",
+      "bytes": 69318,
+      "role": "optional-ui-overlay",
+      "sha256": "a9133ae5f5d23668800ac9129811eb468b727905bcbcbb7d925f0b65463db271",
+      "source": "sapifortis/assets/languages/pt-BR.json",
+      "path": "assets/languages/optional/pt-BR.json"
+    },
+    {
+      "archivePath": "assets/languages/ru.json",
+      "bytes": 93313,
+      "role": "optional-ui-overlay",
+      "sha256": "da212155d2f67fec445cb6677e3c3bfc2da2650f48752404503a101ea185ef39",
+      "source": "sapifortis/assets/languages/ru.json",
+      "path": "assets/languages/optional/ru.json"
+    },
+    {
+      "archivePath": "assets/languages/zh-CN.json",
+      "bytes": 62480,
+      "role": "optional-ui-overlay",
+      "sha256": "a99e809a55cc12cb5d05412c302806bb9c12bd5f9613edd56bc79f5b6181aca8",
+      "source": "sapifortis/assets/languages/zh-CN.json",
+      "path": "assets/languages/optional/zh-CN.json"
+    },
+    {
+      "archivePath": "assets/reproducibility/sapifortis-network.reference.txt",
+      "bytes": 1111,
+      "role": "curated-filter-data",
+      "sha256": "c8e9b0d8017d7068ce559b52a25320ec3c2144ed9801335c6e908bf99a9553f5",
+      "source": "sapifortis/assets/filters/sapifortis-network.txt",
+      "path": "assets/reproducibility/sapifortis-network.reference.txt"
+    },
+    {
+      "archivePath": "assets/reproducibility/vulkan-bundle.reference.json",
+      "bytes": 1189,
+      "role": "ai-artifact-metadata",
+      "sha256": "56c2730ee9162e0bf5bfc5807394e0acc7a5fda8898c7107a0a92bc7813246cd",
+      "source": "sapifortis/src/main/ai/vulkan-bundle.json",
+      "path": "assets/reproducibility/vulkan-bundle.reference.json"
+    }
+  ]
+}

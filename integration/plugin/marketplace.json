@@ -1,0 +1,12 @@
+{
+  "name": "sapifortis-local",
+  "interface": { "displayName": "Sapifortis Local" },
+  "plugins": [
+    {
+      "name": "sapifortis-browser",
+      "source": { "source": "local", "path": "./plugins/sapifortis-browser" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

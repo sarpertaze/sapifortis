@@ -1,0 +1,2 @@
+--index-url https://download.pytorch.org/whl/cu132
+torch==2.15.0+cu132 --hash=sha256:7b54774dedca2a1147f1ae47451d9a8a7e88b80665fc505bf6a4f1f427d21e97

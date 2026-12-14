@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="review-token" content="__REVIEW_TOKEN__">
+<meta name="referrer" content="no-referrer">
+<title>Bilgeulak · Veri inceleme</title>
+<style>
+:root{color-scheme:light;--ink:#162c36;--sub:#486172;--line:#c9d9dc;--paper:white;--bg:#f2f6f6;--green:#07665e;--tint:#ddf4ec;--error:#a12624;--focus:#ac5100}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+main{width:min(1280px,94%);margin:2rem auto}
+header,.bar,.inline,.spread{display:flex;align-items:center;flex-wrap:wrap;gap:.7rem}
+header,.spread{justify-content:space-between}
+header{margin-bottom:1.4rem}
+h1,h2,p,fieldset,pre{margin:0}
+h1{font-size:clamp(1.5rem,4vw,2.1rem);letter-spacing:-.035em;line-height:1.2}
+h2{font-size:1.08rem}
+small,.hint,dt{color:var(--sub);font-size:.9rem}
+.eyebrow{font-weight:750;letter-spacing:.11em;color:var(--green);font-size:.8rem;margin-bottom:.35rem}
+.pill{padding:.25rem .7rem;border-radius:1rem;background:var(--bg);color:var(--sub);font-weight:600;font-size:.9rem}
+.good{background:var(--tint);color:var(--green)}
+.box{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:clamp(1rem,2.6vw,1.55rem);min-width:0}
+fieldset{border:none;padding:0;min-width:0}
+.bar{justify-content:space-between;padding:1rem 1.3rem}
+label,summary{font-weight:600}
+input,select,button{background:var(--paper);color:inherit;font:inherit;border:1px solid var(--line);border-radius:8px;padding:.52rem .78rem;min-height:44px;max-width:100%}
+button,summary,select,input[type=checkbox]{cursor:pointer}
+button{font-weight:600}
+button:hover:enabled{border-color:var(--green);background:var(--tint);color:var(--green)}
+button:disabled,fieldset:disabled{opacity:.58;cursor:default}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+#number{width:7.5rem}
+#reviewer,.decision button{width:100%}
+#reviewer{margin-top:.35rem}
+input[type=checkbox]{accent-color:var(--green);flex:none;width:1.25rem;height:1.25rem;min-height:0;margin:.25rem 0}
+.check{display:flex;align-items:flex-start;gap:.75rem;font-weight:400}
+.primary{background:var(--green);color:var(--paper);border-color:var(--green)}
+#notice{padding:.75rem .2rem;color:var(--sub);min-height:3.2rem}
+#notice.error{color:var(--error);font-weight:600}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,350px);gap:1.2rem;align-items:start}
+.stack{display:grid;gap:1rem;min-width:0}
+article,aside,.box,#notice{overflow-wrap:anywhere}
+.prose{font:1.1rem/1.7 Georgia,serif;white-space:pre-wrap;margin:1.25rem 0;unicode-bidi:plaintext}
+details{border-top:1px solid var(--line);padding:.85rem 0}
+pre,code{font: .88rem/1.6 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{background:var(--bg);padding:1rem;border-radius:8px;margin-top:.7rem}
+dl{margin:0;display:grid;gap:.3rem .65rem;grid-template-columns:auto minmax(0,1fr)}
+dd{margin:0}
+[hidden]{display:none!important}
+@media(max-width:880px){.layout{grid-template-columns:1fr}main{margin:1rem auto}.bar{padding:1rem}}
+@media(forced-colors:active){.pill{border:1px solid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="eyebrow">SAPIFORTIS / BİLGEULAK</div><h1>Veri inceleme</h1></div>
+<span class="pill good">Yerel oturum</span>
+</header>
+<form id="jump" autocomplete="off">
+<fieldset id="nav" class="box bar" aria-label="Kayıt seçimi">
+<div class="inline"><label for="kind">Veri kümesi</label>
+<select id="kind">
+<option value="corpus">Ön eğitim</option>
+<option value="holdout">Ayrılmış sınama</option>
+<option value="sft">Talimat eğitimi (SFT)</option>
+</select></div>
+<div class="inline"><label for="number">Satır</label>
+<input id="number" type="number" inputmode="numeric" min="1" step="1" value="1" required>
+<span id="total"></span><button type="submit">Git</button></div>
+<button type="button" id="flagged" hidden>İşaretli satıra git</button>
+<div class="inline"><button type="button" id="prev">← Önceki</button><button type="button" id="next">Sonraki →</button></div>
+</fieldset>
+</form>
+<div id="notice" role="status" aria-live="polite" aria-atomic="true">Kayıt yükleniyor…</div>
+<div id="content" class="layout" hidden>
+<article class="box" aria-labelledby="heading">
+<div class="spread"><h2 id="heading"></h2><span class="pill" id="badge"></span></div>
+<p id="meta" class="hint"></p>
+<p id="reasons" role="status" hidden></p>
+<div class="prose" id="text" lang="en" dir="auto"></div>
+<details id="targetSection" open><summary>Beklenen yanıt</summary><pre id="target" lang="en"></pre></details>
+<details id="contextSection"><summary>Bağlam ve alıntılar</summary><pre id="context" lang="en"></pre></details>
+<details><summary>Kayıt bilgileri</summary><pre id="info"></pre></details>
+</article>
+<aside class="stack" aria-label="İnceleme">
+<section class="box stack">
+<h2>Satır kararı</h2>
+<p id="history" class="hint"></p>
+<fieldset class="decision stack" id="controls" disabled>
+<label for="reviewer">İnceleyen kişi
+<input id="reviewer" maxlength="120" type="text" autocomplete="off" required placeholder="Adınız"></label>
+<label class="check"><input id="privacy" type="checkbox" autocomplete="off">
+<span>Bu kaydı inceledim ve kişisel veri içermediğini doğruladım.</span></label>
+<button type="button" class="primary" id="accept" disabled>Bu satırı kabul et</button>
+<button type="button" id="reject" disabled>Bu satırı dışarıda bırak</button>
+<p class="hint">Karar yalnızca gösterilen satıra kaydedilir. İncelemediğiniz satırı karar vermeden geçebilirsiniz.</p>
+</fieldset>
+</section>
+<section class="box stack">
+<div class="spread"><h2>Kaynak onayı</h2><span id="sourceBadge" class="pill"></span></div>
+<p id="owner" hidden>Bu sürüm için yerel eğitim izni kaydedildi. Kaynak hakları ve satır incelemesi ayrıca gösterilir.</p>
+<dl><dt>Kaynak</dt><dd id="source"></dd><dt>Lisans</dt><dd id="license"></dd><dt>Kanıt</dt><dd id="evidence"></dd></dl>
+<p class="hint">Kaynak izinleri ayrı değerlendirilir. İzinleri ve kanıtı doğruladıktan sonra ilgili <code>sources.json</code> dosyasını elle düzenleyin. Satır kararı bu dosyayı değiştirmez.</p>
+<details><summary>Kaynak formunu göster</summary><pre id="form"></pre></details>
+</section>
+<section class="box">
+<h2>İnceleme sonrası</h2>
+<p class="hint">Kararlar yerel <code>review-dec12/decisions.sqlite3</code> dosyasında saklanır. İncelemeyi bitirdiğinizde dışa aktarım için JSONL karar formunu proje kökünde aşağıdaki komutla oluşturun. Her küme için yeni bir çıktı dizini seçin.</p>
+<pre id="materialize"></pre>
+</section>
+</aside>
+</div>
+<noscript>Yerel kayıtları görüntülemek için JavaScript gereklidir.</noscript>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const token = document.querySelector('meta[name="review-token"]').content;
+let current = null;
+let busy = false;
+const fmt = n => n.toLocaleString('tr-TR');
+function notify(message, error = false) {
+  $('notice').classList.toggle('error', error);
+  $('notice').textContent = message;
+}
+function update() {
+  $('nav').disabled = busy;
+  $('controls').disabled = busy || !current;
+  $('prev').disabled = !current || current.line <= 1;
+  $('next').disabled = !current || current.line >= current.total;
+  $('reject').disabled = !$('reviewer').value.trim();
+  $('accept').disabled = $('reject').disabled || !$('privacy').checked;
+  $('content').setAttribute('aria-busy', String(busy));
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, {cache:'no-store',redirect:'error',...options,headers:{...options.headers,'X-Review':token}});
+  const result = await response.json();
+  if (!response.ok || result.error) throw new Error(result.error || 'Sunucu yanıtı geçersiz.');
+  return result;
+}
+function display(data) {
+  const labels = {email_shape:'e-posta biçimi',phone_shape:'telefon biçimi',street_shape:'adres biçimi',
+    dated_person_reference:'tarihli kişi ifadesi',rights_language:'kullanım koşulları',digitization_credit:'olası katkı bilgisi'};
+  $('owner').hidden = !data.owner_authorized;
+  $('flagged').hidden = !data.next_flagged;
+  $('flagged').textContent = 'Sonraki işaretli satır · ' + fmt(data.flagged_count || 0);
+  $('reasons').hidden = !data.flags?.length;
+  $('reasons').textContent = 'Otomatik taramada kontrol önerildi (' +
+    (data.flags || []).map(item=>labels[item] || item).join(', ') + '). Eşleşme hatalı olabilir.';
+  const {row, decision, source, line, total} = data;
+  $('materialize').textContent = '.cache/bilgeulak-env/Scripts/python.exe -B training/bilgeulak/review_server.py --materialize ' + data.kind + ' --output .cache/bilgeulak-data/kararlar-' + data.kind;
+  $('number').value = line;
+  $('number').max = total;
+  $('total').textContent = '/ ' + fmt(total);
+  $('heading').textContent = $('kind').selectedOptions[0].textContent + ' · Satır ' + fmt(line);
+  $('meta').textContent = [row.source, row.split, row.task].filter(Boolean).join(' · ');
+  $('text').textContent = row.text;
+  for (const field of ['target','context']) {
+    $(field+'Section').hidden = row[field] == null;
+    $(field).textContent = JSON.stringify(row[field] ?? null, null, 2);
+  }
+  const {text,target,context,...info} = row;
+  $('info').textContent = JSON.stringify({...info,sha256:decision.sha256},null,2);
+  $('badge').textContent = decision.accepted ? 'Kabul edildi' : decision.reviewer ? 'Dışarıda bırakıldı' : 'Bekliyor';
+  $('badge').classList.toggle('good', decision.accepted === true);
+  $('history').textContent = decision.reviewer ? 'Son karar · ' + [decision.reviewer, decision.reviewed_on].filter(Boolean).join(' · ') : 'Henüz karar kaydedilmedi.';
+  $('privacy').checked = false;
+  $('sourceBadge').textContent = source.accepted === true ? 'Onay işaretli' : 'Onay bekliyor';
+  $('sourceBadge').classList.toggle('good', source.accepted === true);
+  $('source').textContent = source.source || row.source;
+  $('license').textContent = source.license === 'pending' ? 'İnceleme bekliyor' : source.license || 'Belirtilmemiş';
+  $('evidence').textContent = source.evidence || 'Belirtilmemiş';
+  $('form').textContent = JSON.stringify(source,null,2);
+  $('content').hidden = false;
+}
+async function load(line, saved = null) {
+  if (busy) return;
+  busy = true;
+  const kind = $('kind').value;
+  current = null;
+  $('content').hidden = true;
+  $('total').textContent = '';
+  $('number').removeAttribute('max');
+  $('number').value = line;
+  update();
+  notify('Kayıt yükleniyor…');
+  try {
+    const data = await api('/api/row?' + new URLSearchParams({kind,line}));
+    if (data.kind !== kind || data.line !== line || !Number.isSafeInteger(data.total) || data.total < line ||
+        !data.row || typeof data.row.text !== 'string' || !data.decision?.sha256 || !data.source)
+      throw new Error('Satır bilgileri doğrulanamadı.');
+    display(data);
+    current = data;
+    if (saved && (saved.sha256 !== data.decision.sha256 || saved.accepted !== data.decision.accepted ||
+        saved.no_personal_data !== data.decision.no_personal_data || saved.reviewer !== data.decision.reviewer))
+      throw new Error('Okunan karar ile gönderilen karar uyuşmuyor.');
+    notify((saved ? 'Karar kaydedildi ve doğrulandı. ' : '') + $('heading').textContent + ' · ' + $('badge').textContent);
+  } catch (err) {
+    notify((saved ? 'Kayıt sonucu doğrulanamadı. ' : 'Satır açılamadı. ') + err.message + ' Yeniden okumak için Git düğmesini kullanın.', true);
+  } finally {
+    busy = false;
+    update();
+  }
+}
+async function save(accepted) {
+  if (busy || !current || $(accepted ? 'accept' : 'reject').disabled) return;
+  const {kind,line,decision} = current;
+  const body = {kind,line,sha256:decision.sha256,accepted,reviewer:$('reviewer').value.trim(),
+    no_personal_data:accepted && $('privacy').checked};
+  busy = true;
+  update();
+  notify('Satır kararı kaydediliyor…');
+  try {
+    const result = await api('/api/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if (result.ok !== true) throw new Error('Sunucu kayıt işlemini doğrulamadı.');
+  } catch (err) {
+    busy = false;
+    current = null;
+    $('privacy').checked = false;
+    update();
+    notify('Kaydetme sonucu belirsiz. ' + err.message + ' Kararı kontrol etmek için satırı yeniden açın.', true);
+    return;
+  }
+  busy = false;
+  await load(line,body);
+}
+$('kind').onchange = () => load(1);
+$('jump').onsubmit = event => {event.preventDefault(); load($('number').valueAsNumber);};
+$('prev').onclick = () => load(current.line-1);
+$('flagged').onclick = () => { if (current?.next_flagged) load(current.next_flagged); };
+$('next').onclick = () => load(current.line+1);
+$('reviewer').oninput = update;
+$('privacy').onchange = update;
+$('accept').onclick = () => save(true);
+$('reject').onclick = () => save(false);
+$('kind').value = 'corpus';
+load(1);
+</script>
+</body>
+</html>

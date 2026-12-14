@@ -1,0 +1,28 @@
+.disclosure[hidden], .disclosure-body[hidden] { display: none !important; }
+.disclosure, .disclosure-heading, .disclosure-body { min-inline-size: 0; }
+.disclosure-body:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
+}
+.disclosure-heading { margin: 0; }
+.disclosure-heading button.disclosure-toggle {
+  display: flex;
+  inline-size: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px;
+  color: inherit;
+  background: transparent;
+  border-color: transparent;
+  text-align: start;
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.disclosure-heading button.disclosure-toggle:hover { background: var(--surface); }
+.disclosure-toggle > svg { margin-inline-start: auto; flex: none; color: var(--accent); }
+.disclosure-toggle[aria-expanded=false] > svg { transform: rotate(-90deg); }
+:dir(rtl).disclosure-toggle[aria-expanded=false] > svg { transform: rotate(90deg); }
+.disclosure-count { color: var(--accent); font-size: .88em; font-variant-numeric: tabular-nums; }

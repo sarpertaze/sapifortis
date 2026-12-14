@@ -1,0 +1,11 @@
+{
+  "version":"1.0",
+  "scope":"local_development_only",
+  "source":"bilgeulak200m-correction1/checkpoint-15000.pt",
+  "cursor":15000,
+  "checkpointSha256":"f58102fc16ae8da5551d3e32f52e16782a63e1fd9e0f255355f9bc76adc902e5",
+  "tokenizerSha256":"299b32057e0b2f4713ecfd77913864081f127792ca1b52279097229065f9fdce",
+  "correctionManifest":"bc48fde4bb0f6a88371c272d8ed8484928f4ed6f43b9396740ef6e5750971b7a",
+  "assessmentSha256":"c6f2d5be41cd15a7bdaf3f42400350991a0f4f3bab2052dc01c982552e1ef3e7",
+  "selectedBy":"220/240 English development exact matches, not a release qualification"
+}

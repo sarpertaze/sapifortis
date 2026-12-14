@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "prompt": "Request: {\"text\":\"Open settings\"}\nProposal: ",
+  "bos": 0,
+  "eos": 1,
+  "max_output": 192
+}

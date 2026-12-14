@@ -1,0 +1,35 @@
+{
+  "productVersion": "1.0.0",
+  "schema": 1,
+  "revision": 6,
+  "packs": {
+    "de": {
+      "bytes": 70498,
+      "sha256": "990e7609f74177c59216bdaf52a29f87e83331e887ccd29bbe921bffeca653be"
+    },
+    "fr": {
+      "bytes": 72207,
+      "sha256": "722a7660e8e0428eea35dfbf791d6069c5b05184424481c4f63d780cd101231f"
+    },
+    "es": {
+      "bytes": 70864,
+      "sha256": "cff211cac94bf418b7736e7bf10e4b68d1aa77596c2ef19cd6f4d0b748118c4d"
+    },
+    "pt-BR": {
+      "bytes": 69318,
+      "sha256": "a9133ae5f5d23668800ac9129811eb468b727905bcbcbb7d925f0b65463db271"
+    },
+    "ru": {
+      "bytes": 93313,
+      "sha256": "da212155d2f67fec445cb6677e3c3bfc2da2650f48752404503a101ea185ef39"
+    },
+    "ar": {
+      "bytes": 83642,
+      "sha256": "412232dcd11c11abc84b9004e626d0b59e9edaad2e1ee633c7daaba1c7bcd599"
+    },
+    "zh-CN": {
+      "bytes": 62480,
+      "sha256": "a99e809a55cc12cb5d05412c302806bb9c12bd5f9613edd56bc79f5b6181aca8"
+    }
+  }
+}

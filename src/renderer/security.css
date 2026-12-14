@@ -1,0 +1,71 @@
+.guard {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.guard:empty {
+  display: none;
+}
+.guard .form-row {
+  margin-block: 8px;
+  flex-wrap: wrap;
+}
+.guard summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding-block: 6px;
+}
+.guard-fields,
+.guard-metrics {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  margin-block: 12px;
+}
+.guard-fields select {
+  width: 100%;
+}
+.guard-metrics > div {
+  background: var(--inset);
+  border: var(--hairline);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+.guard-metrics strong {
+  display: block;
+  color: var(--accent);
+  font-size: 1.65rem;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.guard [role="alert"],
+.shield-control[data-warning="true"] {
+  color: light-dark(#914900, #ffd185);
+}
+.shield-control {
+  position: relative;
+}
+.shield-control[data-off="true"] {
+  color: var(--muted);
+}
+.shield-control small {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  background: var(--inset);
+  border-radius: 8px;
+  font: bold 10px var(--mono);
+  padding: 1px 3px;
+}
+.tab-access {
+  font: bold 0.7rem var(--mono);
+  color: var(--accent);
+}
+.guard code {
+  user-select: text;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.guard button {
+  max-width: 100%;
+  white-space: normal;
+}
