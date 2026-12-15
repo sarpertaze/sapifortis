@@ -7,6 +7,7 @@
 A footnote sends you to a second paper. A chart in the appendix raises a question. By the time you find the answer, the most useful thing on your screen is a single sentence buried somewhere in twelve tabs.
 
 Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
+[▶ Watch the Official Sapifortis Browser Trailer in 4K](https://www.youtube.com/watch?v=KhonI85XZkY)
 
 **[Download for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.0/Sapifortis-Full-Setup-1.2.0-x64.exe)** · [Verify your download](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.0) · [Build from source](docs/BUILD-WINDOWS.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md)
 
