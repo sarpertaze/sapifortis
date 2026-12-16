@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Sapifortis Browser 1.2.0 is unsigned.** An application to the SignPath Foundation is pending. No certificate or signed build is claimed. The model manifest inside the browser has its own integrity check. That check does not authenticate the Windows installer.
+**Sapifortis Browser 1.2.2 is unsigned.** An application to the SignPath Foundation is pending. No certificate or signed build is claimed. The model manifest inside the browser has its own integrity check. That check does not authenticate the Windows installer.
 
 ## Scope and responsibility
 

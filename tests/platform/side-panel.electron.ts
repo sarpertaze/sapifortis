@@ -98,6 +98,17 @@ export async function verifySidePanels(root: string) {
     const panelView = first.window.contentView.children.find((view) => view instanceof WebContentsView && view.webContents === global)!;
     assert.ok(panelView.getVisible());
     assert.ok(page.getBounds().x + page.getBounds().width < panelView.getBounds().x);
+    assert.equal(panelView.getBounds().width, 288);
+    assert.equal(panels.layout(first, viewport, true, 600).width, 290);
+    assert.equal(panelView.getBounds().width, 600);
+    assert.equal(panels.layout(first, viewport, true, 1000).width, 270);
+    assert.equal(panelView.getBounds().width, 620);
+    assert.equal(panels.layout(first, viewport, true, 600, true).width, 520);
+    assert.equal(panelView.getBounds().width, 370);
+    assert.equal(panels.layout(first, { ...viewport, width: 1600 }, true, 1400).width, 390);
+    assert.equal(panelView.getBounds().width, 1200);
+    assert.deepEqual(panels.layout(first, viewport, true), page.getBounds());
+    assert.equal(panelView.getBounds().width, 288);
     assert.equal(panels.state(second), undefined);
     assert.equal(first.window.isVisible(), false);
     assert.throws(() => invoke('close', { tabId: first.activeTabId }), /tab-specific/);

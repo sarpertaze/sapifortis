@@ -106,8 +106,6 @@ export function Security({
             )
             .map((extension) => extension.name),
         );
-      } else if (op === "stop") {
-        if (window.confirm(t("Close the tab to end media access?"))) await call("browser.close", more);
       } else
         set(await call<Report>("browser.security", { op, id: state.activeId, origin: data?.origin, locale, ...more }));
     } catch (e) {
@@ -139,7 +137,7 @@ export function Security({
       ))}
     </div>
   );
-  const access = state.tabs.filter((tab) => !!tab.access?.length);
+  const access = state.tabs.filter((tab) => !!tab.access?.length || tab.mediaPaused);
   const saved = Object.entries(data?.rules ?? {});
   return (
     <div className="stack guard">
@@ -181,15 +179,19 @@ export function Security({
       )}
       {!!access.length && (
         <section className="settings-card">
-          <h2>{t("Media access granted")}</h2>
+          <h2>{t("Microphone")} · {t("Camera")}</h2>
           <p>{t("Access may remain granted after recording stops.")}</p>
           {access.map((tab) => (
             <div className="form-row" key={tab.id}>
               <bdi dir="ltr">{tab.url.split("/")[2]}</bdi>
               {tab.access?.map((name) => t(labels[keys.indexOf(name)] ?? name)).join(" · ")}
-              <button type="button" onClick={() => void run("stop", { id: tab.id })}>
-                {t("End access and close tab")}
-              </button>
+              {tab.id !== state.activeId ?
+                <button type="button" onClick={() => void call("browser.select", { id: tab.id }).catch(e => fail(errorText(e)))}>{t("Switch to tab")}</button> :
+                tab.access?.length ?
+                  <button type="button" disabled={busy || !site} onClick={() => {
+                    if (window.confirm(t("Reload this page to stop microphone and camera access? Unsaved changes may be lost."))) void run("pauseMedia");
+                  }}>{t("Stop access and reload")}</button> :
+                  <button type="button" disabled={busy || !site} onClick={() => void run("resumeMedia")}>{t("Resume site permissions")}</button>}
             </div>
           ))}
         </section>

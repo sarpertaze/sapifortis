@@ -2,6 +2,7 @@ export type Theme = "midnight" | "matrix" | "nordic" | "silicon" | "adaptive";
 export type SearchEngine = "google" | "duckduckgo" | "bing" | "brave";
 export type HomeMode = "terminal" | "search" | "ai" | "local-ai";
 import { defaultLayout, type HomeLayout } from "../shared/widgets";
+import { defaultHomeLinks, type HomeLink } from "../shared/home-links";
 export type { Widget, HomeLayout } from "../shared/widgets";
 import { isBridgeAction, type AddressSuggestion, type BridgeChannel, type ProfileColor, type ReleaseCheck, type SapifortisBridge } from "../shared/bridge";
 import type { ExtensionCompatibilityReport } from "../main/platform/extension-compatibility";
@@ -25,11 +26,21 @@ export interface Preferences {
   minimalHome: boolean;
   sameTabSearch: boolean;
   wallpaper: boolean;
+  wallpaperScene: "flow" | "cipher" | "molecules" | "space" | "image";
+  wallpaperFit: "cover" | "contain" | "center";
+  wallpaperBlur: number;
+  wallpaperBrightness: number;
+  wallpaperSaturation: number;
+  wallpaperX: number;
+  wallpaperY: number;
+  wallpaperSpeed: number;
+  wallpaperPaused: boolean;
   wallpaperOpacity: number;
   motion: "system" | "full" | "off";
   density: "comfortable" | "compact";
   shellZoom: number;
   homeLayout: HomeLayout;
+  homeLinks: HomeLink[];
 }
 
 export const DEFAULT_LAYOUT = defaultLayout;
@@ -38,8 +49,9 @@ export const DEFAULT_PREFS: Preferences = {
   locale: null, websiteLocale: "en-US", spellcheck: ["en-US"], aiLanguage: "auto",
   theme: "midnight", searchEngine: "google", addressSuggestions: true, suggestBookmarks: true, suggestHistory: true,
   homeMode: "terminal", minimalHome: false,
-  sameTabSearch: true, wallpaper: true, wallpaperOpacity: 24, motion: "system",
-  density: "comfortable", shellZoom: 100, homeLayout: DEFAULT_LAYOUT,
+  sameTabSearch: true, wallpaper: true, wallpaperScene: "cipher", wallpaperFit: "cover", wallpaperBlur: 0,
+  wallpaperBrightness: 100, wallpaperSaturation: 100, wallpaperX: 50, wallpaperY: 50, wallpaperSpeed: 100, wallpaperPaused: false, wallpaperOpacity: 24, motion: "system",
+  density: "comfortable", shellZoom: 100, homeLayout: DEFAULT_LAYOUT, homeLinks: defaultHomeLinks,
 };
 
 export interface Tab {
@@ -49,6 +61,7 @@ export interface Tab {
   loading: boolean;
   isolated?: boolean;
   access?: string[];
+  mediaPaused?: boolean;
   audible?: boolean;
   pinned?: boolean;
   muted?: boolean;

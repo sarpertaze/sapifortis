@@ -19,13 +19,37 @@ async function run() {
     extensionPreloadPath: resolve('src/preload/extension-context-menu.cjs'), shellUrl: 'nav-fixture://app/index.html',
     notify: () => {}, shouldBlockRequest: () => { requests++; return true; },
   });
-  const window = await platform.openWindow();
+  const root = 'https://fixture.invalid/';
+  const external = process.argv.includes('external');
+  const window = await platform.openWindow({ url: external ? root + 'requested' : undefined });
   const shell = webContents.getAllWebContents().find(platform.owns);
   assert.ok(shell);
   const call = (name: string, args?: unknown) => platform.handle(shell, 'browser.' + name, args);
   const state = () => call('state') as Promise<BrowserState>;
   const list = () => call('recovery', { op: 'list' }) as Promise<RecoveryEntry[]>;
-  const root = 'https://fixture.invalid/';
+  if (external) {
+    assert.deepEqual((await state()).tabs.map(tab => tab.url), [root + 'requested']);
+    platform.dispose();
+    console.log('Passed cold start with an explicit link and no previous tabs.');
+    return;
+  }
+  if (process.argv.includes('clean')) {
+    const home = await state();
+    assert.equal(home.recoveryAvailable, false);
+    assert.deepEqual(home.tabs.map(tab => tab.url), ['']);
+    assert.equal(home.url, '');
+    assert.equal(home.vertical, true);
+    assert.equal(platform.context(shell).activeContents, undefined);
+    assert.equal(requests, 0);
+    const previous = (await list()).find(entry => entry.kind === 'session' && entry.tabs.length === 2);
+    assert.ok(previous);
+    await call('recovery', { op: 'restore', id: previous.id, indices: [0, 1] });
+    assert.deepEqual((await state()).tabs.map(tab => tab.url), [root + 'two', root + 'three']);
+    window.close();
+    platform.dispose();
+    console.log('Passed clean restart on Home, saved layout and manual recovery.');
+    return;
+  }
   if (process.argv.includes('interrupted')) {
     await call('open', { background: true, url: root + 'one?q=example#anchor' });
     await call('open', { background: true, url: root + 'two' });
@@ -58,6 +82,8 @@ async function run() {
   assert.equal(restored.recoveryAvailable, false);
   assert.deepEqual(restored.tabs.map(tab => tab.url), [root + 'two']);
   assert.equal((await list())[0].kind, 'session');
+  await call('tabAction', { action: 'vertical' });
+  await call('open', { background: true, url: root + 'three' });
   platform.dispose();
   console.log('Passed interrupted exit, opt-in recovery and selected restore across two Electron processes.');
 }

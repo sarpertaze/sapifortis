@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from "react";
+import { memo, useId, type CSSProperties } from "react";
 
 // Each family converges at the shoulder, then opens out into individual barbs.
 function flightPath(index: number) {
@@ -13,21 +13,22 @@ function lowerPath(i: number) {
 const trails = [flightPath(1), lowerPath(2), flightPath(14), lowerPath(7)];
 
 export const FlightWallpaper = memo(function FlightWallpaper() {
+  const uid=useId().replace(/[^a-z0-9]/gi,"");
   return <div className="matrix-wallpaper" aria-hidden="true">
     {[0, 1].map(side =>
       <svg key={side} className="flight-wing" viewBox="0 0 500 800" preserveAspectRatio="none">
         <defs>
-          <linearGradient id={`plume-${side}`} x1="0" y1="0" x2="1" y2="0">
+          <linearGradient id={`plume-${uid}-${side}`} x1="0" y1="0" x2="1" y2="0">
             <stop stopColor="var(--flight-hue)" />
             <stop offset=".47" stopColor="var(--accent)" />
             <stop offset=".88" stopColor="var(--flight-hue)" stopOpacity=".1" />
           </linearGradient>
-          <linearGradient id={`tail-${side}`}>
+          <linearGradient id={`tail-${uid}-${side}`}>
             <stop stopColor="var(--accent)" stopOpacity="0" />
             <stop offset="1" stopColor="var(--accent)" />
           </linearGradient>
         </defs>
-        <g fill="none" stroke={`url(#plume-${side})`}>
+        <g fill="none" stroke={`url(#plume-${uid}-${side})`}>
           {Array.from({ length: 17 }, (_, i) => <path key={i} d={flightPath(i)}
             strokeOpacity={i % 5 ? .43 : .86} vectorEffect="non-scaling-stroke" />)}
           {Array.from({ length: 9 }, (_, i) => <path key={i} strokeOpacity=".45"
@@ -45,7 +46,7 @@ export const FlightWallpaper = memo(function FlightWallpaper() {
           offsetPath: `path("${path}")`, offsetDistance: `${16 + j * 13}%`,
           animationDuration: `${5 + j * .85 + side * .45}s`, animationDelay: `-${1 + j * 1.8 + side * 1.4}s`,
         } as CSSProperties}>
-          <path fill={`url(#tail-${side})`} d="M-45 0 L0 -2 V2 Z" />
+          <path fill={`url(#tail-${uid}-${side})`} d="M-45 0 L0 -2 V2 Z" />
           <circle r="7" fill="var(--accent)" opacity=".18" />
           <circle r="2.7" fill="var(--text)" />
         </g>)}

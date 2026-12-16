@@ -2,7 +2,7 @@
 
 ![Sapifortis Browser](../../assets/branding/sapifortis-icon-48.png)
 
-Use the matching Sapifortis 1.2.0 browser and plugin. Follow the [Windows build guide](../BUILD-WINDOWS.md) to create the local packages.
+Use the matching Sapifortis 1.2.2 browser and plugin. Follow the [Windows build guide](../BUILD-WINDOWS.md) to create the local packages.
 
 ## Install the browser first
 
@@ -11,17 +11,17 @@ Use the matching Sapifortis 1.2.0 browser and plugin. Follow the [Windows build 
 
 ## Install the local Codex plugin
 
-Use **sapifortis-local-1.2.0-win-x64.zip** for these steps. It includes the local marketplace catalog. The separate **sapifortis-browser-1.2.0-win-x64.zip** is the portable plugin alone for package review or use inside an existing compatible marketplace. Install one copy only.
+Use **sapifortis-local-1.2.2-win-x64.zip** for these steps. It includes the local marketplace catalog. The separate **sapifortis-browser-1.2.2-win-x64.zip** is the portable plugin alone for package review or use inside an existing compatible marketplace. Install one copy only.
 
 From PowerShell in the folder containing the ZIP, run the following after checking the hash. Use a new private destination under your own account. If a previous installation already exists, follow the removal steps before switching builds and choose a fresh folder.
 
 ```powershell
-$zip = (Resolve-Path -LiteralPath '.\sapifortis-local-1.2.0-win-x64.zip').Path
+$zip = (Resolve-Path -LiteralPath '.\sapifortis-local-1.2.2-win-x64.zip').Path
 Get-FileHash -Algorithm SHA256 -LiteralPath $zip
 ```
 
 ```powershell
-$market = Join-Path $env:LOCALAPPDATA 'Sapifortis Agent\1.2.0'
+$market = Join-Path $env:LOCALAPPDATA 'Sapifortis Agent\1.2.2'
 if (Test-Path -LiteralPath $market) { throw 'Choose a fresh installation folder.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($zip, $market)
@@ -31,7 +31,7 @@ codex plugin add sapifortis-browser@sapifortis-local
 codex plugin list --marketplace sapifortis-local --json
 ```
 
-Confirm the installed entry has version `1.2.0` and `enabled: true`. Keep the extracted marketplace in place. Restart the desktop client and open a new conversation. Select **Sapifortis Browser** where the client exposes the plugin. Its local ID is `sapifortis-browser@sapifortis-local`. Its MCP server name is `sapifortis`. A native browser picker entry, a tab mention and an `@Sapifortis` shortcut remain unverified.
+Confirm the installed entry has version `1.2.2` and `enabled: true`. Keep the extracted marketplace in place. Restart the desktop client and open a new conversation. Select **Sapifortis Browser** where the client exposes the plugin. Its local ID is `sapifortis-browser@sapifortis-local`. Its MCP server name is `sapifortis`. A native browser picker entry, a tab mention and an `@Sapifortis` shortcut remain unverified.
 
 ### ChatGPT desktop
 

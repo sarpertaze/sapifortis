@@ -25,9 +25,14 @@ async function run() {
   await app.whenReady();
   session.defaultSession.protocol.handle('nav-fixture', () => new Response('<!doctype html><title>Shell</title>',
     { headers: { 'Content-Type': 'text/html' } }));
-  const server = createServer((_request, response) => {
+  const server = createServer((request, response) => {
+    if (request.url === '/site.svg') {
+      response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      response.end('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="red"/></svg>');
+      return;
+    }
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    response.end('<!doctype html><title>Fixture</title><body style="height:3000px">' +
+    response.end('<!doctype html><title>Fixture</title><link rel="icon" href="/site.svg"><body style="height:3000px">' +
       '<a href="/draft">Edit</a><textarea></textarea><p>Sample text</p></body>');
   });
   server.listen(0, '127.0.0.1');
@@ -56,6 +61,8 @@ async function run() {
     }, 'Expected loaded page ' + path);
     await call('viewport', { x: 0, y: 72, width: 960, height: 520 });
     await loaded('/start');
+    await until(async () => (await state()).tabs[0].favicon?.startsWith('data:image/png;base64,') === true,
+      'Declared SVG favicon must become a local PNG');
     const page = active()!;
     await page.executeJavaScript('document.querySelector("a").click()', true);
     await loaded('/draft');

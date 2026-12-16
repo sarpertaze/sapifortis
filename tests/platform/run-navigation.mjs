@@ -10,7 +10,7 @@ const engine = JSON.parse(await readFile('engine-lock.json', 'utf8'));
 const executable = resolve('.cache', 'electron', engine.electron, 'electron.exe');
 const parent = await realpath(tmpdir());
 const root = await mkdtemp(join(parent, 'sapifortis-navigation-'));
-const scenario = process.argv.includes('--performance') ? 'performance' :
+const scenario = process.argv.includes('--media-access') ? 'media-access' : process.argv.includes('--performance') ? 'performance' :
   process.argv.includes('--recovery-restart') ? 'recovery-restart' : 'navigation';
 try {
   const bundle = join(root, scenario + '.cjs');
@@ -20,7 +20,7 @@ try {
     platform: 'node', target: 'node24', external: ['electron'], outfile: bundle });
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
-  for (const phase of scenario === 'recovery-restart' ? ['interrupted', 'restart'] : ['']) {
+  for (const phase of scenario === 'recovery-restart' ? ['interrupted', 'restart', 'clean', 'external'] : ['']) {
     const child = spawn(executable, phase ? [bundle, phase] : [bundle], { stdio: 'inherit', env, windowsHide: true });
     const timer = setTimeout(() => child.kill(), 45000);
     try {

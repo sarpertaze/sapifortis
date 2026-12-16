@@ -119,6 +119,30 @@ try {
   await click('.onboard-choices button[lang="en-US"]');
   await click('.onboarding button.primary');
   await until('Home', () => evaluate('document.querySelector(".hero h1")?.textContent === "Sapifortis"'));
+  await until('Cipher Rain default', () => evaluate('!!document.querySelector(".home .scene.cipher .rain-plane")'));
+  const defaults = (await invoke('prefs.read')).homeLinks;
+  assert.equal(defaults.length, 4);
+  assert.ok(await evaluate('document.querySelector(".home-shortcuts").getBoundingClientRect().bottom <= document.querySelector(".widgets").getBoundingClientRect().top'));
+  await click('.home-shortcuts header button');
+  await click('.home-shortcuts .form-row button', 'Add shortcut');
+  await evaluate(`(() => {
+    const rows = document.querySelectorAll(".shortcut-row");
+    for (const [index, field] of rows[rows.length - 1].querySelectorAll('input').entries()) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, index ? "fixture.invalid" : "Fixture");
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+  })()`);
+  await click('.shortcut-row:nth-child(5) button');
+  await click('.home-shortcuts button.primary');
+  await until('saved and reordered recommendation', async () => (await invoke('prefs.read')).homeLinks[3]?.url === 'https://fixture.invalid/');
+  await send('Page.reload');
+  await until('custom recommendation restored', () => evaluate('document.querySelector(".shortcuts button:nth-child(4)")?.textContent.trim() === "Fixture"'));
+  await click('.home-shortcuts header button');
+  await click('.shortcut-row:nth-child(4) button:last-child');
+  await click('.home-shortcuts button.primary');
+  await until('custom recommendation removed', async () => (await invoke('prefs.read')).homeLinks.length === 4);
+  assert.deepEqual((await invoke('prefs.read')).homeLinks, defaults);
+  results.push('Cipher Rain and editable recommendations above widgets survive reload, reorder and removal.');
   assert.equal(await evaluate('document.querySelector(".terminal-tools select")?.value'), 'google');
   assert.equal(await evaluate('document.querySelectorAll(".widgets > .widget").length'), 10);
   assert.equal(await evaluate('document.querySelector(".home-modes button[aria-pressed=true]")?.textContent'), 'Terminal OS');
@@ -174,6 +198,18 @@ try {
   await until('width and height changed',()=>evaluate('!!document.querySelector(".widget:first-child.wide.fixed-height")'));
   await evaluate('document.querySelector(".widget:first-child .widget-resize").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
   await until('natural size restored',()=>evaluate('!document.querySelector(".widget:first-child:is(.wide,.fixed-height)")'));
+  const coverage = await evaluate(`(() => {
+    const home = document.querySelector('.home');
+    const backdrop = home.querySelector('.scene-wrap');
+    const viewport = home.getBoundingClientRect();
+    return [0, .5, 1].map(fraction => {
+      home.scrollTop = (home.scrollHeight - home.clientHeight) * fraction;
+      const rect = backdrop.getBoundingClientRect();
+      return {scroll: home.scrollTop, top: rect.top - viewport.top, bottom: rect.bottom - viewport.bottom};
+    });
+  })()`);
+  assert.ok(coverage[2].scroll > 0);
+  assert.ok(coverage.every(r => Math.abs(r.top) < 1 && Math.abs(r.bottom) < 1), JSON.stringify(coverage));
   await evaluate('document.querySelector(".home").scrollTop=0');
   results.push('Pointer drag moved a widget both ways, resized it and reset its dimensions.');
   if (process.env.SAPIFORTIS_LIVE_MARKET === '1') {
@@ -189,6 +225,7 @@ try {
 
   try {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await invoke('prefs.update', { values: { wallpaperScene: 'flow' } });
     await until('hidden wallpaper suspension', () => evaluate('document.querySelectorAll(".flight-spark").length === 8 && [...document.querySelectorAll(".flight-spark")].every(el => getComputedStyle(el).animationName === "flight-trace" && getComputedStyle(el).animationPlayState === "paused")'));
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await until('reduced-motion pause', () => evaluate('document.querySelector(".matrix-wallpaper").getAnimations({ subtree: true }).length === 0'));
@@ -197,6 +234,7 @@ try {
     failures.push(error.message);
   } finally {
     await send('Emulation.setEmulatedMedia', { features: [] });
+    await invoke('prefs.update', { values: { wallpaperScene: 'cipher' } });
   }
 
   await evaluate(`(() => {
@@ -242,7 +280,7 @@ try {
   const initialSettings = await settingsGeometry();
   assert.ok(initialSettings.startsBelowChrome && initialSettings.endsAboveStatus && initialSettings.cardFits);
   await until('central settings exposes all categories', () => evaluate(
-    'document.querySelectorAll(".settings-category:not([hidden])").length === 15 && !!document.querySelector("#settings-category-local-ai") && !!document.querySelector("#settings-category-media") && !!document.querySelector("#settings-category-passwords") && !!document.querySelector("#settings-category-form-information")'));
+    'document.querySelectorAll(".settings-category:not([hidden])").length === 16 && !!document.querySelector("#settings-category-local-ai") && !!document.querySelector("#settings-category-media") && !!document.querySelector("#settings-category-passwords") && !!document.querySelector("#settings-category-form-information")'));
   const searchSettings = (query) => evaluate(`(() => {
     const input = document.querySelector(".settings-catalog-search input");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(query)});
@@ -251,7 +289,7 @@ try {
   const openCategories = () => evaluate('document.querySelectorAll(".settings-category:not([hidden]) > h2 > [aria-expanded=true]").length');
   assert.equal(await openCategories(), 1);
   await click('.settings-fold-actions button', 'Expand all');
-  await until('all settings expand', async () => await openCategories() === 15);
+  await until('all settings expand', async () => await openCategories() === 16);
   assert.ok(await evaluate('document.querySelector(".browser-transfer .transfer-options").checkVisibility()'));
   await click('.settings-fold-actions button', 'Collapse all');
   await until('all settings close', async () => await openCategories() === 0);
@@ -266,12 +304,12 @@ try {
   await until('central settings search filters to form information', () => evaluate(
     'document.querySelectorAll(".settings-category:not([hidden])").length === 1 && !document.getElementById("settings-category-form-information").parentElement.hidden'));
   await click('.settings-catalog-reset');
-  await until('all categories after clearing search', () => evaluate('document.querySelectorAll(".settings-category:not([hidden])").length === 15'));
+  await until('all categories after clearing search', () => evaluate('document.querySelectorAll(".settings-category:not([hidden])").length === 16'));
   assert.equal(await openCategories(), 0);
   await click('.settings-catalog-sidebar nav button', 'Downloads');
   await until('category navigation focuses a section', () => evaluate('document.activeElement?.parentElement?.id === "settings-category-downloads" && document.activeElement.ariaExpanded === "true"'));
   await click('.settings-catalog-reset');
-  results.push('Central settings exposes 15 categories and finds password and form information settings separately.');
+  results.push('Central settings exposes 16 categories and finds password and form information settings separately.');
   await searchSettings('password CSV');
   await until('password CSV reaches profile settings and password manager', () => evaluate(`(() => {
     const central = document.querySelector('.settings-category:not([hidden]) .browser-transfer');
@@ -357,11 +395,11 @@ try {
   await selectSettings('#settings-home-columns', '3');
   await until('Settings shows browser version and tools', () => evaluate(
     "document.querySelector('[aria-labelledby=browser-version-heading]')?.textContent.includes('Chromium') && !!document.querySelector('#browser-tools-heading')"));
-  const wallpaper = '[aria-labelledby="home-settings"] input[type="checkbox"]';
+  const wallpaper = '[aria-labelledby="wallpaper-settings"] input[type="checkbox"]';
   await click(wallpaper);
-  await until('Opacity follows the wallpaper toggle', () => evaluate('document.querySelector(\'[aria-labelledby="home-settings"] input[type="range"]\').disabled'));
+  await until('Wallpaper editor hides when disabled', async () => !(await invoke('prefs.read')).wallpaper && await evaluate('!document.querySelector(".wall-editor")'));
   await click(wallpaper);
-  await until('Opacity re-enabled', () => evaluate('!document.querySelector(\'[aria-labelledby="home-settings"] input[type="range"]\').disabled'));
+  await until('Opacity re-enabled', () => evaluate('document.querySelector(\'.wall-editor input[type="range"]\')?.disabled === false'));
   await click('.panel-settings .settings-language');
   await until('Language Manager opened from Settings', () => evaluate('!!document.querySelector(".panel-languages")'));
   await click('.panel-header button');
@@ -425,7 +463,7 @@ try {
   await click('.browser-menu button[role=menuitem]', 'Settings');
   await until('Settings covers the native site', async () => !(await invoke('browser.state')).pageVisible);
   await click('.settings-fold-actions button', 'Expand all');
-  await until('expanded at scaled size', async () => await openCategories() === 15);
+  await until('expanded at scaled size', async () => await openCategories() === 16);
   const scaledSettings = await settingsGeometry();
   assert.ok(scaledSettings.startsBelowChrome && scaledSettings.endsAboveStatus && scaledSettings.cardFits && scaledSettings.scrolls);
   await until('permission controls',()=>evaluate('document.querySelectorAll("#settings-category-privacy + .disclosure-body .stack .guard-fields select").length===5'));
@@ -486,6 +524,13 @@ try {
   assert.equal((await invoke('library.suggestions', { query: 'fixture archive' }))[0].source, 'bookmark');
   await until('actual visit available in address suggestions', async () =>
     (await invoke('library.suggestions', { query: 'Settings layout fixture' })).some(row => row.url === fixtureUrl));
+  await evaluate('document.querySelector(".omnibox input").focus(); document.querySelector(".omnibox input").select()');
+  await send('Input.insertText', {text: 'f'});
+  await until('first-letter history and bookmarks', () => evaluate('!!document.querySelector(".suggestions [data-source=history]") && !!document.querySelector(".suggestions [data-source=bookmark]")'));
+  await click('.suggestion-filters button[aria-label="History"]');
+  await until('history scope', () => evaluate('!!document.querySelector(".suggestions [data-source=history]") && !document.querySelector(".suggestions [data-source=bookmark]")'));
+  await click('.suggestion-filters button[aria-label="History"]');
+  await until('combined scope', () => evaluate('!!document.querySelector(".suggestions [data-source=bookmark]")'));
   await evaluate(`(() => {
     const input = document.querySelector(".omnibox input");
     input.focus();
@@ -496,11 +541,11 @@ try {
     await evaluate('document.querySelector(".suggestions [role=option] strong")?.textContent === "Fixture archive bookmark"'));
   assert.equal((await invoke('browser.state')).url, fixtureUrl);
   await invoke('prefs.update', { values: { suggestBookmarks: false } });
-  await until('bookmark toggle dismisses list', () => evaluate('!document.querySelector(".suggestions")'));
+  await until('bookmark toggle hides bookmark but keeps search', () => evaluate('!document.querySelector(".suggestions [data-source=bookmark]") && !!document.querySelector("#suggestion-0")'));
   assert.deepEqual(await invoke('library.suggestions', { query: 'fixture archive' }), []);
   assert.ok((await invoke('library.suggestions', { query: 'Settings layout fixture' })).length);
   await invoke('prefs.update', { values: { suggestBookmarks: true } });
-  await until('bookmark toggle restores results', () => evaluate('!!document.querySelector(".suggestions")'));
+  await until('bookmark toggle restores results', () => evaluate('!!document.querySelector(".suggestions [data-source=bookmark]")'));
   await evaluate('document.querySelector(".omnibox input").focus()');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });

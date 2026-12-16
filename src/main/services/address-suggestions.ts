@@ -28,7 +28,7 @@ function isSearch(value: string) {
 export function addressSuggestions(visits: readonly Visit[], bookmarks: readonly Bookmark[], query: string,
   locale: string): AddressSuggestion[] {
   const term = normalized(query, locale);
-  if (term.length < 2) return [];
+  if (!term || term.length > 256) return [];
   const terms = folded(term).split(' ');
   const results = new Map<string, Candidate>();
 
@@ -46,14 +46,15 @@ export function addressSuggestions(visits: readonly Visit[], bookmarks: readonly
     display.hash = '';
     const title = normalized(input.title, locale);
     const address = normalized(display.host + display.pathname, locale);
-    const values = [title, address];
+    const values = [title, address, address.replace(/^www[.]/u, '')];
+    if (/^https?:[/][/]/u.test(term)) values.push(normalized(display.href, locale));
     const fallback = values.map(folded);
     const words = fallback.flatMap(value => value.split(/[^\p{L}\p{N}]+/u));
     const exactTitle = source === 'bookmark' && title === term;
     const exactAddress = address === term || normalized(display.href, locale) === term;
     const rank = exactAddress ? 0 : exactTitle ? 1 : values.some(value => value.startsWith(term)) ? 2 :
       terms.every(token => words.some(word => word.startsWith(token))) ? 3 :
-        terms.every(token => fallback.some(value => value.includes(token))) ? 4 : -1;
+        term.length > 1 && terms.every(token => fallback.some(value => value.includes(token))) ? 4 : -1;
     const prior = results.get(target.href);
     if (rank === -1 && !prior) return;
     if (prior) {
@@ -78,8 +79,8 @@ export function addressSuggestions(visits: readonly Visit[], bookmarks: readonly
 
   const ordered = [...results.values()].sort((left, right) => left.rank - right.rank || right.time - left.time ||
     Number(right.source === 'bookmark') - Number(left.source === 'bookmark') || left.url.localeCompare(right.url));
-  if (ordered[0]?.exactTitle && ordered.filter(item => item.exactTitle).length === 1 && isSearch(query)) {
+  if (term.length > 1 && ordered[0]?.exactTitle && ordered.filter(item => item.exactTitle).length === 1 && isSearch(query)) {
     ordered[0].defaultMatch = true;
   }
-  return ordered.slice(0, 6).map(({ title, url, displayUrl, source, defaultMatch }) => ({ title, url, displayUrl, source, defaultMatch }));
+  return ordered.slice(0, 8).map(({ title, url, displayUrl, source, defaultMatch }) => ({ title, url, displayUrl, source, defaultMatch }));
 }

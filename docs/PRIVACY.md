@@ -1,6 +1,6 @@
 # Sapifortis Browser privacy policy
 
-This notice describes the Windows Full build of Sapifortis Browser 1.2.0. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
+This notice describes the Windows Full build of Sapifortis Browser 1.2.2. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
 
 ## Data on this computer
 

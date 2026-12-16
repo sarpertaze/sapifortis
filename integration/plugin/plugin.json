@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sapifortis-browser",
-  "version": "1.2.0",
-  "description": "Work with approved tabs, widgets and Sapifortis Bilgeulak v1.0. Requires the matching 53-tool Agent Control build of Sapifortis Browser 1.2.0 on Windows x64.",
+  "version": "1.2.2",
+  "description": "Work with approved tabs, widgets and Sapifortis Bilgeulak v1.0. Requires the matching 53-tool Agent Control build of Sapifortis Browser 1.2.2 on Windows x64.",
   "author": { "name": "Sapifortis contributors" },
   "extensions": {
     "com.openai": {

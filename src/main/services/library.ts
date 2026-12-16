@@ -36,7 +36,7 @@ export class Library {
   constructor(private readonly data: BrowserDataStore) {}
 
   suggestions(owner: ServiceContext, query: string, locale: string, history: boolean, bookmarks: boolean) {
-    if (owner.privateMode || query.trim().length < 2 || query.length > 256) return [];
+    if (owner.privateMode || !query.trim() || query.length > 256) return [];
     return addressSuggestions(history ? this.data.history(owner.profileId, '', MAX_VISITS) : [],
       bookmarks ? this.data.bookmarks(owner.profileId) : [], query, locale);
   }

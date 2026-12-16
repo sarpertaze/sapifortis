@@ -1,4 +1,5 @@
 import { defaultLayout, normalizeLayout } from '../shared/widgets';
+import { defaultHomeLinks, homeLinks } from '../shared/home-links';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -27,11 +28,21 @@ const defaults = {
   minimalHome: false,
   sameTabSearch: true,
   wallpaper: true,
+  wallpaperScene: 'cipher',
+  wallpaperFit: 'cover',
+  wallpaperBlur: 0,
+  wallpaperBrightness: 100,
+  wallpaperSaturation: 100,
+  wallpaperX: 50,
+  wallpaperY: 50,
+  wallpaperSpeed: 100,
+  wallpaperPaused: false,
   wallpaperOpacity: 24,
   motion: 'system',
   density: 'comfortable',
   shellZoom: 100,
   homeLayout: defaultLayout,
+  homeLinks: defaultHomeLinks,
 };
 
 export type Preferences = Omit<typeof defaults, 'locale'> & { locale: string | null };
@@ -52,6 +63,8 @@ function inRange(value: unknown, min: number, max: number): value is number {
 
 function cleanPrefs(values: LocaleInput): Partial<Preferences> {
   const result: Partial<Preferences> = {};
+  const links = homeLinks(values.homeLinks);
+  if (links) result.homeLinks = links;
   if (typeof values.locale === 'string' && allLocales.has(values.locale)) result.locale = values.locale;
   if (typeof values.theme === 'string' && themes.has(values.theme)) result.theme = values.theme;
   if (typeof values.searchEngine === 'string' && searchEngines.has(values.searchEngine)) result.searchEngine = values.searchEngine;
@@ -65,6 +78,17 @@ function cleanPrefs(values: LocaleInput): Partial<Preferences> {
   for (const key of ['minimalHome', 'sameTabSearch', 'wallpaper', 'addressSuggestions', 'suggestBookmarks', 'suggestHistory'] as const) {
     if (typeof values[key] === 'boolean') result[key] = values[key];
   }
+  if (typeof values.wallpaperScene === 'string' && ['flow', 'cipher', 'molecules', 'space', 'image'].includes(values.wallpaperScene))
+    result.wallpaperScene = values.wallpaperScene;
+  if (typeof values.wallpaperPaused === 'boolean') result.wallpaperPaused = values.wallpaperPaused;
+  if (values.wallpaperFit === 'cover' || values.wallpaperFit === 'contain' || values.wallpaperFit === 'center') result.wallpaperFit = values.wallpaperFit;
+  if (inRange(values.wallpaperBrightness, 50, 150)) result.wallpaperBrightness = values.wallpaperBrightness;
+  if (inRange(values.wallpaperSaturation, 0, 200)) result.wallpaperSaturation = values.wallpaperSaturation;
+  if (inRange(values.wallpaperX, 0, 100)) result.wallpaperX = values.wallpaperX;
+  if (inRange(values.wallpaperY, 0, 100)) result.wallpaperY = values.wallpaperY;
+  if (values.wallpaperSpeed === 100 || values.wallpaperSpeed === 125 || values.wallpaperSpeed === 200)
+    result.wallpaperSpeed = values.wallpaperSpeed;
+  if (inRange(values.wallpaperBlur, 0, 16)) result.wallpaperBlur = values.wallpaperBlur;
   if (inRange(values.wallpaperOpacity, 0, 60)) result.wallpaperOpacity = values.wallpaperOpacity;
   if (inRange(values.shellZoom, 75, 150)) result.shellZoom = values.shellZoom;
   const layout = record(values.homeLayout);

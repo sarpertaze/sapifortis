@@ -3,7 +3,8 @@ import { app, shell, webContents } from 'electron';
 import { AutomaticTabPerformance, processMemory } from './tab-performance';
 import { confirmPdfClose, setPdfDirty } from '../documents';
 import { deviceTest } from './device-test';
-import { endAccess, freshAccess, requestAccess, type Access } from './media-access';
+import { siteIcon } from './site-icon';
+import { freshAccess, requestAccess, type Access } from './media-access';
 import { cleanLink, kinds, permissions, unusualHost, verdict, type Permission } from './security-policy';
 import { Protection, totals } from './protection';
 import { randomUUID } from 'node:crypto';
@@ -73,6 +74,7 @@ interface Tab extends StoredTab {
   parked?: boolean;
   playing?: boolean;
   access?: Access;
+  pausedMediaOrigin?: string;
   isolated?: string;
   temporarySound?: boolean;
   blocked?: number;
@@ -162,6 +164,11 @@ const defaultPolicy = (): ProfilePolicy => ({ mode: 'prefer', exceptionOrigins: 
 const closeContents = (contents: WebContents) => {
   if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false });
 };
+
+function liveContents(tab: Tab) {
+  const page = tab.view?.webContents;
+  return page && !page.isDestroyed() ? page : undefined;
+}
 
 function remotePreferences(session: Session): WebPreferences {
   return { session, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -288,7 +295,7 @@ class BrowserPlatform {
           )
             return;
           const tab = owner.tabs.find((item) =>
-            tabId === undefined ? item.id === owner.activeId : item.view?.webContents.id === tabId,
+            tabId === undefined ? item.id === owner.activeId : item.view?.webContents?.id === tabId,
           );
           const contents = tab?.view?.webContents;
           if (
@@ -384,7 +391,7 @@ class BrowserPlatform {
             throw new Error('The extension may open an HTTP(S) tab in the originating window.');
           }
           const tab = this.createTab(owner, url.href, !optionalBool(values.active ?? true, 'active extension tab'));
-          const id = tab.view?.webContents.id;
+          const id = tab.view?.webContents?.id;
           if (id === undefined) throw new Error('The extension tab could not be opened.');
           return {
             id,
@@ -528,7 +535,7 @@ class BrowserPlatform {
       profileId: owner.profileId,
       session: owner.session,
       privateMode: owner.privateMode,
-      activeTabId: owner.tabs.find((tab) => tab.id === owner.activeId)?.view?.webContents.id,
+      activeTabId: owner.tabs.find((tab) => tab.id === owner.activeId)?.view?.webContents?.id,
     };
   }
 
@@ -688,9 +695,7 @@ class BrowserPlatform {
         if (!ephemeral) this.protection.save(id);
         this.update(owner);
       },
-      stop: () => {
-        if (!owner.closed && tab.access === access) this.closeTab(owner, tab, false);
-      },
+      mediaPaused: tab.pausedMediaOrigin === origin,
       update: () => this.update(owner),
     };
   }
@@ -714,7 +719,7 @@ class BrowserPlatform {
       if (standard(wc, permission, origin, details.isMainFrame)) return answer(true);
       const target = details.isMainFrame && find(wc, origin);
       if (!target || !target.valid()) return answer(false);
-      if (permission === 'display-capture') return answer(false);
+      if (permission === 'display-capture' || (permission === 'media' && target.mediaPaused)) return answer(false);
       if ('securityOrigin' in details && details.securityOrigin && httpUrl(details.securityOrigin)?.origin !== origin)
         return answer(false);
       void requestAccess(target, permission, 'mediaTypes' in details ? details.mediaTypes : undefined).then(
@@ -727,7 +732,7 @@ class BrowserPlatform {
       const target = wc && details.isMainFrame && find(wc, origin);
       if (!target || !target.valid()) return false;
       const keys = kinds(permission, details.mediaType ? [details.mediaType] : []);
-      if (permission === 'media' && !keys.every((key) => target.access.granted.has(key))) return false;
+      if (permission === 'media' && (target.mediaPaused || !keys.every((key) => target.access.granted.has(key)))) return false;
       return verdict(keys, target.rules, target.access.once) === 'grant';
     });
   }
@@ -888,6 +893,19 @@ class BrowserPlatform {
     switch (args.op) {
       case 'read':
         break;
+      case 'pauseMedia':
+      case 'resumeMedia': {
+        const page = current();
+        if (!origin || !tab.access || tab.access.origin !== origin) throw Error('The page changed');
+        const pause = args.op === 'pauseMedia';
+        if (pause && !tab.access.granted.size) throw Error('The page changed');
+        tab.access.revision++;
+        tab.pausedMediaOrigin = pause ? origin : undefined;
+        // A permission check cannot end an existing stream. Only reload on explicit stop.
+        // Keep the indicator until the old document has actually gone away.
+        if (pause) page.reload();
+        break;
+      }
       case 'devices':
         deviceTest(owner.window, String(args.locale));
         break;
@@ -1312,9 +1330,9 @@ class BrowserPlatform {
     return loadArrangement(this.db, workspace.id);
   }
 
-  private applyArrangement(owner: BrowserOwner, workspace: Workspace, empty = false) {
-    const saved = this.arrangement(owner, workspace, empty);
-    owner.tabs = saved.tabs.length ? saved.tabs : [blankTab()];
+  private applyArrangement(owner: BrowserOwner, saved: Arrangement, startOnHome: boolean) {
+    // Keep the tab strip preferences and recent history without navigating to a saved page at launch.
+    owner.tabs = !startOnHome && saved.tabs.length ? saved.tabs : [blankTab()];
     owner.recent = saved.recent;
     owner.activeId = owner.tabs.find((item) => item.id === ('activeId' in saved ? saved.activeId : undefined))?.id ?? owner.tabs[0].id;
     owner.vertical = saved.vertical;
@@ -1340,10 +1358,9 @@ class BrowserPlatform {
       throw new Error('External browser launches require a valid HTTP or HTTPS URL.');
     const guestMode = request.guestMode === true || from?.guestMode === true;
     const privateMode = request.privateMode === true || guestMode;
-    const startup =
-      !from && !request.workspaceId && ![...this.windows.values()].some((owner) => !owner.privateMode && !owner.closed)
-        ? this.profiles().find((profile) => profile.startup && !profile.archived)
-        : undefined;
+    const firstWindow = !from && !request.workspaceId &&
+      ![...this.windows.values()].some((owner) => !owner.privateMode && !owner.closed);
+    const startup = firstWindow ? this.profiles().find((profile) => profile.startup && !profile.archived) : undefined;
     const recent = this.workspaces.find(
       (entry) => entry.id === this.lastWorkspace && !this.profileMeta(entry.profileId).archived,
     );
@@ -1468,7 +1485,7 @@ class BrowserPlatform {
     window.on('closed', () => this.closeOwner(owner));
 
     try {
-      this.applyArrangement(owner, workspace, request.empty);
+      this.applyArrangement(owner, this.arrangement(owner, workspace, request.empty), firstWindow);
       this.layout(owner);
       await Promise.all([this.setupSession(owner), shell.webContents.loadURL(this.options.shellUrl)]);
       if (owner.closed) return window;
@@ -1521,7 +1538,6 @@ class BrowserPlatform {
     tab.cookiePass = undefined;
     clearTimeout(tab.counterTimer);
     tab.counterTimer = undefined;
-    endAccess(tab.access);
     const contents = tab.view?.webContents;
     if (contents && !contents.isDestroyed()) {
       this.extensionDebugger.release(contents.id);
@@ -1667,7 +1683,7 @@ class BrowserPlatform {
 
   private state(owner: BrowserOwner) {
     const active = this.current(owner);
-    const contents = active.view?.webContents;
+    const contents = liveContents(active);
     const activeSite = httpUrl(active.url);
     const unusual = activeSite && unusualHost(activeSite.hostname);
     const documentOrigin = activeSite?.origin;
@@ -1677,20 +1693,25 @@ class BrowserPlatform {
       blocked: active.blocked ?? 0,
       unusual,
       paused: !!active.pause && active.pause.origin === documentOrigin,
-      tabs: owner.tabs.map((tab) => ({
-        isolated: !!tab.isolated,
-        access: [...(tab.access?.granted ?? [])],
-        audible: tab.view?.webContents.isCurrentlyAudible() ?? false,
-        id: tab.id,
-        title: tab.title,
-        url: tab.url,
-        pinned: tab.pinned,
-        muted: tab.view?.webContents.isAudioMuted() ?? tab.muted,
-        favicon: tab.favicon,
-        group: tab.group,
-        crashed: tab.crashed,
-        loading: tab.view?.webContents.isLoadingMainFrame() ?? false,
-      })),
+      tabs: owner.tabs.map((tab) => {
+        // A closing view can outlive its WebContents during another tab's audio event.
+        const page = liveContents(tab);
+        return {
+          isolated: !!tab.isolated,
+          access: [...(tab.access?.granted ?? [])],
+          mediaPaused: !!tab.pausedMediaOrigin && tab.pausedMediaOrigin === tab.access?.origin,
+          audible: page?.isCurrentlyAudible() ?? false,
+          id: tab.id,
+          title: tab.title,
+          url: tab.url,
+          pinned: tab.pinned,
+          muted: page?.isAudioMuted() ?? tab.muted,
+          favicon: tab.favicon,
+          group: tab.group,
+          crashed: tab.crashed,
+          loading: page?.isLoadingMainFrame() ?? false,
+        };
+      }),
       activeId: active.id,
       url: active.url,
       canBack: active.homeSourceId
@@ -1723,7 +1744,7 @@ class BrowserPlatform {
         Boolean(owner.fullscreenId) ||
         owner.tabs.some((item) => item.access?.granted.size) ||
         (!owner.window.isMinimized() &&
-          owner.tabs.some((tab) => tab.view?.getVisible() && !tab.muted && tab.view.webContents.isCurrentlyAudible())),
+          owner.tabs.some((tab) => tab.view?.getVisible() && !tab.muted && liveContents(tab)?.isCurrentlyAudible())),
       policy: policy.mode,
       searchProvider: policy.search,
       httpsException: activeSite ? policy.exceptionOrigins.has(activeSite.origin) : false,
@@ -1833,7 +1854,7 @@ class BrowserPlatform {
         : preferences,
     });
     const contents = view.webContents;
-    const currentView = () => !owner.closed && !tab.parked && tab.view === view && !contents.isDestroyed();
+    const currentView = () => !owner.closed && !tab.parked && tab.view === view && liveContents(tab) === contents;
     keepEmbeddedContentClickable(contents);
     tab.view = view;
     tab.error = undefined;
@@ -1940,9 +1961,34 @@ class BrowserPlatform {
     });
     contents.on('media-paused', () => { if (tab.view === view) tab.playing = false; });
     let pendingVisit: { url: string; status: number } | undefined;
+    let iconRevision = 0;
+    let iconTimer: ReturnType<typeof setTimeout> | undefined;
+    let declaredIcons: string[] = [];
+    const scheduleIcon = (urls: string[]) => {
+      if (!currentView() || extensionId) return;
+      const page = httpUrl(contents.getURL());
+      if (!page) return;
+      const revision = ++iconRevision;
+      clearTimeout(iconTimer);
+      iconTimer = setTimeout(() => {
+        if (!currentView() || revision !== iconRevision) return;
+        void siteIcon(contents, page, urls).then(icon => {
+          if (icon && currentView() && revision === iconRevision && httpUrl(tab.url)?.origin === page.origin &&
+            httpUrl(contents.getURL())?.origin === page.origin && tab.favicon !== icon) {
+            tab.favicon = icon;
+            this.update(owner);
+          }
+        }).catch(() => { /* Navigation can dispose the icon's document. */ });
+      }, urls.length ? 80 : 350);
+    };
+    contents.once('destroyed', () => clearTimeout(iconTimer));
     contents.on('did-navigate', (_event, url, status) => {
       if (!allow(url)) return;
-      endAccess(tab.access);
+      ++iconRevision;
+      declaredIcons = [];
+      clearTimeout(iconTimer);
+      tab.favicon = undefined;
+      if (tab.pausedMediaOrigin !== httpUrl(url)?.origin) tab.pausedMediaOrigin = undefined;
       tab.temporarySound = false;
       tab.access = freshAccess(httpUrl(url)?.origin);
       tab.blocked = 0;
@@ -1958,6 +2004,7 @@ class BrowserPlatform {
     });
     contents.on('did-finish-load', () => {
       if (!currentView()) return;
+      if (!tab.favicon) scheduleIcon(declaredIcons);
       if (this.options.hiddenTestWindow && contents.isOffscreen() && view.getVisible()) contents.invalidate();
       if (
         !owner.privateMode &&
@@ -1985,13 +2032,8 @@ class BrowserPlatform {
       this.update(owner);
     });
     contents.on('page-favicon-updated', (_event, favicons) => {
-      if (!currentView()) return;
-      const icon = favicons.find(
-        (value) =>
-          /^data:image\/(?:png|gif|jpeg|webp|x-icon);base64,[\dA-Za-z+/=]+$/u.test(value) && value.length <= 32768,
-      );
-      tab.favicon = icon;
-      this.update(owner);
+      declaredIcons = favicons.slice(0, 12).filter(icon => icon.length <= 32768);
+      scheduleIcon(declaredIcons);
     });
     contents.on('found-in-page', (_event, result) => {
       if (!currentView() || result.requestId !== tab.findRequest) return;
@@ -2010,7 +2052,6 @@ class BrowserPlatform {
     contents.on('render-process-gone', () => {
       if (owner.closed || tab.view !== view) return;
       if (tab.parked) return this.discardPage(owner, tab);
-      endAccess(tab.access);
       tab.access = undefined;
       tab.crashed = true;
       tab.error = 'This tab stopped responding. Reload to restore the address.';
@@ -2416,7 +2457,7 @@ class BrowserPlatform {
       this.closeTab(owner, tab, false);
       return;
     }
-    const history = tab.view?.webContents.navigationHistory;
+    const history = liveContents(tab)?.navigationHistory;
     if (direction === 'back' && history?.canGoBack()) history.goBack();
     if (direction === 'forward' && history?.canGoForward()) history.goForward();
   }
@@ -2932,7 +2973,7 @@ class BrowserPlatform {
       tab.extensionId = page.id;
       this.ensureView(owner, tab);
       this.layout(owner);
-      if (!this.options.hiddenTestWindow) tab.view?.webContents.focus();
+      if (!this.options.hiddenTestWindow) liveContents(tab)?.focus();
       this.update(owner);
       return { id: tab.id };
     }
@@ -3002,7 +3043,7 @@ class BrowserPlatform {
         this.go(owner, tab, 'forward');
         break;
       case 'browser.stop':
-        tab.view?.webContents.stop();
+        liveContents(tab)?.stop();
         break;
       case 'browser.reload':
         this.reload(owner, tab, optionalBool(args.hard, 'hard reload'));

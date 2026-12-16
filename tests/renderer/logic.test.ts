@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { arithmetic, localizedSearch, terminalCommand, translator, webUrl } from "../../src/renderer/logic";
 import { addressSuggestions } from "../../src/main/services/address-suggestions";
+import { addressCompletion } from "../../src/renderer/address-completion";
+
+test("inline completion respects the typed host, path case and search intent", () => {
+  const visits = [{ url: "https://www.youtube.com/Watch?v=private#time", title: "Video", visitedAt: 42 }];
+  const complete = (value: string) => addressCompletion(value, addressSuggestions(visits, [], value, "tr"));
+  assert.equal(complete("yo"), "youtube.com");
+  assert.equal(complete("You"), "Youtube.com");
+  assert.equal(complete("https://www.yo"), "https://www.youtube.com");
+  assert.equal(complete("youtube.com/W"), "youtube.com/Watch");
+  for (const value of ["youtube.com/w", "video", "you tube", "you?", "youtube.com", "http://www.yo"])
+    assert.equal(complete(value), undefined);
+  const rows = addressSuggestions(visits, [], "you", "tr");
+  assert.equal(addressCompletion("you", [{ ...rows[0], defaultMatch: true }]), undefined);
+});
 
 test("calculator evaluates precedence, decimal commas and signed groups", () => {
   assert.equal(arithmetic("(12 + 6) / 3"), 6);
@@ -43,7 +57,11 @@ test("omnibox scopes suggestions, strips query and fragment, and ranks whole pre
   assert.deepEqual(addressSuggestions(entries, [], "browser", "en-US").map(({ url }) => url), [
     "https://example.org/engine", "https://example.org/reading",
   ]);
-  assert.deepEqual(addressSuggestions(entries, [], "b", "en-US"), []);
+  assert.deepEqual(addressSuggestions(entries, [], "b", "en-US").map(row => row.url), [
+    "https://example.org/engine", "https://example.org/reading",
+  ]);
+  assert.deepEqual(addressSuggestions(entries, [], "w", "en-US"), []);
+  assert.deepEqual(addressSuggestions(entries, [], " ", "en-US"), []);
   assert.equal(webUrl("javascript:void(0)"), undefined);
 });
 
@@ -59,5 +77,6 @@ test("omnibox keeps bookmark-only matches and Turkish multi-word history", () =>
   assert.equal(best.displayUrl, "https://example.org/docs");
   assert.equal(addressSuggestions([], [bookmark], "İstanbul Rehberi", "tr")[0].defaultMatch, true);
   assert.equal(addressSuggestions([visits.at(-1)!], [], "istanbul rehberi", "tr")[0].url, "https://example.org/map");
-  assert.equal(addressSuggestions(visits, [bookmark], "istanbul rehberi", "tr").length, 6);
+  assert.equal(addressSuggestions(visits, [bookmark], "istanbul rehberi", "tr").length, 8);
+  assert.equal(addressSuggestions([], [{ ...bookmark, title: "s" }], "s", "tr")[0].defaultMatch, false);
 });

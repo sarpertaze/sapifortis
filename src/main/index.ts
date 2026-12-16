@@ -225,7 +225,7 @@ async function start() {
         const prefs = await current();
         if (!platform.owns(sender) || platform.context(sender).profileId !== context.profileId || !prefs.addressSuggestions) return [];
         return services.addressSuggestions(context, payload.query, prefs.locale ?? initialLocale ?? 'en-US',
-          prefs.suggestHistory, prefs.suggestBookmarks);
+          prefs.suggestHistory && payload.source !== 'bookmark', prefs.suggestBookmarks && payload.source !== 'history');
       }
       case 'locale.list': return preferences.list();
       case 'locale.strings': return preferences.strings(payload.locale);

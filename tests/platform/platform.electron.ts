@@ -842,6 +842,8 @@ async function run() {
     assert.equal((await state()).pageVisible, true);
     assert.equal((await state()).chromeOverlay, true);
     await assert.rejects(() => call('browser.viewport', { ...viewport, overlay: 'true' }), /Invalid chrome overlay/u);
+    await assert.rejects(() => call('browser.viewport', { ...viewport, splitRatio: 7501 }), /Invalid split ratio/u);
+    await assert.rejects(() => call('browser.viewport', { ...viewport, extensionWidth: -1 }), /Invalid extension width/u);
     assert.equal((await state()).chromeOverlay, true);
     if (hiddenTestWindow) {
       const completed = await website.executeJavaScript(`Promise.race([

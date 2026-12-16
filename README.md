@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/branding/sapifortis-icon-128.png" width="88" alt="Sapifortis"></p>
 
-# Sapifortis Browser 1.2.0
+# Sapifortis Browser 1.2.2
 
 **A Windows browser for the work that starts after you find a page.**
 
@@ -9,9 +9,9 @@ A footnote sends you to a second paper. A chart in the appendix raises a questio
 Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
 [▶ Watch the Official Sapifortis Browser Trailer in 4K](https://www.youtube.com/watch?v=KhonI85XZkY)
 
-**[Download for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.0/Sapifortis-Full-Setup-1.2.0-x64.exe)** · [Verify your download](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.0) · [Build from source](docs/BUILD-WINDOWS.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md)
+**[Download for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.2/Sapifortis-Full-Setup-1.2.2-x64.exe)** · [Verify your download](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.2) · [Build from source](docs/BUILD-WINDOWS.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md)
 
-The free, open-source Full installer includes **Bilgeulak v1.0**, the local command model, and offline translation data. The 1.2.0 installer is **unsigned**. Windows may display a warning. Check the SHA-256 on the release page before installing.
+The free, open-source Full installer includes **Bilgeulak v1.0**, the local command model, and offline translation data. The 1.2.2 installer is **unsigned**. Windows may display a warning. Check the SHA-256 on the release page before installing.
 
 ## From a question to a bibliography
 

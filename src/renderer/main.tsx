@@ -1,7 +1,10 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { call, DEFAULT_PREFS, perform, receive, type BrowserState, type Panel, type Preferences, type ReaderContent, type Tab, type Theme } from "./api";
 import type { AddressSuggestion } from "../shared/bridge";
+import { SceneMotion } from "./scenes";
+import { TabIcon } from "./site-icon";
+import { addressCompletion } from "./address-completion";
 import { usePageDraft } from "./local-context";
 import { LocalAiProvider, LocalAiComposer, ModelHub } from "./local-ai";
 import { AiComposer, AiProvider, BilgeulakSettings, Research } from "./ai";
@@ -16,7 +19,8 @@ import { CredentialFill } from "./credential-settings";
 import { Help } from "./help";
 import { History } from "./history";
 import { BrandMark, Home, Translator } from "./home";
-import { byteLabel, catalogOf, coreLocales, localeLabels, themeLabels, translator, webUrl, type Catalog } from "./logic";
+import { byteLabel, catalogOf, coreLocales, engineLabels, localeLabels, themeLabels, translator, webUrl, type Catalog } from "./logic";
+import { addressDestination, websiteDisplayUrl, searchDestination } from "../main/platform/policy";
 import { Downloads, Extensions, Languages, Library, Privacy, Settings, UpdateControls, Workspaces } from "./panels";
 import { panelIcons, panelNames, regularPanels, toolAvailable, ToolsDock, type DockTool } from "./panel-tools";
 import { PerformancePanel } from "./performance-panel";
@@ -87,6 +91,17 @@ function App() {
   const reduced = useSystemMedia("(prefers-reduced-motion: reduce)");
   const forced = useSystemMedia("(forced-colors: active)");
   const active = state.tabs.find(({ id }) => id === state.activeId);
+  // Only reuse icons seen in this window and profile. Opening Home never contacts recommended sites.
+  const icons = useMemo(() => new Map<string, string>(), [state.profileId]);
+  useEffect(() => {
+    if (state.privateMode) return;
+    for (const tab of state.tabs) {
+      if (!tab.favicon || tab.isolated || !webUrl(tab.url)) continue;
+      const origin = new URL(tab.url).origin;
+      icons.set(origin, tab.favicon);
+      if (icons.size > 128) icons.delete(icons.keys().next().value!);
+    }
+  }, [icons, state.tabs, state.privateMode]);
   const restricted = state.privateMode || !!state.guestMode || !!active?.isolated;
   const privacyKey = JSON.stringify([state.profileId, restricted, active?.isolated ? active.id : null]);
   const dock = dockTool && (toolAvailable(dockTool, restricted) ? dockTool : "tabs");
@@ -111,6 +126,14 @@ function App() {
   const pageCovered = !bootstrapped || onboard || (Boolean(panel) && !historyQuick && !profileQuick && !palette);
   const pageOverlay = !home && !pageCovered && (menu || Boolean(tabMenu) || suggesting || credentialOpen || historyQuick || profileQuick || palette);
   const closePanel = useCallback(() => setPanel(null), []);
+  const previousActiveId = useRef(state.activeId);
+  useLayoutEffect(() => {
+    const previous = previousActiveId.current;
+    previousActiveId.current = state.activeId;
+    // Wait for an actual close. A page can veto closing via beforeunload.
+    if (isSettingsPage(panel) && previous && previous !== state.activeId &&
+        !state.tabs.some(tab => tab.id === previous)) closePanel();
+  }, [state.activeId, state.tabs, panel, closePanel]);
 
   useLayoutEffect(() => {
     setHistoryView(undefined);
@@ -397,6 +420,7 @@ function App() {
     close={(id) => act("browser.close", { id })} context={(id) => { setPanel(null); setTabMenu(id); }} />;
 
   return <LocaleContext.Provider value={{ locale, t }}>
+    <SceneMotion.Provider value={animate && visible}>
     <WindowVisibleContext.Provider value={windowVisible}>
     <AiProvider key={privacyKey} allowed={bootstrapped && !onboard && !restricted}>
     <LocalAiProvider allowed={bootstrapped && !onboard && !restricted} profileId={state.profileId} onOpen={() => { if (panel !== "pdf") openDock("local-ai"); }}>
@@ -425,7 +449,8 @@ function App() {
             <IconButton icon={active?.loading ? "close" : "reload"} label={t(active?.loading ? "Stop" : "Reload")} disabled={home}
               onClick={() => act(active?.loading ? "browser.stop" : "browser.reload")} />
             <Omnibox addressRef={address} url={home ? "" : state.url || active?.url || ""} tabId={`${state.profileId ?? ""}:${state.activeId ?? ""}`} privateMode={state.privateMode || !!active?.isolated}
-              prefs={prefs}
+              prefs={prefs} tabs={state.tabs} active={active} openMedia={() => openPanel("privacy")}
+              settings={() => openPanel("settings", "search")} selectTab={id => { if (setPanel(null)) act("browser.select", { id }); }}
               onSuggestions={setSuggesting} navigate={(url) => search(url, false)} />
             <IconButton icon="bookmark" className="bookmark-toolbar" label={t(bookmarked ? "Edit bookmark" : "Bookmark this page")}
               aria-pressed={bookmarked} disabled={!webUrl(active?.url)} onClick={() => shortcut("bookmark")} />
@@ -473,7 +498,7 @@ function App() {
             <button type="button" className="new-rail-tab" onClick={() => shortcut("new-tab")}><Icon name="plus" />{t("New tab")}</button>
           </aside>}
           <main className="page-anchor" id="browser-content">
-            {showHome && <Home key={state.profileId} profile={state.profileId ?? ""} privateMode={restricted} prefs={prefs} theme={theme} update={changePreferences}
+            {showHome && <Home icons={restricted ? undefined : icons} key={state.profileId} profile={state.profileId ?? ""} privateMode={restricted} prefs={prefs} theme={theme} update={changePreferences}
               openPanel={(picked) => openPanel(picked, picked === "help" ? "browser-commands" : undefined)}
               onSearch={search} showError={setError} localAi={<LocalAiComposer openPanel={openPanel} />} ai={<AiComposer openPanel={openPanel} />} />}
             {!home && state.error && <div className="page-message">
@@ -515,7 +540,7 @@ function App() {
           {active?.group && <span>{active.group}</span>}
           {active?.isolated && <strong>{t("Isolated tab")}</strong>}
           {state.unusual && <strong>{t("Review this address")}</strong>}
-          {state.tabs.some(tab=>tab.access?.length) && <button className="link-button" type="button" onClick={()=>openPanel("privacy")}>{t("Media access granted")}</button>}
+          {state.tabs.some(tab=>tab.id !== state.activeId && tab.access?.length) && <button className="link-button" type="button" onClick={()=>openPanel("privacy")}>{t("Media access granted")}</button>}
         </footer>
         <AgentBar />
         {error && !panel && <div className="app-error"><ErrorLine error={t(error)} />
@@ -573,22 +598,9 @@ function App() {
     </LocalAiProvider>
     </AiProvider>
     </WindowVisibleContext.Provider>
+    </SceneMotion.Provider>
   </LocaleContext.Provider>;
 }
-
-const TabIcon = memo(function TabIcon({ url, favicon }: { url: string; favicon?: string }) {
-  const [failed, setFailed] = useState<string>();
-  if (favicon && favicon !== failed && /^data:image\/(?:png|jpeg|webp|x-icon);base64,[A-Za-z0-9+/=]{1,24576}$/.test(favicon)) {
-    return <img className="favicon" alt="" src={favicon} onError={() => setFailed(favicon)} />;
-  }
-  // Generate a recognizable fallback locally, without fetching site assets from the trusted shell.
-  const host = webUrl(url) && new URL(url).hostname.replace(/^www\./, "");
-  if (!host) return <Icon name="molecule" />;
-  let hue = 0;
-  for (const ch of host) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
-  return <span className="favicon favicon-letter" aria-hidden="true" data-initial={host[0].toUpperCase()}
-    style={{ "--site-hue": hue } as CSSProperties} />;
-});
 
 type TabStripProps = {
   state: BrowserState; vertical?: boolean; select: (id: string) => void; close: (id: string) => void; context: (id: string) => void;
@@ -699,16 +711,18 @@ function TabStrip({ state, vertical, select, close, context }: TabStripProps) {
   </div>;
 }
 
-function Omnibox({ addressRef, url, tabId, privateMode, prefs, onSuggestions, navigate }: {
+function Omnibox({ addressRef, url, tabId, privateMode, prefs, tabs, active, openMedia, selectTab, settings, onSuggestions, navigate }: {
   addressRef: React.RefObject<HTMLInputElement | null>; url: string; tabId: string | null; privateMode: boolean;
-  prefs: Pick<Preferences, "addressSuggestions" | "suggestBookmarks" | "suggestHistory">;
+  prefs: Pick<Preferences, "addressSuggestions" | "suggestBookmarks" | "suggestHistory" | "searchEngine">;
+  tabs: Tab[]; active?: Tab; openMedia(): void; selectTab(id: string): void; settings(): void;
   onSuggestions: (open: boolean) => void; navigate: (value: string) => Promise<void>;
 }) {
   const { t, locale } = useLocale();
   const [value, setValue] = useState(url);
   const [editing, setEditing] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [matches, setMatches] = useState<{ key: string; rows: AddressSuggestion[] }>();
+  const [matches, setMatches] = useState<{ key: string; rows: AddressSuggestion[]; completion?: string }>();
+  const allowCompletion = useRef(false);
   const [selected, setSelected] = useState(-1);
   const [invalid, setInvalid] = useState("");
   const submission = useRef(0);
@@ -716,10 +730,36 @@ function Omnibox({ addressRef, url, tabId, privateMode, prefs, onSuggestions, na
   const focusedTab = useRef(tabId);
   const [composing, setComposing] = useState(false);
   const { addressSuggestions, suggestBookmarks, suggestHistory } = prefs;
-  const key = JSON.stringify([value, tabId, url, locale, addressSuggestions, suggestBookmarks, suggestHistory]);
-  const enabled = !privateMode && addressSuggestions && (suggestBookmarks || suggestHistory);
-  const suggestions = enabled && editing && !composing && matches?.key === key ? matches.rows : [];
-  const visible = suggestions.length > 0;
+  const [filter, setFilter] = useState<"history" | "bookmark" | "tabs">();
+  const key = JSON.stringify([value, tabId, url, locale, addressSuggestions, suggestBookmarks, suggestHistory, filter]);
+  const enabled = !privateMode && addressSuggestions;
+  const visible = enabled && editing && touched && !composing && !!value.trim() && value.length <= 256 && focusedTab.current === tabId;
+  const matched = visible && matches?.key === key ? matches : undefined;
+  const rows = matched?.rows ?? [];
+  const tabRows = visible && filter === "tabs" ? tabs.flatMap(tab => {
+    if (tab.isolated || tab.id === active?.id) return [];
+    const displayUrl = websiteDisplayUrl(tab.url);
+    return displayUrl && matchesSearch(value, locale, [tab.title, displayUrl.replace(/^https?:\/\//, "")])
+      ? [{ title: tab.title, displayUrl, id: tab.id, favicon: tab.favicon }] : [];
+  }) : [];
+  const completion = selected < 0 ? matched?.completion : undefined;
+  const defaultIndex = rows.findIndex(row => row.defaultMatch);
+  const count = 1 + rows.length + tabRows.length;
+  const highlighted = selected >= 0 && selected < count ? selected : defaultIndex + 1;
+  const mediaLabel = active?.access?.length ? t("Media access granted") : active?.mediaPaused ? t("Media access paused") : "";
+  let searchLabel = "";
+  if (visible) {
+    try {
+      if (addressDestination(value, prefs.searchEngine).href === searchDestination(value, prefs.searchEngine).href)
+        searchLabel = t("Search with {engine}", { engine: engineLabels[prefs.searchEngine] });
+    } catch { /* The navigation handler reports invalid addresses on submit. */ }
+  }
+  useLayoutEffect(() => {
+    if (visible) document.getElementById("suggestion-" + highlighted)?.scrollIntoView({ block: "nearest" });
+  }, [visible, highlighted, key]);
+  useLayoutEffect(() => {
+    if (completion) addressRef.current?.setSelectionRange(value.length, completion.length);
+  }, [addressRef, completion, value]);
   const overlay = visible || !!invalid;
   useEffect(() => { onSuggestions(overlay); return () => onSuggestions(false); }, [overlay, onSuggestions]);
   function clearInvalid() {
@@ -730,23 +770,28 @@ function Omnibox({ addressRef, url, tabId, privateMode, prefs, onSuggestions, na
     if (focusedTab.current !== tabId || !editing) {
       focusedTab.current = tabId;
       clearInvalid();
-      setValue(url); setTouched(false); setMatches(undefined); setSelected(-1); ++request.current;
+      setValue(url); setTouched(false); setFilter(undefined); setMatches(undefined); setSelected(-1); ++request.current;
     }
   }, [url, tabId, editing]);
   useEffect(() => {
     const current = ++request.current;
     setSelected(-1);
-    if (!enabled || !editing || !touched || composing || value.trim().length < 2) {
+    if (!visible || filter === "tabs" || (!suggestBookmarks && !suggestHistory)) {
       setMatches(undefined); return;
     }
     const timer = window.setTimeout(() => {
-      void call("library.suggestions", { query: value }).then(
-        (rows) => { if (current === request.current) setMatches({ key, rows }); },
+      void call("library.suggestions", { query: value, source: filter }).then(
+        (rows) => {
+          if (current !== request.current) return;
+          const field = addressRef.current;
+          const atEnd = field?.selectionStart === value.length && field.selectionEnd === value.length;
+          setMatches({ key, rows, completion: allowCompletion.current && atEnd ? addressCompletion(value, rows) : undefined });
+        },
         () => { if (current === request.current) setMatches(undefined); },
       );
-    }, 135);
+    }, 65);
     return () => { ++request.current; window.clearTimeout(timer); };
-  }, [value, touched, editing, enabled, key, composing]);
+  }, [value, visible, key, filter, suggestBookmarks, suggestHistory]);
   function submit(target: string) {
     if (!target.trim()) return;
     const id = ++submission.current;
@@ -759,49 +804,102 @@ function Omnibox({ addressRef, url, tabId, privateMode, prefs, onSuggestions, na
       if (id === submission.current) setInvalid(errorText(failure));
     });
   }
-  const destination = () => suggestions[selected]?.url ?? suggestions.find(item => item.defaultMatch)?.url ?? value;
-  return <form className="omnibox" role="search" onSubmit={(event) => {
-    event.preventDefault(); if (!composing) submit(destination());
+  function choose(index: number) {
+    const tab = tabRows[index - 1];
+    if (tab) { setEditing(false); addressRef.current?.blur(); selectTab(tab.id); return; }
+    submit(rows[index - 1]?.url ?? (selected < 0 ? completion : undefined) ?? value);
+  }
+  function option(index: number) {
+    return { id: "suggestion-" + index, role: "option", "aria-selected": index === highlighted,
+      onClick: () => index === 0 ? submit(value) : choose(index) };
+  }
+  return <form className="omnibox" data-open={visible} role="search" onSubmit={(event) => {
+    event.preventDefault(); if (!composing) choose(highlighted);
+  }} onBlur={event => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    allowCompletion.current = false; clearInvalid(); setEditing(false); setMatches(undefined); ++request.current;
   }}>
     {webUrl(url) && !editing ? <button type="button" className="link-button" title={t("Copy clean link")} aria-label={t("Copy clean link")}
       onClick={()=>void call("browser.security",{op:"copy",id:tabId?.split(":").at(-1),origin:new URL(url).origin}).catch(()=>undefined)}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V3H3v12h2"/></svg></button> : <Icon name="search" />}
-    <input ref={addressRef} dir="ltr" role="combobox" aria-autocomplete="list" aria-expanded={visible}
+    <input ref={addressRef} dir="ltr" role="combobox" aria-autocomplete="both" aria-expanded={visible}
       aria-invalid={!!invalid} aria-errormessage={invalid ? "address-error" : undefined}
-      aria-controls={visible ? "address-suggestions" : undefined} aria-activedescendant={visible && selected >= 0 ? `suggestion-${selected}` : undefined}
+      aria-controls={visible ? "address-suggestions" : undefined} aria-activedescendant={visible ? `suggestion-${highlighted}` : undefined}
       aria-label={t("Address bar")} maxLength={4096} placeholder={t("Search or enter an address")} spellCheck={false}
-      autoCapitalize="off" autoCorrect="off" autoComplete="off" value={value}
-      onCompositionStart={() => { setComposing(true); setMatches(undefined); ++request.current; }}
+      autoCapitalize="off" autoCorrect="off" autoComplete="off" value={completion ?? value}
+      onCompositionStart={() => { allowCompletion.current = false; setComposing(true); setMatches(undefined); ++request.current; }}
       onCompositionEnd={(event) => { setComposing(false); setTouched(true); setValue(event.currentTarget.value); }}
       onChange={(event) => {
         clearInvalid();
+        allowCompletion.current = !composing && (event.nativeEvent as InputEvent).inputType === "insertText";
         ++request.current; setMatches(undefined); setSelected(-1); setTouched(true); setValue(event.currentTarget.value);
       }}
-      onFocus={() => setEditing(true)} onBlur={() => { clearInvalid(); setEditing(false); setMatches(undefined); ++request.current; }}
+      onFocus={() => setEditing(true)}
+      onPointerDown={() => {
+        allowCompletion.current = false;
+        if (completion) { setValue(completion); setMatches(undefined); }
+      }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || composing) return;
-        if (event.key === "Enter") {
-          event.preventDefault(); submit(destination());
-        } else if (event.key === "Escape" && visible) {
-          event.stopPropagation(); setMatches(undefined); setSelected(-1); ++request.current;
+        if (completion && (event.key === "ArrowRight" || event.key === "End")) {
+          event.preventDefault(); allowCompletion.current = false;
+          setValue(completion); setMatches(undefined);
+          event.currentTarget.setSelectionRange(completion.length, completion.length);
+        } else if (event.key === "Enter") {
+          event.preventDefault(); choose(highlighted);
+        } else if (event.key === "Escape" && (visible || touched && allowCompletion.current)) {
+          event.stopPropagation(); allowCompletion.current = false; setTouched(false); setFilter(undefined); setMatches(undefined); setSelected(-1); ++request.current;
+        } else if (completion && (event.key === "ArrowLeft" || event.key === "Home")) {
+          event.preventDefault(); allowCompletion.current = false; setMatches(undefined);
+          const pos = event.key === "Home" ? 0 : value.length;
+          event.currentTarget.setSelectionRange(pos, pos);
         } else if (event.key === "Escape" && (invalid || value !== url)) {
           event.stopPropagation(); clearInvalid(); setTouched(false); setValue(url); event.currentTarget.select();
         } else if (visible && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault();
           const offset = event.key === "ArrowDown" ? 1 : -1;
-          setSelected((previous) => previous < 0 ? offset > 0 ? 0 : suggestions.length - 1 :
-            (previous + offset + suggestions.length) % suggestions.length);
+          setSelected((highlighted + offset + count) % count);
         }
       }} />
     {invalid && <div id="address-error" className="app-error address-error"><ErrorLine error={t(invalid)} /></div>}
-    {visible && <ul className="suggestions" role="listbox" id="address-suggestions">
-      {suggestions.map((item, index) => <li id={`suggestion-${index}`} key={item.url} role="option" aria-selected={index === selected}
-        onPointerDown={(event) => event.preventDefault()} onClick={() => submit(item.url)}>
-        <Icon name={item.source === "bookmark" ? "bookmark" : "history"} />
-        <div><strong dir="auto">{item.title}</strong><span dir="ltr">{item.displayUrl}</span></div>
-        <small className="suggestion-source">{t(item.source === "bookmark" ? "Bookmarks" : "History")}</small>
-      </li>)}
-    </ul>}
+    {mediaLabel && <button type="button" className="media-indicator" title={mediaLabel} aria-label={mediaLabel} onClick={openMedia}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        {active?.access?.includes("camera") && !active.access.includes("microphone") ?
+          <path d="M3 6h12v12H3z M15 10l6-4v12l-6-4z"/> :
+          <><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11v1a7 7 0 0014 0v-1M12 19v3M8 22h8"/></>}
+        {active?.mediaPaused && <path d="M3 3l18 18"/>}
+      </svg>
+    </button>}
+    {visible && <div className="address-dropdown" onMouseDown={event => event.preventDefault()}
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation(); setTouched(false); setFilter(undefined); addressRef.current?.focus();
+      }}>
+      <ul className="suggestions" role="listbox" id="address-suggestions" aria-label={t("Address bar suggestions")}>
+        <li {...option(0)}><Icon name="search"/><div><bdi>{value}</bdi>{searchLabel && <span> – {searchLabel}</span>}</div></li>
+        {[...rows, ...tabRows].map((item, index) => {
+          const tab = "id" in item;
+          const icon = tab ? item.favicon : tabs.find(candidate => !candidate.isolated && candidate.favicon && websiteDisplayUrl(candidate.url) === item.displayUrl)?.favicon;
+          return <li {...option(index + 1)} key={tab ? item.id : item.url} data-source={tab ? "tabs" : item.source}>
+            <TabIcon url={item.displayUrl} favicon={icon} />
+            <div><strong dir="auto">{item.title}</strong><span dir="ltr"> – {item.displayUrl.replace(/^https?:\/\//, "")}</span></div>
+          </li>;
+        })}
+      </ul>
+      {filter && count === 1 && (matched || filter === "tabs") && <small role="status">{t("No matching items")}</small>}
+      <div className="suggestion-filters">
+        <span>{t("Filter search")}</span>
+        {(["history", "bookmark", "tabs"] as const).map(source => {
+          const label = t(source === "history" ? "History" : source === "bookmark" ? "Bookmarks" : "Tabs");
+          return <button key={source} type="button" aria-label={label} title={label} aria-pressed={filter === source}
+            disabled={source === "history" ? !suggestHistory : source === "bookmark" && !suggestBookmarks}
+            onClick={() => { allowCompletion.current = false; setFilter(filter === source ? undefined : source); setSelected(-1); addressRef.current?.focus(); }}>
+            <Icon name={source}/><span>{label}</span>
+          </button>;
+        })}
+        <IconButton icon="settings" label={t("Search and address bar")} onClick={() => { setEditing(false); settings(); }}/>
+      </div>
+    </div>}
   </form>;
 }
 

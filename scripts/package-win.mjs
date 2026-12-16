@@ -9,6 +9,10 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
 const { build, Platform, Arch } = require('electron-builder');
 const product = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+const reviews = require('../src/main/bilgeulak/reviews.json');
+if (!reviews.length || reviews.some(row => row.version !== product.version)) {
+  throw new Error(`Verify Bilgeulak help sources and update reviews.json for ${product.version} before packaging`);
+}
 const engine = JSON.parse(await readFile(path.join(root, 'engine-lock.json'), 'utf8'));
 const localeRoot = path.join(root, 'assets', 'languages', 'optional');
 const locales = JSON.parse(await readFile(path.join(localeRoot, 'inventory.json'), 'utf8')).packs;

@@ -25,8 +25,9 @@ export const settingsSections = {
     "Import or export browser data", "Import browser data", "Export browser data", "Tarayıcı verilerini içe aktarma",
     "Tarayıcı verisi aktarımı", "Överför webbläsardata", ...bookmarkTransferTerms, ...passwordTransferTerms] },
   search: { id: "search", title: "Search and address bar", terms: ["Search engine", "Address bar suggestions", "Bookmarks", "History", "Use the current tab for searches"] },
-  appearance: { id: "appearance", title: "Appearance and Home", terms: ["Theme", "Density", "Shell scale", "Motion", "Show wallpaper",
-    "Wallpaper opacity", "Minimal Home", "Default homepage mode", "Widget columns", "Widget alignment", "Weather", "Stock market", "Currency and gold", "Calendar", "Quick notes", "Focus timer", "Widgets", "BIST 100", "Nasdaq", "Reset layout", "Move earlier", "Two columns wide"] },
+  appearance: { id: "appearance", title: "Appearance", terms: ["Theme", "Interface", "Density", "Shell scale", "Motion", "Show wallpaper",
+    "Wallpaper opacity", "Harmonic Flow", "Cipher Rain", "Molecular Symphony", "Interstellar Voyage", "Personal image", "Brightness", "Saturation", "Gelişmiş ayarlar", "Avancerade inställningar", "Advanced settings", "Arka plan", "Bakgrund", "Home background", "Bakgrund på startsidan", "Ana ekran arka planı"] },
+  startPage: { id: "start-page", title: "Start page", terms: ["Home", "Customize Home", "Minimal Home", "Default homepage mode", "Widget columns", "Widget alignment", "Weather", "Stock market", "Currency and gold", "Calendar", "Quick notes", "Focus timer", "Widgets", "BIST 100", "Nasdaq", "Reset layout", "Move earlier", "Two columns wide"] },
   tabs: { id: "tabs", title: "Tabs and workspaces", terms: ["Tab layout", "Horizontal tabs", "Vertical tabs", "Duplicate tab", "Pin tab", "Mute tab", "Group name",
     "Move earlier", "Move later", "Split with this tab", "Workspace name", "Create workspace", "Separate website data"] },
   privacy: { id: "privacy", title: "Privacy and security", terms: ["Security checkup", "Privacy report", "Secure DNS · all profiles", "Cross-site cookies", "Privacy Shield", "Secure connections", "HTTPS-first mode", "HTTPS only",
@@ -122,6 +123,12 @@ export function SettingsCatalog({ categories, initialCategory }: { categories: S
         {categories.map(({ id, title, content }, index) =>
           <Disclosure key={id} className="settings-category" sectionId={"settings-category-" + id}
             title={t(title)} initial={initialCategory ? id === initialCategory : index === 0} hidden={!matches.has(id)}>
+            {(id === "appearance" || id === "start-page") && <div className="settings-fold-actions visual-folds">
+              {[true, false].map(expand => <button type="button" key={String(expand)} onClick={() => update(prev => ({
+                ...prev, ...(id === "appearance" ? {"appearance-settings": expand, "interface-settings": expand,
+                  "wallpaper-settings": expand, "wallpaper-advanced": expand} : {"home-settings": expand}),
+              }))}>{t(expand ? "Expand all" : "Collapse all")}</button>)}
+            </div>}
             {content}
           </Disclosure>)}
       </DisclosureGroup.Provider>

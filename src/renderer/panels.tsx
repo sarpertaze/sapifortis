@@ -5,6 +5,7 @@ import { ModelHub } from "./local-ai";
 import { BilgeulakSettings, Research } from "./ai";
 import { BookmarkTransfer, BrowserDataTransfer } from "./browser-transfer";
 import { CredentialSettings } from "./credential-settings";
+import { WallpaperPicker } from "./wallpaper";
 import { WidgetArrangement } from "./home";
 import { History } from "./history";
 import { SettingsCatalog, settingsSections, type SettingsCategory } from "./settings-catalog";
@@ -71,13 +72,15 @@ export function Settings({
     </section> },
   { ...settingsSections.appearance,
     content: <>
-    <Disclosure className="settings-card" sectionId="appearance-settings" title={t("Appearance")}>
+    <Disclosure className="settings-card" sectionId="appearance-settings" title={t("Theme")}>
       <div className="form-row theme-options" role="group" aria-label={t("Theme")}>
         {Object.entries(themeLabels).map(([id, label]) => <button type="button" key={id} data-choice={id}
           aria-pressed={prefs.theme === id} onClick={() => change({ theme: id as Theme })}>
           <span className="theme-swatch" aria-hidden="true"><i /><i /><i /></span>{t(label)}
         </button>)}
       </div>
+    </Disclosure>
+    <Disclosure className="settings-card" sectionId="interface-settings" title={t("Interface")}>
       <div className="settings-fields">
         <Field label={t("Density")}><select value={prefs.density} onChange={(event) =>
           change({ density: event.currentTarget.value as Preferences["density"] })}>
@@ -91,17 +94,16 @@ export function Settings({
         </select></Field>
       </div>
     </Disclosure>
+    <Disclosure className="settings-card" sectionId="wallpaper-settings" title={locale === "tr" ? "Ana ekran arka planı" : locale === "sv" ? "Bakgrund på startsidan" : "Home background"}>
+      <WallpaperPicker key={state.profileId} profile={state.profileId ?? ""} privateMode={state.privateMode || !!state.guestMode}
+        prefs={prefs} change={change} />
+    </Disclosure>
+    </> },
+  { ...settingsSections.startPage,
+    content: <>
     <Disclosure className="settings-card" sectionId="home-settings" title={t("Customize Home")}>
       <div className="settings-home-options">
-        <fieldset><legend>{t("Appearance")}</legend>
-          <label className="check"><input type="checkbox" checked={prefs.wallpaper} onChange={(event) =>
-            change({ wallpaper: event.currentTarget.checked })} />{t("Show wallpaper")}</label>
-          <Field label={`${t("Wallpaper opacity")} · ${prefs.wallpaperOpacity}%`}>
-            <input type="range" min={0} max={60} step={1} value={prefs.wallpaperOpacity} disabled={!prefs.wallpaper}
-              onChange={(event) => change({ wallpaperOpacity: Number(event.currentTarget.value) })} />
-          </Field>
-        </fieldset>
-        <fieldset><legend>{t("Home")}</legend>
+        <fieldset className="home-layout-options"><legend>{t("Home")}</legend>
           <label className="check"><input type="checkbox" checked={prefs.minimalHome}
             onChange={(event) => change({ minimalHome: event.currentTarget.checked })} />{t("Minimal Home")}</label>
           <Field label={t("Default homepage mode")}><select id="settings-home-mode" value={prefs.homeMode} disabled={prefs.minimalHome}

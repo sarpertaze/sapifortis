@@ -1,3 +1,4 @@
+import { HomeShortcuts } from "./home-shortcuts";
 import { baseWidgets, feedKind, widgetLimit, type Feed } from "../shared/widgets";
 import { WidgetHandles } from "./widget-handles";
 import { Calendar, FocusTimer, Notes } from "./personal-widgets";
@@ -10,7 +11,7 @@ import { call, DEFAULT_LAYOUT, perform, type HomeLayout, type HomeMode, type Pan
 import { arithmetic, engineLabels, localeLabels, localizedSearch, terminalCommand, themeLabels } from "./logic";
 import { BilgeulakShortcut } from "./ai";
 import { ErrorLine, errorText, Field, Icon, useLocale, useWindowVisible, type IconName } from "./ui";
-import { FlightWallpaper } from "./flight-wallpaper";
+import { Wallpaper } from "./wallpaper";
 
 const marks: Record<Exclude<Theme, "adaptive">, string> = {
   midnight: "sapifortis-symbol.svg", matrix: "sapifortis-symbol-matrix.svg",
@@ -76,13 +77,6 @@ export function WidgetArrangement({ layout, change, disabled = false }: {
   </div>;
 }
 
-const shortcuts = [
-  ["GitHub", "https://github.com/"],
-  ["ChatGPT", "https://chatgpt.com/"],
-  ["PubMed", "https://pubmed.ncbi.nlm.nih.gov/"],
-  ["arXiv", "https://arxiv.org/"],
-] as const;
-
 const modes: Array<{ id: HomeMode; name: string; icon: IconName }> = [
   { id: "terminal", name: "Terminal OS", icon: "terminal" },
   { id: "search", name: "Web Search", icon: "search" },
@@ -137,9 +131,9 @@ function useWidgetGrid(layoutKey: string) {
 }
 
 export function Home({
-  prefs, theme, update, openPanel, ai, localAi, onSearch, showError, profile, privateMode,
+  prefs, theme, update, openPanel, ai, localAi, onSearch, showError, profile, privateMode, icons,
 }: {
-  prefs: Preferences; theme: Theme; update: Update; openPanel: (panel: Panel) => void;
+  icons?: Map<string, string>; prefs: Preferences; theme: Theme; update: Update; openPanel: (panel: Panel) => void;
   profile: string; privateMode: boolean; ai: ReactNode; localAi: ReactNode; onSearch: (query: string, newTab: boolean) => Promise<void>; showError: (error: string) => void;
 }) {
   const { t, locale } = useLocale();
@@ -205,7 +199,7 @@ export function Home({
   function change(values: Partial<Preferences>) { void update(values).catch((error: unknown) => showError(errorText(error))); }
 
   return <div className={`home ${prefs.minimalHome ? "minimal-home" : ""}`}>
-    {prefs.wallpaper && !prefs.minimalHome && prefs.wallpaperOpacity > 0 && <FlightWallpaper />}
+    {prefs.wallpaper && !prefs.minimalHome && prefs.wallpaperOpacity > 0 && <Wallpaper prefs={prefs} profile={profile} privateMode={privateMode} />}
     <div className="home-flow">
       <section className="hero">
         <BrandMark theme={theme} className="hero-mark" />
@@ -247,6 +241,8 @@ export function Home({
         {mode === "terminal" && <BilgeulakShortcut openPanel={openPanel} />}
       </section>
       {!prefs.minimalHome && <>
+        <HomeShortcuts links={prefs.homeLinks} icons={icons} save={homeLinks => update({ homeLinks })}
+          open={url => void onSearch(url, true).catch((error: unknown) => showError(errorText(error)))} />
         {visible.length > 0 && <div className="widget-fold-actions">
           <button className="link-button" disabled={!visible.some(id => collapsed.includes(id))}
             onClick={() => fold(visible, true)}>{t("Expand all")}</button>
@@ -286,11 +282,6 @@ export function Home({
           </Disclosure>;})}
         </div>
         </DisclosureGroup.Provider>
-        <div className="shortcuts">
-          {shortcuts.map(([name, url]) => <button key={url} type="button" onClick={() => {
-            void onSearch(url, true).catch((error: unknown) => showError(errorText(error)));
-          }}>{name}</button>)}
-        </div>
         <div className="home-customize">
           <button className="link-button" type="button" aria-expanded={customizing}
             onClick={() => setCustomizing(!customizing)}><Icon name="settings" />{t("Customize Home")}</button>
