@@ -4,12 +4,14 @@ Use Windows 11 x64, Git, Node.js 24.14 or newer in the 24.x series, npm 11, Pyth
 
 ## Install dependencies and prepare the runtime
 
-The GitHub source archives contain the application code, lockfiles, tests, artwork, and language resources. The packaging script reads the current Git revision, so use a Git clone to build an installer. Clone the repository into a new directory.
+Download the [v1.2.2 ZIP](https://github.com/sarpertaze/sapifortis/archive/refs/tags/v1.2.2.zip) or [tar.gz](https://github.com/sarpertaze/sapifortis/archive/refs/tags/v1.2.2.tar.gz) from GitHub and extract it into an empty directory. Run the commands below from the extracted project root. Alternatively, clone the release tag.
 
 ```powershell
-git clone --branch main --single-branch https://github.com/sarpertaze/sapifortis.git sapifortis-120
-Set-Location sapifortis-120
+git clone --branch v1.2.2 --single-branch https://github.com/sarpertaze/sapifortis.git sapifortis-122
+Set-Location sapifortis-122
 ```
+
+Archive packaging checks the version and SHA-256 of every listed file against `source-lock.json`. The distribution records the manifest digest and file count. Git commit and clean status are null for archives. This detects missing or changed files, but the bundled manifest does not authenticate the download. Use a Git checkout for development. Release maintainers should stage all intended changes, run `node scripts/lock-source.mjs`, review and stage the updated lock before tagging. Both paths check visual assets before packaging and inside the completed ASAR.
 
 The initial setup downloads dependencies and verifies the Windows Electron archive against [engine-lock.json](../engine-lock.json). The build reads the already imported files under `assets/`. No external Master Kit is needed.
 

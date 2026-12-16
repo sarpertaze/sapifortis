@@ -1,3 +1,4 @@
+import { verifyVisuals } from './source-integrity.mjs';
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -132,6 +133,7 @@ if (pins) {
   assert.ok(main.includes(pins.digest) && main.includes(pins.publicKeyBody), 'Local pins missing from main process');
 }
 if (full || manifest.bilgeulak) assert.deepEqual(JSON.parse(extractFile(asar, path.normalize(registryPath))), registry);
+const verifiedVisuals = verifyVisuals(asar);
 const members = listPackage(asar).map(file => file.replaceAll('\\', '/').replace(/^\//, ''));
 for (const file of members) checkStandardFile(file);
 for (const entry of ['dist/main.cjs', 'dist/preload.cjs', 'dist/credential-events.cjs', 'dist/extension-context-menu.cjs', 'dist/translation-worker.cjs', 'engine-lock.json', 'assets/languages/core/en-US.json', 'assets/languages/core/tr.json', 'assets/languages/core/sv.json']) {
@@ -147,7 +149,7 @@ for (const [locale, spec] of Object.entries(localeCatalog.packs)) {
   assert.equal(pinned?.bytes, spec.bytes, file);
   assert.equal(pinned?.sha256, spec.sha256, file);
 }
-const verified = { passed: true, installer: setup, verifiedFiles: items.size, peApplication: 'x64', fuses: expectations, asarMembers: members.length,
+const verified = { passed: true, verifiedVisuals, installer: setup, verifiedFiles: items.size, peApplication: 'x64', fuses: expectations, asarMembers: members.length,
   optionalDisplayLanguagesBundled: full, optionalDisplayLanguages: Object.keys(localeCatalog.packs),
   generativeWeightsBundled: local, ...(local ? {localIntegrated:true, localManifestSha256:pins.digest, translationPairs:testPairs} : {}),
   source: manifest.source ?? null };
@@ -155,4 +157,4 @@ const report = path.join(root, 'package-verification.json');
 const output = JSON.stringify(verified, null, 2) + '\n';
 const previous = await readFile(report,'utf8').catch(error=>{ if(error.code!=='ENOENT')throw error; });
 if (output !== previous) await writeFile(report,output);
-console.log(`PASS ${items.size} artifact hashes, x64 PE, hardened fuses, and ASAR inventory`);
+console.log(`PASS ${items.size} artifact hashes, ${verifiedVisuals} visual hashes, x64 PE, hardened fuses, and ASAR inventory`);
