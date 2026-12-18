@@ -236,6 +236,17 @@ export class Sade {
     return { ...job.summary };
   }
 
+  restartOptions(profileId: string, id: string) {
+    const job = this.get(profileId, id);
+    if (!job || !terminal.has(job.summary.state)) return;
+    return { url: job.url.href, route: job.recovery ? 'recovery' : 'sade',
+      speedKiB: job.speedKiB, autoResume: job.autoResume };
+  }
+
+  forget(profileId: string, id: string) {
+    if (this.restartOptions(profileId, id)) this.jobs.delete(id);
+  }
+
   file(profileId: string, id: string) {
     const job = this.get(profileId, id);
     return job?.summary.state === 'completed' ? job.destination : undefined;

@@ -1,3 +1,5 @@
+import { collectGroups, moveTab, setMembership, styleTabs } from './tab-groups';
+import { browserShortcut } from '../../shared/shortcuts';
 import type { PopupHost } from '../services/credential-popup';
 import { app, shell, webContents } from 'electron';
 import { AutomaticTabPerformance, processMemory } from './tab-performance';
@@ -1332,7 +1334,7 @@ class BrowserPlatform {
 
   private applyArrangement(owner: BrowserOwner, saved: Arrangement, startOnHome: boolean) {
     // Keep the tab strip preferences and recent history without navigating to a saved page at launch.
-    owner.tabs = !startOnHome && saved.tabs.length ? saved.tabs : [blankTab()];
+    owner.tabs = !startOnHome && saved.tabs.length ? collectGroups(saved.tabs) : [blankTab()];
     owner.recent = saved.recent;
     owner.activeId = owner.tabs.find((item) => item.id === ('activeId' in saved ? saved.activeId : undefined))?.id ?? owner.tabs[0].id;
     owner.vertical = saved.vertical;
@@ -1451,7 +1453,7 @@ class BrowserPlatform {
       if (++recoveries <= 1) void shell.webContents.loadURL(this.options.shellUrl).catch(() => window.destroy());
       else window.destroy();
     });
-    shell.webContents.on('before-input-event', (event, input) => this.shortcut(owner, event, input));
+    shell.webContents.on('before-input-event', (event, input) => this.shortcut(owner, event, input, true));
     const resize = () => this.layout(owner);
     window.on('resize', resize);
     window.on('enter-full-screen', () => {
@@ -1708,6 +1710,7 @@ class BrowserPlatform {
           muted: page?.isAudioMuted() ?? tab.muted,
           favicon: tab.favicon,
           group: tab.group,
+          tabColor: tab.tabColor,
           crashed: tab.crashed,
           loading: page?.isLoadingMainFrame() ?? false,
         };
@@ -1778,6 +1781,7 @@ class BrowserPlatform {
     const tab: Tab = { ...(copy ?? blankTab()), url, ...(isolated ? { isolated: 'isolated-' + randomUUID() } : {}) };
     if (!copy && url) tab.title = httpUrl(url)?.hostname ?? tab.title;
     owner.tabs.push(tab);
+    if (tab.group) owner.tabs = collectGroups(owner.tabs);
     if (!background) this.focusTab(owner, tab);
     this.persist(owner);
     this.update(owner);
@@ -2323,47 +2327,40 @@ class BrowserPlatform {
     Menu.buildFromTemplate(template).popup({ window: owner.window });
   }
 
-  private shortcut(owner: BrowserOwner, event: Electron.Event, input: Input) {
+  private shortcut(owner: BrowserOwner, event: Electron.Event, input: Input, fromShell = false) {
     if (input.type !== 'keyDown' || input.isAutoRepeat || owner.closed || owner.switching) return;
-    const key = input.key.toLowerCase();
-    const modifier = input.control && !input.alt && !input.meta;
+    if (input.isComposing) return;
+    const command = browserShortcut(input.key, input.control, input.alt, input.shift, input.meta);
     const active = this.current(owner);
     let action: (() => unknown) | undefined;
     const signal = (command: string) => () => {
       if (!this.options.hiddenTestWindow) owner.shell.webContents.focus();
       this.options.notify(owner.shell.webContents, 'browser.command', { command });
     };
-    if (key === 'f11' && !input.control && !input.alt) action = () => this.tabAction(owner, active, 'fullscreen', {});
-    if ((key === 'f12' && !input.control && !input.alt && !input.meta) || (modifier && input.shift && key === 'i')) {
-      action = () => this.tabAction(owner, active, 'devtools', {});
-    }
-    if (key === 'f5' && !input.alt) action = () => this.reload(owner, active, input.shift || input.control);
-    if (key === 'escape' && owner.fullscreenId) action = () => this.leavePageFullscreen(owner);
-    if (input.alt && !input.control && (key === 'arrowleft' || key === 'arrowright')) {
-      action = () => this.go(owner, active, key === 'arrowleft' ? 'back' : 'forward');
-    }
-    if (modifier) {
-      const actions: Record<string, () => unknown> = {
-        l: signal('focus-address'), t: input.shift ? () => this.reopen(owner) : () => {
-          this.createTab(owner);
-          signal('focus-address')();
-        },
-        w: () => this.requestTabClose(owner, active), tab: () => {
+    if (input.key === 'Escape' && owner.fullscreenId) action = () => this.leavePageFullscreen(owner);
+    else if (command) {
+      switch (command) {
+        case 'mute': case 'duplicate': case 'fullscreen': case 'devtools': case 'zoom-in': case 'zoom-out': case 'zoom-reset':
+          action = () => this.tabAction(owner, active, command, {});
+          break;
+        case 'reload': case 'hard-reload': action = () => this.reload(owner, active, command === 'hard-reload'); break;
+        case 'back': case 'forward': action = () => this.go(owner, active, command); break;
+        case 'reopen-tab': action = () => this.reopen(owner); break;
+        case 'new-tab': action = () => { this.createTab(owner); signal('focus-address')(); }; break;
+        case 'close-tab': action = fromShell ? signal(command) : () => this.requestTabClose(owner, active); break;
+        case 'close-window': action = () => owner.window.close(); break;
+        case 'next-tab': case 'previous-tab': action = () => {
           const from = owner.tabs.indexOf(active);
-          this.focusTab(owner, owner.tabs[(from + (input.shift ? owner.tabs.length - 1 : 1)) % owner.tabs.length]);
-        },
-        n: () => this.openWindow({ privateMode: input.shift }, owner), f: signal('find'),
-        d: signal('bookmark'), h: signal('history'), j: signal('downloads'),
-        r: () => this.reload(owner, active, input.shift),
-        '+': () => this.tabAction(owner, active, 'zoom-in', {}), '=': () => this.tabAction(owner, active, 'zoom-in', {}),
-        '-': () => this.tabAction(owner, active, 'zoom-out', {}), '0': () => this.tabAction(owner, active, 'zoom-reset', {}),
-      };
-      action = actions[key] ?? action;
-      if (!input.shift && key === 'k') action = signal('command-palette');
-      if (input.shift && key === 'a') action = signal('search-tabs');
-      if (!input.shift && /^[1-9]$/.test(key)) {
-        const target = owner.tabs[key === '9' ? owner.tabs.length - 1 : Number(key) - 1];
-        if (target) action = () => this.focusTab(owner, target);
+          this.focusTab(owner, owner.tabs[(from + (command === 'previous-tab' ? owner.tabs.length - 1 : 1)) % owner.tabs.length]);
+        }; break;
+        case 'new-window': case 'private-window': action = () => this.openWindow({ privateMode: command === 'private-window' }, owner); break;
+        default: {
+          if (command.startsWith('tab-')) {
+            const position = Number(command.at(-1));
+            const target = position === 9 ? owner.tabs.at(-1) : owner.tabs[position - 1];
+            if (target) action = () => this.focusTab(owner, target);
+          } else action = signal(command);
+        }
       }
     }
     if (action) {
@@ -2493,12 +2490,20 @@ class BrowserPlatform {
         break;
       }
       case 'group':
-        tab.group = args.group === '' || args.group === null ? undefined : labelValue(args.group);
+        setMembership(owner.tabs, tab, args.group === '' || args.group === null ? undefined : labelValue(args.group));
+        break;
+      case 'style-tabs':
+        styleTabs(owner.tabs, tab, args);
+        break;
+      case 'ungroup':
+        if (tab.group) {
+          const name = tab.group;
+          for (const item of owner.tabs) if (item.group === name) { item.group = undefined; item.tabColor = undefined; }
+        }
         break;
       case 'reorder': {
         const index = integer(args.index, 'tab order', 0, owner.tabs.length - 1);
-        owner.tabs.splice(owner.tabs.indexOf(tab), 1);
-        owner.tabs.splice(index, 0, tab);
+        moveTab(owner.tabs, tab, index);
         break;
       }
       case 'split': {
@@ -2576,7 +2581,7 @@ class BrowserPlatform {
     owner.workspaceId = next.id;
     owner.profileId = next.profileId;
     owner.recoveryEnabled = this.recoveryEnabled(next);
-    owner.tabs = arrangement.tabs.length ? arrangement.tabs : [blankTab()];
+    owner.tabs = arrangement.tabs.length ? collectGroups(arrangement.tabs) : [blankTab()];
     owner.recent = arrangement.recent;
     owner.vertical = arrangement.vertical;
     owner.activeId = owner.tabs.find((tab) => tab.id === arrangement.activeId)?.id ?? owner.tabs[0].id;

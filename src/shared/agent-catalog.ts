@@ -14,7 +14,7 @@ const prompt={text:string(512)};
 type Row=[number,string,string,string,Record<string,Field>?];
 // Omitted schemas are deliberate exclusions. The browser and stdio discovery use this same catalog.
 const rows:Row[]=[
- [1,'browser.navigate','navigate','Open an HTTPS URL in the selected tab. Use the returned new target.',{...move,url}],
+ [1,'browser.navigate','navigate','Open an HTTPS URL. Confirm the final origin and use the new target when the document is ready. On timeout inspect tabs_list before further work.',{...move,url}],
  [2,'browser.back','navigate','Go back one entry in the selected tab.',move],
  [3,'browser.forward','navigate','Go forward one entry in the selected tab.',move],
  [4,'browser.reload','navigate','Reload the selected tab and replace its target.',move],
@@ -56,7 +56,7 @@ const rows:Row[]=[
  [40,'focus.start','editWidgets','Excluded because timer state belongs to the mounted renderer.'],
  [41,'translate.page','read','Excluded pending an approved document translation surface.'],
  [42,'appearance.set','appearance','Set a supported theme and report the previous value.',{...change,theme:choice('midnight','matrix','nordic','silicon','adaptive')}],
- [43,'session.status','status','Check local connection state without browsing data.',{}],
+ [43,'session.status','status','Check pairing, browser version, protocol and tool count without browsing data. Compare with the client catalog.',{}],
  [44,'session.connect','connect','Request user approval in the enabled Sapifortis window.',{}],
  [45,'session.disconnect','session','End this pairing and expire handles.',{}],
  [46,'session.reconnect','connect','Request a fresh pairing if disconnected.',{}],
@@ -69,7 +69,7 @@ const rows:Row[]=[
  [52,'models.verify','verifyModel','Retired.'],
  [53,'models.select','selectModel','Retired.'],
  [54,'models.install','installModel','Retired.'],
- [55,'bilgeulak.status','bilgeulak','Check local readiness and installed translation directions.',{}],
+ [55,'bilgeulak.status','bilgeulak','Check local readiness and installed translation directions. If disabled, the user controls Bilgeulak access in the agent bar.',{}],
  [56,'bilgeulak.capabilities','bilgeulak','Read available local capabilities and restrictions.',{}],
  [57,'bilgeulak.ask','bilgeulak','Retrieve a reviewed Sapifortis Help excerpt in the selected languages.',prompt],
  [58,'bilgeulak.interpretCommand','bilgeulak','Interpret one supported command. Does not execute.',prompt],

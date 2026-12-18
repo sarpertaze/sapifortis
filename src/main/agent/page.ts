@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { WebContents, IpcMainEvent } from 'electron';
 
 // Only this fixed function runs in the isolated world. Page strings are never evaluated.
 function inPage(action:string, args:Record<string,string|number>, binding:string) {
@@ -77,10 +77,46 @@ function inPage(action:string, args:Record<string,string|number>, binding:string
   return stale();
 }
 
-export async function pageOperation(page:WebContents,action:string,args:Record<string,unknown>,binding:string) {
+export function operationCode(action:string,args:Record<string,unknown>,binding:string) {
   const input={text:args.text,index:args.index,element:args.element,pixels:args.pixels};
-  const code='('+inPage.toString()+')('+[action,input,binding].map(v=>JSON.stringify(v)).join(',')+')';
-  const result=await page.executeJavaScriptInIsolatedWorld(1357,[{code}]);
+  return '('+inPage.toString()+')('+[action,input,binding].map(v=>JSON.stringify(v)).join(',')+')';
+}
+
+// WebContents queues script execution until load completes. Only a bounded read
+// may use the sandboxed top-frame preload while subresources are outstanding.
+function readDuringLoad(page:WebContents,action:string,text:unknown,binding:string,signal:AbortSignal) {
+  const frame=page.mainFrame, url=page.getURL(), id=crypto.randomUUID();
+  const channel='sapifortis:agent-read';
+  return new Promise<Record<string,any>>((resolve,reject)=>{
+    const finish=(result?:Record<string,any>,error='stale_target')=>{
+      clearTimeout(timer);
+      signal.removeEventListener('abort',cancel);
+      page.ipc.off(channel,receive);
+      page.off('did-start-navigation',invalidate).off('destroyed',cancel);
+      if (result) resolve(result); else reject(Error(error));
+    };
+    const cancel=()=>finish();
+    const invalidate=(event:Electron.Event<Electron.WebContentsDidStartNavigationEventParams>)=>{
+      if (event.isMainFrame) cancel();
+    };
+    const receive=(event:IpcMainEvent,request:string,result:Record<string,any>)=>{
+      if (id!==request || event.senderFrame!==frame) return;
+      if (page.mainFrame!==frame || page.getURL()!==url || signal.aborted) return cancel();
+      finish(result);
+    };
+    const timer=setTimeout(()=>finish(undefined,'condition_timeout'),5000);
+    if (signal.aborted) return cancel();
+    signal.addEventListener('abort',cancel,{once:true});
+    page.ipc.on(channel,receive);
+    page.on('did-start-navigation',invalidate).once('destroyed',cancel);
+    try { frame.send(channel,{id,url,action,text,binding}); } catch { cancel(); }
+  });
+}
+
+export async function pageOperation(page:WebContents,action:string,args:Record<string,unknown>,binding:string,signal?:AbortSignal) {
+  const result=signal && page.isLoadingMainFrame() && (action==='page_snapshot'||action==='page_wait')
+    ? await readDuringLoad(page,action,args.text,binding,signal)
+    : await page.executeJavaScriptInIsolatedWorld(1357,[{code:operationCode(action,args,binding)}]);
   if (!result || result.error) throw Error(result?.error??'stale_target');
   return result;
 }

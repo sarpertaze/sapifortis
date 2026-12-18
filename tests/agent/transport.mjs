@@ -101,9 +101,15 @@ test('Windows x64 MCP transport with a synthetic Electron peer', { timeout: 3500
     client.call(7);
     assert.equal((await client.next()).result.structuredContent.status, 'browser_unavailable_or_busy');
   });
-  await t.test('model tools reject unpinned sources and ineligible selections before dispatch', async () => {
+  await t.test('retired model tools and unexpected Bilgeulak fields are rejected before dispatch', async () => {
     const operationId = 'model-test-1';
     const invalid = [
+      ['models_list', {}],
+      ['models_install', { operationId, modelId: 'medium' }],
+      ['models_select', { operationId, modelId: 'light' }],
+      ['models_verify', { operationId, modelId: 'light' }],
+      ['bilgeulak_preview_action', { text: 'Group tabs', approve: true }],
+      ['bilgeulak_translate', { text: 'Hello', source: 'en', target: 'invalid' }],
       ['models_list', { modelId: 'light' }],
       ['models_select', { operationId, modelId: 'nano' }],
       ['models_select', { operationId, modelId: 'medium-projector' }],

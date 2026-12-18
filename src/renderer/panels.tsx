@@ -16,7 +16,7 @@ import {
   call, DEFAULT_LAYOUT, perform, receive, type Bookmark, type BrowserProfile, type BrowserState, type Extension, type Pack, type Panel, type Preferences,
   type PrivacyStatus, type SearchEngine, type Theme, type Transfer, type WorkspaceList,
 } from "./api";
-import { byteLabel, coreLocales, engineLabels, localeLabels, searchText, themeLabels, webUrl } from "./logic";
+import { byteLabel, downloadPercent, coreLocales, engineLabels, localeLabels, searchText, themeLabels, webUrl } from "./logic";
 import { ErrorLine, errorText, Field, Icon, useData, useLocale } from "./ui";
 
 type Do = (action: string, payload?: Record<string, unknown>) => Promise<void>;
@@ -489,17 +489,36 @@ function ProfileLibrary({ browser, open, active, privateMode, expandBackup = fal
   </div>;
 }
 
+function TransferProgress({ item }: { item: Transfer }) {
+  const { t, locale } = useLocale();
+  const percent = downloadPercent(item.state, item.receivedBytes, item.totalBytes);
+  if (percent === undefined && ["failed", "cancelled"].includes(item.state)) return null;
+  return <div className="transfer-progress">
+    <progress aria-label={t("Download progress")} max={100} value={percent} />
+    {percent !== undefined && <strong>{new Intl.NumberFormat(locale, { style: "percent" }).format(percent / 100)}</strong>}
+  </div>;
+}
+
 export function Downloads({ browser, targetId, compact }: { browser: Do; targetId?: string; compact?: boolean }) {
   const { t, locale } = useLocale();
-  const { data, error, refresh, setError } = useData<Transfer[]>("downloads.list", [], 1000);
+  const { data, error, refresh, setError } = useData<Transfer[]>("downloads.list", [], 1000, "downloads.state");
   const [url, setUrl] = useState("");
   const [route, setRoute] = useState("sade");
   const [speed, setSpeed] = useState("");
   const [autoResume, setAutoResume] = useState(false);
   const [pending, setPending] = useState(false);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All downloads");
+  useEffect(() => { setFilter("All downloads"); setQuery(""); }, [targetId]);
   const active = ["queued", "probing", "downloading"];
   const resumable = ["paused", "interrupted"];
-  const targetLoaded = !!targetId && data.some(item => item.id === targetId);
+  const groups = ["All downloads", "In progress", "completed", "Failed or cancelled"];
+  const group = (item: Transfer) => item.state === "completed" ? "completed" :
+    ["failed", "cancelled"].includes(item.state) ? "Failed or cancelled" : "In progress";
+  const needle = searchText(query.trim(), locale);
+  const visible = data.filter(item => (filter === "All downloads" || group(item) === filter) &&
+    (!needle || searchText([item.name, item.url, item.route, t(item.state)].join(" "), locale).includes(needle)));
+  const targetLoaded = !!targetId && visible.some(item => item.id === targetId);
   useEffect(() => {
     if (!targetLoaded) return;
     const row = document.querySelector<HTMLElement>('.panel-downloads .transfer[data-target="true"]');
@@ -513,7 +532,20 @@ export function Downloads({ browser, targetId, compact }: { browser: Do; targetI
     finally { setPending(false); }
   }
   return <div className="stack">
-    {!compact && <Disclosure title={t("Download route")} className="settings-card">
+    {!compact && <div className="download-tools">
+      <input type="search" value={query} aria-label={t("Search downloads")} placeholder={t("Search downloads")}
+        onChange={event => setQuery(event.currentTarget.value)} />
+      <button disabled={pending} onClick={() => void change("folder", {})}>{t("Open downloads folder")}</button>
+    </div>}
+    <div className={compact ? "stack" : "download-layout"}>
+    {!compact && <nav className="download-filters" aria-label={t("Downloads")}>
+      {groups.map(key => <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+        {t(key)}<span>{key === "All downloads" ? data.length : data.filter(item => group(item) === key).length}</span>
+      </button>)}
+    </nav>}
+    <div className="stack">
+    <ErrorLine error={error} />
+    {!compact && <Disclosure initial={false} title={t("New download")} className="settings-card">
       <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       const address = webUrl(url);
@@ -530,10 +562,10 @@ export function Downloads({ browser, targetId, compact }: { browser: Do; targetI
       <label className="check"><input type="checkbox" checked={autoResume} onChange={(event) => setAutoResume(event.currentTarget.checked)} />{t("Auto-resume downloads")}</label>
     </form></Disclosure>}
     {!data.length && !error && <p className="muted">{t("No downloads yet")}</p>}
-    {data.map((item) => <article className="item-row transfer" key={item.id} tabIndex={item.id === targetId ? -1 : undefined} data-target={item.id === targetId}>
+    {!!data.length && !visible.length && <p className="muted">{t("No matching downloads")}</p>}
+    {visible.map((item) => <article className="item-row transfer" key={item.id} tabIndex={item.id === targetId ? -1 : undefined} data-target={item.id === targetId}>
       <div><h3 dir="auto">{item.name}</h3><p className="muted">{t(item.state)} · <span dir="ltr">{item.route}</span></p>
-        {item.totalBytes > 0 ? <progress aria-label={t("Download progress")} max={item.totalBytes} value={Math.min(item.receivedBytes, item.totalBytes)} /> :
-          active.includes(item.state) && <progress aria-label={t("Download progress")} />}
+        <TransferProgress item={item} />
         <p className="muted">
           {t("Received {bytes}", { bytes: byteLabel(item.receivedBytes, locale) })}
           {item.totalBytes > 0 && ` / ${byteLabel(item.totalBytes, locale)}`} · {t("Verified on disk {bytes}", { bytes: byteLabel(item.committedBytes, locale) })}
@@ -541,15 +573,22 @@ export function Downloads({ browser, targetId, compact }: { browser: Do; targetI
         </p>{item.reason && <small>{t(item.reason)}</small>}{item.state==="completed" && <Inspection item={item}/>}</div>
       <div className="form-row">
         {active.includes(item.state) && <button type="button" disabled={pending} onClick={() => { void change("pause", { id: item.id }); }}>{t("Pause")}</button>}
-        {resumable.includes(item.state) && <button type="button" disabled={pending} onClick={() => { void change("resume", { id: item.id }); }}>{t("Resume")}</button>}
+        {resumable.includes(item.state) && item.canResume !== false && <button type="button" disabled={pending} onClick={() => { void change("resume", { id: item.id }); }}>{t("Resume")}</button>}
         {[...active, ...resumable].includes(item.state) && <button type="button" disabled={pending} onClick={() => { void change("cancel", { id: item.id }); }}>{t("Cancel")}</button>}
         {item.state === "completed" && <>
           <button type="button" onClick={() => { void change("reveal", { id: item.id }); }}>{t("Open in folder")}</button>
           <button type="button" onClick={() => { void change("open", { id: item.id }); }}>{t("Open")}</button>
         </>}
+        {item.canRestart && <button disabled={pending} onClick={() => void change("restart", { id: item.id })}>
+          {t(item.state === "failed" ? "Retry" : "Restart download")}</button>}
+        {group(item) !== "In progress" && <button disabled={pending} onClick={() => void change("remove", { id: item.id })}>
+          {t("Remove from list")}</button>}
+        {item.state === "completed" && <button disabled={pending} onClick={() => void change("trash", { id: item.id, locale })}>
+          {t("Move to Recycle Bin")}</button>}
       </div>
     </article>)}
-    <ErrorLine error={error} />
+    </div>
+    </div>
   </div>;
 }
 

@@ -11,13 +11,13 @@ import { Operations,type Host } from './operations';
 type Request={kind:string;connection:string;client:string;identity:string;launcher:string;id:string;name:string;args:Record<string,unknown>};
 type Rule=NonNullable<AgentState['rules']>[number]&{identity:string;launcher?:string};
 const empty=():AgentState=>({enabled:false,connected:false,paused:false,client:'',operation:'',origin:'',error:'',grants:[],activity:[]});
-const failure=(status:string)=>({ok:false,data:{status,mayReplay:false}});
+const failure=(status:string,reason?:string)=>({ok:false,data:{status,mayReplay:false,...(reason?{reason}:{})}});
 const success=(data:unknown)=>({ok:true,data});
 const known=new Set(['stale_target','invalid_arguments','unsupported_method','protected_page','blocked_destination',
   'model_not_installed','model_not_verified','model_busy','model_already_installed','model_verification_failed',
   'model_install_failed','model_selection_changed',
   'invalid_position','navigation_failed','invalid_widget','invalid_symbol','missing_symbol','stale_element','note_full',
-  'condition_timeout','effect_unknown','no_history_entry','close_denied','close_veto','preferences_changed',
+  'condition_timeout','navigation_timeout','document_timeout','document_loading','effect_unknown','no_history_entry','close_denied','close_veto','preferences_changed',
   'profile_unavailable','approval_denied','approval_timeout','canceled','permission_store_unavailable','list_full','download_blocked']);
 
 export class AgentBridge {
@@ -183,7 +183,7 @@ export class AgentBridge {
     let row;
     try { row=validateTool(r.name,r.args); } catch { return failure('invalid_arguments'); }
     const paired=this.connection===r.connection && !!this.ops;
-    if (row.id===43) return success({connected:paired,version:app.getVersion(),protocol:1,
+    if (row.id===43) return success({connected:paired,version:app.getVersion(),protocol:1,toolCount:catalog.filter(x=>x.tool).length,
       groups:[...new Set(catalog.filter(x=>x.tool).map(x=>x.logical.split('.')[0]))]});
     const pairing=row.scope==='connect';
     if (!paired && !pairing) return failure('not_paired');
@@ -211,7 +211,8 @@ export class AgentBridge {
     const pending:NonNullable<AgentBridge['pending']>={request:r,abort};
     this.pending=pending;
     const start=Date.now(),ref=randomUUID().slice(0,8);
-    const timer=setTimeout(()=>abort.abort(),70000);
+    // One 45 s consent prompt and up to 40 s for the main document, within the 90 s MCP deadline.
+    const timer=setTimeout(()=>abort.abort(),row.scope==='navigate'?87000:70000);
     let dispatched=false, outcome='verified', permission='pending';
     const check=()=>{
       if (this.pending!==pending || this.shell!==shell || abort.signal.aborted || this.state.paused ||
@@ -277,6 +278,10 @@ export class AgentBridge {
       const message=error instanceof Error?error.message:'';
       outcome=abort.signal.aborted?(dispatched && row.mutating?'effect_unknown':'canceled'):
         known.has(message)?message:dispatched && row.mutating?'effect_unknown':'unavailable';
+      if (outcome==='approval_denied' && row.scope==='bilgeulak' && error instanceof Error && 'reason' in error &&
+          (error.reason==='bilgeulak_disabled' || error.reason==='bilgeulak_agent_access_disabled')) {
+        return failure(outcome,error.reason);
+      }
       return failure(outcome);
     } finally {
       clearTimeout(timer);

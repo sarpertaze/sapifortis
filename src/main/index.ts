@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isBridgeAction, isBridgeChannel } from '../shared/bridge';
 import { checkBrowserUpdates, releasePage } from './browser-updates';
-import { openPdf, savePdf, setPdfDirty } from './documents';
+import { pdfAction, setPdfDirty } from './documents';
 import { createPlatform } from './platform';
 import { setWindowCaptionTheme } from './platform/window-caption';
 import { coreLocales, createPreferences, type Preferences } from './preferences';
@@ -235,9 +235,9 @@ async function start() {
       case 'locale.remove':
         if (context.privateMode) throw new Error('Open a regular window to remove a display language');
         return preferences.remove(payload.locale, await current());
-      case 'documents.openPdf': return openPdf();
+      case 'documents.openPdf': case 'documents.readPdf': case 'documents.closePdf':
+      case 'documents.savePdf': case 'documents.writePdf': return pdfAction(sender, context.profileId, action, payload);
       case 'documents.pdfDirty': return setPdfDirty(context.window, payload.dirty === true, payload.locale);
-      case 'documents.savePdf': return savePdf(payload);
       case 'documents.reader': return platform.handle(sender, 'browser.reader', payload);
       case 'research.workspace': {
         const state = await platform.handle(sender, 'browser.state', {}) as ResearchBrowserSnapshot;

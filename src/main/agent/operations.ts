@@ -6,7 +6,7 @@ import type { createPreferences, Preferences } from '../preferences';
 import type { createServices } from '../services';
 import type { Bilgeulak } from '../bilgeulak/controller';
 import { searchDestination, httpUrl } from '../platform/policy';
-import { documentState, transition, webDestination } from '../platform/agent-navigation';
+import { agentDocumentReady, documentState, transition, webDestination } from '../platform/agent-navigation';
 import { normalizeWatchlist, rateItems, type HomeLayout, type Widget } from '../../shared/widgets';
 import { pageOperation } from './page';
 
@@ -89,7 +89,7 @@ export class Operations {
     const ref=this.refs.get(id);
     const tab=this.view().tabs.find(t=>t.identity===ref?.identity);
     check(ref && tab && ref.expires>Date.now() && ref.page===tab.page && ref.url===tab.url &&
-      (!tab.page || (!tab.page.isDestroyed() && !tab.page.isLoadingMainFrame() && documentState(tab.page).revision===ref.revision)));
+      (!tab.page || (agentDocumentReady(tab.page) && documentState(tab.page).revision===ref.revision)));
     return tab;
   }
   async run(name:string,raw:Record<string,unknown>,g:Guard):Promise<unknown> {
@@ -166,7 +166,7 @@ export class Operations {
       };
       const command=delta?name.replace('_','.'):name==='browser_reload'?'browser.reload':'browser.navigate';
       g.dispatch();
-      const result=await transition(page,url,()=>{void handle(command,{url:url.href}).catch(()=>page.stop());},valid,g.signal,fixture);
+      const result=await transition(page,url,()=>{void handle(command,{url:url.href}).catch(()=>page.stop());},valid,g.signal,fixture,'document');
       check(valid() && (!delta || history?.getActiveIndex()===oldIndex+delta));
       return {...result,...this.describe(active()),contentAccess:'separate_grant_required',mayReplay:false};
     }
@@ -174,6 +174,9 @@ export class Operations {
       check(tab?.active && tab.page && tab.visible && tab.page.getURL()===tab.url);
       const site=webDestination(tab.url,fixture).origin;
       const page=tab.page;
+      // Never queue input against a still-loading page. Only bounded reads
+      // can run before the normal load event.
+      check(!page.isLoadingMainFrame() || name==='page_snapshot' || name==='page_wait','document_loading');
       const input=['page_click','page_type','page_select'].includes(name);
       const info=input?await pageOperation(page,'describe',a,a.target):undefined;
       recheck();
@@ -184,7 +187,7 @@ export class Operations {
       g.dispatch();
       do {
         recheck();
-        const result=await pageOperation(page,name,a,a.target);
+        const result=await pageOperation(page,name,a,a.target,g.signal);
         recheck();
         if (name!=='page_wait' || result.found) return result;
         await delay(150,undefined,{signal:g.signal});

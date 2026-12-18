@@ -1,5 +1,20 @@
-import { ipcRenderer } from 'electron';
+import { ipcRenderer, webFrame } from 'electron';
+import { operationCode } from '../main/agent/page';
 import { credentialForm } from '../main/services/credential-form';
+
+// No page-facing API. The browser sends only an approved read name, never code.
+if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
+  const read='sapifortis:agent-read';
+  ipcRenderer.on(read,async (_, {id,url,action,text,binding})=>{
+    if (location.href!==url || document.readyState==='loading' ||
+        (action!=='page_snapshot' && action!=='page_wait')) return;
+    try {
+      const code=operationCode(action,{text},binding);
+      const result=await webFrame.executeJavaScriptInIsolatedWorld(1357,[{code}]);
+      if (location.href===url) ipcRenderer.send(read,id,result);
+    } catch { ipcRenderer.send(read,id,{error:'unavailable'}); }
+  });
+}
 
 // Sandboxed top-frame observer. No page API, keystroke forwarding or DOM overlays.
 if (process.isMainFrame && location.protocol === 'https:') {

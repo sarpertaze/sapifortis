@@ -23,7 +23,7 @@ const actionNames = [
   'extensions.list', 'extensions.forgetDebuggerSite', 'extensions.install', 'extensions.permission', 'extensions.remove', 'extensions.store', 'extensions.open',
   'extensions.closeSidePanel', 'extensions.capabilities', 'extensions.command',
   'downloads.list', 'downloads.add', 'downloads.pause', 'downloads.resume', 'downloads.cancel',
-  'downloads.reveal', 'downloads.open',
+  'downloads.folder', 'downloads.restart', 'downloads.remove', 'downloads.trash', 'downloads.reveal', 'downloads.open',
   'bilgeulak.status', 'bilgeulak.settings', 'bilgeulak.ask', 'bilgeulak.confirm', 'bilgeulak.cancel', 'bilgeulak.panelReady',
   'library.history', 'library.bookmarks', 'library.suggestions', 'library.hasBookmark', 'library.addBookmark', 'library.moveBookmark', 'library.removeBookmark', 'library.clearHistory', 'library.removeHistory',
   'library.import', 'library.export', 'library.previewRestore', 'library.restore',
@@ -35,7 +35,7 @@ const actionNames = [
   'credentials.importCsvPreview', 'credentials.importCsvApply', 'credentials.exportCsv',
   'research.search', 'research.settings', 'research.stop', 'privacy.status', 'privacy.settings', 'resources.status',
   'prefs.read', 'prefs.update', 'locale.list', 'locale.install', 'locale.remove', 'locale.strings',
-  'documents.openPdf', 'documents.savePdf', 'documents.pdfDirty', 'documents.reader',
+  'documents.openPdf', 'documents.readPdf', 'documents.closePdf', 'documents.writePdf', 'documents.savePdf', 'documents.pdfDirty', 'documents.reader',
   'translation.status', 'translation.translate', 'translation.install', 'translation.remove',
   'runtime.info', 'runtime.checkUpdates', 'runtime.openRelease', 'system.defaultApps', 'system.signInOptions',
 ] as const;

@@ -56,6 +56,7 @@ for (const [name, spec] of Object.entries(translationFiles)) await verify(path.j
 for (const [locale, spec] of Object.entries(locales)) await verify(path.join(localeRoot, `${locale}.json`), spec);
 
 const {integrated}=await import('./build.mjs');
+const {stagePlugin}=await import('./package-plugin.mjs');
 const bundledNotices=integrated?[...notices,'BILGEULAK-MIT-LICENSE.txt','BILGEULAK-TRANSLATION-CREDITS.md','BILGEULAK-MODEL-CARD.md']:notices;
 await mkdir(output, { recursive: true });
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
@@ -72,7 +73,6 @@ const config = {
     'assets/languages/bergamot-artifacts.reference.json', 'assets/reproducibility/sapifortis-network.reference.txt',
   ],
   extraResources: [
-    { from: path.join(root, '.cache', 'agent'), to: 'agent', filter: ['SapifortisMCP.exe'] },
     { from: path.join(nativeRoot, 'privacy'), to: 'privacy', filter: ['privacy-shield.node'] },
     { from: workerDir, to: 'bilgeulak', filter: [worker] },
     ...nativeBundles,
@@ -93,10 +93,15 @@ await build({ projectDir: root, targets: Platform.WINDOWS.createTarget('nsis', A
 
 const installers = (await readdir(output)).filter(name => /^Sapifortis-Full-Setup-.*-x64\.exe$/.test(name));
 if (installers.length !== 1) throw new Error('Expected exactly one local Sapifortis installer');
+if ((await readdir(path.join(output, 'win-unpacked/resources'))).includes('agent')) {
+  throw Error('Optional MCP must stay outside the browser installer');
+}
+const agentFiles = await stagePlugin(path.join(output, 'agent'));
 const paths = [installers[0], 'win-unpacked/Sapifortis.exe', 'win-unpacked/resources/app.asar',
+  ...agentFiles.map(name => 'agent/' + name),
   ...bundledNotices.map(name => `win-unpacked/resources/${name}`),
   ...(integrated?.files??[]).map(name=>`win-unpacked/resources/bilgeulak-local/${name}`),
-  'win-unpacked/resources/agent/SapifortisMCP.exe', 'win-unpacked/resources/bilgeulak/bilgeulak-worker.exe',
+  'win-unpacked/resources/bilgeulak/bilgeulak-worker.exe',
   'win-unpacked/resources/privacy/privacy-shield.node',
   ...Object.keys(translationFiles).map(name => `win-unpacked/resources/translation/${name}`),
   ...nativeBundles.map(bundle => `win-unpacked/resources/${bundle.to}/runtime.json`),

@@ -1,3 +1,4 @@
+import { isTabColor, type TabColor } from '../../shared/tab-colors';
 import { randomUUID } from 'node:crypto';
 import type { Rectangle } from 'electron';
 import { httpUrl, websiteDisplayUrl } from './policy';
@@ -22,6 +23,7 @@ export interface StoredTab {
   pinned: boolean;
   muted: boolean;
   group?: string;
+  tabColor?: TabColor;
   zoom: number;
 }
 
@@ -96,19 +98,20 @@ export function blankTab(): StoredTab {
 
 export function storedTab(tab: StoredTab): StoredTab {
   const { id, url, title, pinned, muted, group, zoom } = tab;
-  return { id, url: websiteDisplayUrl(url), title: (websiteDisplayUrl(title) || title).slice(0, 220), pinned, muted, group, zoom };
+  return { id, url: websiteDisplayUrl(url), title: (websiteDisplayUrl(title) || title).slice(0, 220), pinned, muted, group, ...(tab.tabColor && { tabColor: tab.tabColor }), zoom };
 }
 
 function loadTabs(raw: unknown, limit: number): StoredTab[] {
   if (!Array.isArray(raw) || raw.length > limit) throw new Error('Invalid saved tabs.');
   const seen = new Set<string>();
   return raw.map((entry) => {
-    const { id, url, title, pinned, muted, group, zoom } = fields(entry);
+    const { id, url, title, pinned, muted, group, tabColor, zoom } = fields(entry);
     if (typeof id !== 'string' || !/^[a-f\d-]{36}$/u.test(id) || seen.has(id) || typeof url !== 'string' ||
       (url !== '' && !httpUrl(url)) || typeof title !== 'string' || title.length > 220 ||
       typeof pinned !== 'boolean' || typeof muted !== 'boolean') throw new Error('Invalid saved tab.');
     seen.add(id);
     return { id, url, title, pinned, muted, group: group === undefined ? undefined : labelValue(group),
+      ...(isTabColor(tabColor) && { tabColor }),
       zoom: integer(zoom, 'page zoom', 50, 250) };
   });
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
-import type { PDFDocumentProxy, PageViewport, RenderTask } from 'pdfjs-dist';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
+import type { PDFDocumentProxy, PDFPageProxy, PageViewport, RenderTask } from 'pdfjs-dist';
 import { box, moved, rotate, stroke, type Mark, type Point, type Sheet } from './pdf-model';
 import { errorText, useLocale } from './ui';
 
@@ -110,10 +110,12 @@ export function Paper({ pdf, sheet, label, zoom = 0, controls, onText, onReady, 
     const target = canvas.current!;
     let active = true;
     let render: RenderTask | undefined;
+    let renderedPage: PDFPageProxy | undefined;
     onReady?.(false);
     const draw = async () => {
       const item = await pdf.getPage(page + 1);
       if (!active) return;
+      renderedPage = item;
       const rotation = rotate(item.rotate + turn);
       const base = item.getViewport({ scale: 1 / item.userUnit, rotation });
       const scale = Math.min(4096 / Math.max(base.width, base.height),
@@ -137,7 +139,12 @@ export function Paper({ pdf, sheet, label, zoom = 0, controls, onText, onReady, 
       }
     };
     void draw().catch(error => { if (active) onError?.(errorText(error)); });
-    return () => { active = false; render?.cancel(); };
+    return () => {
+      active = false;
+      render?.cancel();
+      renderedPage?.cleanup();
+      target.width = target.height = 0;
+    };
   }, [pdf, page, turn, zoom, width, thumbnail, onText, onReady, onError]);
 
   return <div className="pdf-sheet" style={view ? { width: view.width * ratio, aspectRatio: String(view.width / view.height),
@@ -147,7 +154,52 @@ export function Paper({ pdf, sheet, label, zoom = 0, controls, onText, onReady, 
   </div>;
 }
 
-export function Thumbnail({ pdf, sheet, label, active, onClick }: Preview & { active: boolean; onClick: () => void }) {
+// Keep only the visible rows and a small overscan mounted, even for books with thousands of pages.
+export function PageRail({ pages, index, label, documentFor, navigate }: {
+  pages: Sheet[]; index: number; label: string; documentFor(source: number): PDFDocumentProxy;
+  navigate(index: number): void;
+}) {
+  const rail = useRef<HTMLElement>(null);
+  const [window, setWindow] = useState({ start: 0, end: 12, step: 170 });
+  useLayoutEffect(() => {
+    const parent = rail.current!;
+    const list = parent.firstElementChild as HTMLElement;
+    const measure = () => {
+      const first = list.firstElementChild as HTMLElement | null;
+      if (!first) return;
+      const step = first.offsetHeight + parseFloat(getComputedStyle(list).rowGap);
+      if (!(step > 0)) return;
+      const start = Math.max(0, Math.min(pages.length - 1, Math.floor(parent.scrollTop / step) - 3));
+      const end = Math.min(pages.length, start + Math.ceil(parent.clientHeight / step) + 7);
+      setWindow(old => old.start === start && old.end === end && old.step === step ? old : { start, end, step });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(parent);
+    observer.observe(list);
+    parent.addEventListener('scroll', measure);
+    measure();
+    return () => { observer.disconnect(); parent.removeEventListener('scroll', measure); };
+  }, [pages.length]);
+  useLayoutEffect(() => {
+    const parent = rail.current!;
+    const top = index * window.step + 8;
+    if (top < parent.scrollTop || top + window.step > parent.scrollTop + parent.clientHeight)
+      parent.scrollTop = Math.max(0, top - parent.clientHeight / 2);
+  }, [index, window.step]);
+  const start = Math.min(window.start, pages.length - 1);
+  return <aside ref={rail} className="pdf-rail" aria-label={label}>
+    <div className="pdf-thumbs" style={{ paddingBlockStart: 8 + start * window.step,
+      paddingBlockEnd: 8 + Math.max(0, pages.length - window.end) * window.step }}>
+      {pages.slice(start, window.end).map((item, row) => {
+        const i = row + start;
+        return <Thumbnail key={item.source + '-' + item.page} sheet={item} pdf={documentFor(item.source)}
+          label={String(i + 1)} active={i === index} onClick={() => navigate(i)} />;
+      })}
+    </div>
+  </aside>;
+}
+
+function Thumbnail({ pdf, sheet, label, active, onClick }: Preview & { active: boolean; onClick: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -156,9 +208,6 @@ export function Thumbnail({ pdf, sheet, label, active, onClick }: Preview & { ac
     observer.observe(button);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [active]);
   return <button type="button" ref={ref} aria-current={active ? 'page' : undefined} onClick={onClick}>
     <div className="pdf-thumb">{visible && <Paper pdf={pdf} sheet={sheet} label={label} />}</div>
     <span>{label}{sheet.marks.length > 0 && <i />}</span>

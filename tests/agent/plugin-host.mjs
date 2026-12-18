@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 import path from 'node:path';
 
 // Exercise the installed plugin registration. Never start a turn, send a message or request pairing.
-export async function verifyHost({ cwd, env, market, tools, diagnostic }) {
+export async function verifyHost({ cwd, env, market, tools, diagnostic, probeStatus = false }) {
   const child = spawn('codex.exe', ['app-server', '--stdio'], {
     cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']
   });
@@ -47,7 +47,7 @@ export async function verifyHost({ cwd, env, market, tools, diagnostic }) {
       skills: ['sapifortis-browser:sapifortis-browser'], mcp: ['sapifortis']
     });
     const { thread } = await request('thread/start', { ephemeral: true, cwd, sandbox: 'read-only' });
-    const { data } = await request('mcpServerStatus/list', { threadId: thread.id });
+    const { data } = await request('mcpServerStatus/list', { threadId: thread.id, serverName: 'sapifortis' });
     const server = data.find(s => s.pluginId === 'sapifortis-browser@sapifortis-local');
     assert.ok(server);
     diagnostic(JSON.stringify({ server: server.name, plugin: server.pluginId,
@@ -56,6 +56,18 @@ export async function verifyHost({ cwd, env, market, tools, diagnostic }) {
     assert.equal(server.toolsError, null);
     assert.equal(server.runtimeStatus, 'connected');
     assert.deepEqual(Object.keys(server.tools).sort(), tools.map(tool => tool.name).sort());
+    if (probeStatus) {
+      const { structuredContent: state, isError } = await request('mcpServer/tool/call', {
+        threadId: thread.id, server: server.name, tool: 'session_status', arguments: {}
+      });
+      diagnostic(JSON.stringify({ status: state?.status, connected: state?.connected, version: state?.version }));
+      if (isError) assert.equal(state?.status, 'browser_unavailable_or_busy');
+      else {
+        assert.equal(typeof state.connected, 'boolean');
+        assert.equal(state.protocol, 1);
+        assert.ok(state.groups.includes('bilgeulak'));
+      }
+    }
     if (process.env.SAPIFORTIS_PLUGIN_CLOSED_PROBE !== '1') return;
     // The portable manifest intentionally has no fixture flags. Only exercise
     // the absent-browser case after explicitly checking for a live listener.

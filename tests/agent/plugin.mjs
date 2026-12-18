@@ -51,6 +51,7 @@ function verifyPlugin(dir) {
   const openai = manifest.extensions['com.openai'];
   assert.equal(openai.requires_local_executor, true);
   assert.equal(openai.interface.displayName, 'Sapifortis Browser');
+  assert.ok(openai.interface.shortDescription.trim().length > 0 && openai.interface.shortDescription.length <= 30);
   for (const [slot, size] of [['composerIcon', 128], ['logo', 512]]) {
     const file = 'sapifortis-icon-' + size + '.png';
     assert.equal(openai.interface[slot], './assets/' + file);
@@ -89,8 +90,11 @@ function verifyPlugin(dir) {
     assert.equal(tool.annotations.readOnlyHint,true);
     assert.equal(tool.annotations.openWorldHint,false);
   }
-  for (const [, tool] of skill.matchAll(/`([a-z]+_[a-z]+)`/g)) {
+  for (const [, tool] of skill.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)) {
     assert.ok(tools.some(t => t.name === tool), tool);
+  }
+  for (const tool of tools.filter(t=>t.name.startsWith('bilgeulak_'))) {
+    assert.ok(skill.includes('`'+tool.name+'`'),tool.name);
   }
 }
 

@@ -212,7 +212,9 @@ export class Bilgeulak {
     const {profile,check}=this.scope(sender);
     const state=await this.settings(profile);
     check();
-    if(!state.enabled || !state.agentAccess) throw Error('approval_denied');
+    if(!state.enabled || !state.agentAccess) {
+      throw Object.assign(Error('approval_denied'),{reason:!state.enabled?'bilgeulak_disabled':'bilgeulak_agent_access_disabled'});
+    }
     if (!this.grants.has(profile)) this.grants.set(profile,randomUUID());
     return this.grants.get(profile)!;
   }

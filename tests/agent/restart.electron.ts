@@ -22,6 +22,7 @@ async function run() {
   const preferences=createPreferences(__dirname,resolve('assets'),{version:'1',origin:null,packs:{}});
   const services=createServices({dataRoot:__dirname,assetRoot:resolve('.cache/native'),notify:()=>{}});
   const platform=createPlatform({dataRoot:__dirname,hiddenTestWindow:true,preloadPath:join(__dirname,'preload.cjs'),
+    credentialPreloadPath:join(__dirname,'credential-events.cjs'),
     extensionPreloadPath:resolve('src/preload/extension-context-menu.cjs'),shellUrl:'agent-fixture://app/index.html',
     notify:()=>{},onAgentBoundary:sender=>agent.disable(sender)});
   const prompts:string[]=[];

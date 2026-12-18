@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
-import { call } from "./api";
+import { call, receive } from "./api";
+import type { BridgeChannel } from "../shared/bridge";
 import type { Translate } from "./logic";
 
 export const LocaleContext = createContext<{ locale: string; t: Translate }>({ locale: "en-US", t: (key) => key });
@@ -38,7 +39,7 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : String(error);
 }
 
-export function useData<T>(action: string, initial: T, refreshMs?: number) {
+export function useData<T>(action: string, initial: T, refreshMs?: number, channel?: BridgeChannel) {
   const visible = useWindowVisible();
   const [data, setData] = useState(initial);
   const [error, setError] = useState("");
@@ -56,7 +57,16 @@ export function useData<T>(action: string, initial: T, refreshMs?: number) {
     };
     update();
     const timer = refreshMs && visible ? window.setInterval(update, refreshMs) : undefined;
-    return () => { current = false; window.clearInterval(timer); };
-  }, [action, refreshMs, visible]);
+    let scheduled: number | undefined;
+    const unsubscribe = channel && receive(channel, () => {
+      if (scheduled === undefined) scheduled = window.setTimeout(() => { scheduled = undefined; update(); }, 200);
+    });
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      window.clearTimeout(scheduled);
+      unsubscribe?.();
+    };
+  }, [action, refreshMs, visible, channel]);
   return { data, refresh, error, setData, setError };
 }

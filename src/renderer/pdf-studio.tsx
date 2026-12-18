@@ -1,5 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
+import { PDF_EDIT_LIMIT } from '../shared/pdf';
+import { openRanges, closePdf, readBytes, saveBlocks } from './pdf-ranges';
+import { GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import fontUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url';
 import { call, type PdfContent } from './api';
@@ -7,12 +9,11 @@ import { localizedSearch } from './logic';
 import { ErrorLine, errorText, useLocale } from './ui';
 import { change, fitText, originalOrder, rotate, sheets, startEdition, step, type Mark, type Sheet, type WriteRequest } from './pdf-model';
 import { prepareContext } from './local-context';
-import { Paper, Thumbnail, type Tool } from './pdf-view';
+import { Paper, PageRail, type Tool } from './pdf-view';
 import { PdfButton, PdfIcon } from './pdf-tools';
 import './pdf-studio.css';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-const maxBytes = 32 * 1024 * 1024;
 const tools = { select: 'Select', text: 'Text', highlight: 'Highlight', ink: 'Pen', box: 'Rectangle', arrow: 'Arrow' };
 const hints = {
   select: 'Select a mark to move, edit or delete it.',
@@ -27,23 +28,17 @@ const zooms = [25, 50, 75, 100, 125, 150, 175, 200, 250, 300];
 type Source = PdfContent & { pdf: PDFDocumentProxy; readOnly: boolean; form: boolean; dispose: () => void };
 export type PdfActions = { canClose: () => boolean; find: () => void };
 
-function openBytes(bytes: Uint8Array) {
-  return getDocument({ data: bytes.slice(), disableFontFace: true, useSystemFonts: true, enableXfa: false,
-    useWasm: false, isOffscreenCanvasSupported: false });
-}
-
-async function loadFile(selected: PdfContent): Promise<Source> {
-  const bytes = new Uint8Array(selected.bytes);
-  if (bytes.byteLength > maxBytes || new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {
-    throw new Error('Choose a valid PDF file up to 32 MiB.');
-  }
-  const task = openBytes(bytes);
-  const dispose = () => { void task.destroy().catch(() => {}); };
+async function loadFile(selected: PdfContent, onError: (message: string) => void): Promise<Source> {
+  const task = openRanges(selected, error => onError(errorText(error)));
+  const dispose = () => {
+    closePdf(selected.id);
+    void task.destroy().catch(() => {});
+  };
   try {
     const pdf = await task.promise;
     const { info } = await pdf.getMetadata() as { info: Record<string, unknown> };
-    const readOnly = !!(info.IsSignaturesPresent || info.EncryptFilterName || info.IsXFAPresent);
-    return { name: selected.name, bytes, pdf, readOnly, form: !!info.IsAcroFormPresent, dispose };
+    const readOnly = selected.size > PDF_EDIT_LIMIT || !!(info.IsSignaturesPresent || info.EncryptFilterName || info.IsXFAPresent);
+    return { ...selected, pdf, readOnly, form: !!info.IsAcroFormPresent, dispose };
   } catch (error) {
     dispose();
     throw error;
@@ -51,27 +46,32 @@ async function loadFile(selected: PdfContent): Promise<Source> {
 }
 
 async function exportBytes(files: Source[], pages: Sheet[]) {
-  const request: WriteRequest = { files: files.map(file => file.bytes), pages };
+  const request: WriteRequest = { files: [], pages };
+  // Only materialize the sources used in this export, then transfer ownership to the writer.
+  for (const id of new Set(pages.map(sheet => sheet.source))) {
+    request.files[id] = await readBytes(files[id]);
+  }
   if (pages.some(sheet => sheet.marks.some(mark => mark.kind === 'text'))) {
     const response = await fetch(fontUrl);
     if (!response.ok) throw new Error('The PDF font could not be loaded.');
     request.font = new Uint8Array(await response.arrayBuffer());
   }
   const worker = new Worker(new URL('./pdf-writer.worker.ts', import.meta.url), { type: 'module' });
+  let bytes: Uint8Array;
   try {
-    const bytes = await new Promise<Uint8Array>((resolve, reject) => {
+    bytes = await new Promise<Uint8Array>((resolve, reject) => {
       worker.onerror = () => reject(new Error('Could not create the edited PDF.'));
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.bytes);
-      worker.postMessage(request);
+      worker.postMessage(request, request.files.filter(Boolean).map(file => file.buffer));
     });
-    if (bytes.length > maxBytes) throw new Error('The edited PDF exceeds 32 MiB.');
-    const check = openBytes(bytes);
-    try {
-      const result = await check.promise;
-      if (result.numPages !== pages.length) throw new Error('Could not verify the saved pages.');
-    } finally { await check.destroy(); }
-    return bytes;
   } finally { worker.terminate(); }
+  if (bytes.length > PDF_EDIT_LIMIT) throw new Error('The edited PDF exceeds 512 MiB.');
+  const check = openRanges(bytes);
+  try {
+    const result = await check.promise;
+    if (result.numPages !== pages.length) throw new Error('Could not verify the saved pages.');
+  } finally { await check.destroy(); }
+  return bytes;
 }
 
 export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions | null>; localAi?: React.ReactNode }) {
@@ -196,10 +196,11 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
     try {
       const selectedFile = await call('documents.openPdf');
       if (!selectedFile) return;
-      if (insert && sources.current.reduce((sum, item) => sum + item.bytes.length, selectedFile.bytes.length) > maxBytes) {
-        throw new Error('The combined input exceeds 32 MiB.');
+      if (insert && sources.current.reduce((sum, item) => sum + item.size, selectedFile.size) > PDF_EDIT_LIMIT) {
+        closePdf(selectedFile.id);
+        throw new Error('The combined input exceeds 512 MiB.');
       }
-      const source = await loadFile(selectedFile);
+      const source = await loadFile(selectedFile, setError);
       if (insert && (!structural || source.readOnly || source.form)) {
         source.dispose();
         throw new Error('Choose an unsigned PDF without forms or encryption.');
@@ -220,17 +221,17 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
   }
 
   async function save(single = false) {
-    if (!sheet || busy) return;
+    if (!sheet || busy || first.size > PDF_EDIT_LIMIT) return;
     const output = single ? [sheet] : pages;
     const intact = originalOrder(output, first.pdf.numPages);
     if (!intact && !window.confirm(t('This copy contains the selected pages. Document bookmarks and attachments may be lost. Continue?'))) return;
     setBusy(true); setError(''); setStatus('');
     try {
       const original = intact && pages.every(item => !item.turn && !item.marks.length);
-      const bytes = original ? first.bytes : await exportBytes(sources.current, output);
+      const bytes = original ? first : await exportBytes(sources.current, output);
       const stem = first.name.replace(/\.pdf$/iu, '').slice(0, 75);
       const name = stem + (single ? '-p' + (index + 1) : '-copy') + '.pdf';
-      const result = await call<{ name: string } | null>('documents.savePdf', { name, bytes });
+      const result = await saveBlocks(name, bytes);
       if (result) {
         if (!single) setSaved(pages);
         setStatus(t('Saved {name}', { name: result.name }));
@@ -266,7 +267,7 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
     <h2>{t('Open a PDF to start editing')}</h2>
     <p>{t('Add text, draw and rearrange pages. Your document stays on this device.')}</p>
     <PdfButton className="primary" icon="folder" label="Choose PDF" show disabled={busy} onClick={() => void chooseFile()} />
-    <small>{busy ? t('Loading…') : t('Local PDF files up to 32 MiB')}</small>
+    <small>{busy ? t('Loading…') : t('View up to 2 GiB · Edit and merge up to 512 MiB')}</small>
     <ErrorLine error={t(error)} />
   </div>;
 
@@ -301,7 +302,7 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
       {localAi && <button type="button" aria-pressed={assistant} onClick={() => setAssistant(!assistant)}>{t('Local AI')}</button>}
       <PdfButton icon="find" label="Find in page" aria-pressed={find} onClick={() => setFind(!find)} />
       <PdfButton icon="print" label="Print current page" disabled={busy || !ready} onClick={() => setPrinting(true)} />
-      <PdfButton icon="save" label="Save a copy" show className="primary" disabled={busy} onClick={() => void save()} />
+      <PdfButton icon="save" label="Save a copy" show className="primary" disabled={busy || first.size > PDF_EDIT_LIMIT} onClick={() => void save()} />
     </div>
     <fieldset disabled={busy || first.readOnly} className="pdf-toolbar">
       {(Object.keys(tools) as Tool[]).map(key => <PdfButton key={key} icon={key} label={tools[key]} show
@@ -312,7 +313,8 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
       <PdfButton icon="delete" label="Delete mark" disabled={!picked} onClick={removeMark} />
     </fieldset>
     <div className="pdf-properties">
-      {first.readOnly ? <small aria-live="polite">{status || t('Signed, encrypted and XFA documents are read-only.')}</small> : <>
+      {first.readOnly ? <small aria-live="polite">{status || t(first.size > PDF_EDIT_LIMIT
+        ? 'Read-only · This PDF exceeds 512 MiB.' : 'Signed, encrypted and XFA documents are read-only.')}</small> : <>
         {kind !== 'select' && <fieldset className="pdf-style" disabled={busy}>
           {kind === 'text' && <input aria-label={t('Text to add')} ref={labelInput} type="text" maxLength={250}
             placeholder={t('Text to add')} value={picked?.text ?? label} onChange={event => {
@@ -339,12 +341,8 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
     </div>
     <ErrorLine error={t(error)} />
     <div className="pdf-workspace">
-      {rail && <aside className="pdf-rail" aria-label={t('Pages')}>
-        <div className="pdf-thumbs">
-          {pages.map((item, i) => <Thumbnail key={item.source + '-' + item.page} sheet={item} pdf={sources.current[item.source].pdf}
-            label={String(i + 1)} active={i === index} onClick={() => navigate(i)} />)}
-        </div>
-      </aside>}
+      {rail && <PageRail key={first.id} pages={pages} index={index} label={t('Pages')}
+        documentFor={source => sources.current[source].pdf} navigate={navigate} />}
       <div ref={paper} className="pdf-paper" dir="ltr" aria-busy={!ready} data-locked={busy || first.readOnly}>
         <Paper key={sheet.source + '-' + sheet.page} pdf={sources.current[sheet.source].pdf} sheet={sheet} label={currentLabel}
           zoom={zoom} controls={{ bounds, tool, selected, select, update: put, color: ink, size, labelText: label, warn: setError }}

@@ -39,7 +39,7 @@ if (!process.versions.electron) {
                 ]}/> : <AgentSettings/>)}
               </div>
               <footer className="status-bar">Sapifortis</footer>
-              <AgentBar/>
+              <AgentBar openBilgeulak={()=>window.openedBilgeulak=true}/>
             </div>
           </SettingsSession>
           </AgentProvider>
@@ -98,7 +98,17 @@ app.whenReady().then(async () => {
   await shot('setup');
   await update('document.querySelector("[data-agent-action=enable]").click()');
   assert.deepEqual(await run('calls.at(-1)'),{action:'enable'});
+  await update('push({enabled:true})');
+  for (const [locale,label] of [['en-US','Bilgeulak access'],['tr','Bilgeulak erişimi'],['sv','Bilgeulak-åtkomst']]) {
+    await update('render("'+locale+'","midnight",true,1)');
+    assert.equal(await run('document.querySelector("[data-agent-action=bilgeulak-settings]").innerText'),label);
+  }
+  await update('document.querySelector("[data-agent-action=bilgeulak-settings]").click()');
+  assert.equal(await run('window.openedBilgeulak'),true);
+  assert.deepEqual(await run('calls.at(-1)'),{action:'enable'});
+  await update('render("en-US","midnight",true,1)');
   await update('push({enabled:true,request:{scope:"connect",client:"fixture.exe",detail:"MCP",id:"abc",remember:true}})');
+  assert.equal(await run('document.querySelector("[data-agent-action=bilgeulak-settings]")'),null);
   const choices = () => run('[...document.querySelectorAll("[data-agent-decision]")].map(el=>el.dataset.agentDecision)');
   assert.deepEqual(await choices(),['deny','once','session']);
   assert.equal(await run('document.querySelector(".agent-summary img").naturalWidth'),24);

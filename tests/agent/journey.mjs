@@ -11,10 +11,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { launchBrowser,prepareSapifortis,until } from '../../benchmarks/browser.mjs';
 
 const marker='Sapifortis '+randomUUID().slice(0,8);
+let pendingImage;
 const second=createServer((_req,res)=>res.end('<h1>Different origin</h1>'));
 second.listen(0,'127.0.0.1');
 await once(second,'listening');
 const site=createServer((req,res)=>{
+  if (req.url==='/slow-image') { pendingImage=res; return; }
+  if (req.url==='/slow-page') {
+    res.setHeader('Content-Type','text/html; charset=utf-8');
+    return res.end('<h1>'+marker+' ready</h1><img src="/slow-image">');
+  }
   if (req.url==='/cross') {res.writeHead(302,{Location:'http://127.0.0.1:'+second.address().port+'/two'});return res.end();}
   if (req.url==='/redirect') {res.writeHead(302,{Location:'/two'});return res.end();}
   if (req.url==='/broken') {res.writeHead(404);return res.end('Not found');}
@@ -33,6 +39,7 @@ const cwd=await mkdtemp(join(tmpdir(),'Sapifortis Codex İzmir '));
 const exe=process.argv.slice(2).find(a=>!a.startsWith('--'));
 
 const helper=resolve('.cache/agent/marketplace/plugins/sapifortis-browser/bin/SapifortisMCP.exe');
+if (exe) assert.deepEqual(await readFile(helper),await readFile(join(dirname(exe),'resources/agent/SapifortisMCP.exe')));
 const env={CODEX_HOME:cwd,GIT_ALLOW_PROTOCOL:'file',GIT_TERMINAL_PROMPT:'0'};
 for (const key of ['SystemRoot','Path','PATHEXT','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP']) if (process.env[key]) env[key]=process.env[key];
 await writeFile(join(cwd,'config.toml'),"[mcp_servers.sapifortis]\ncommand = '"+helper+"'\nargs = ['--fixture']\ntool_timeout_sec = 100\n");
@@ -42,7 +49,7 @@ const passed=new Set();
 async function rpc(method,params){
   const id=++seq;
   const promise=new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>reject(Error('timeout '+method)),params?.tool==='models_verify'?110000:25000);
+    const timer=setTimeout(()=>reject(Error('timeout '+method)),params?.tool?95000:25000);
     pending.set(id,m=>{clearTimeout(timer);pending.delete(id);if(m.error)reject(Error(method+' '+m.error.message));else resolve(m.result);});
   });
   child.stdin.write(JSON.stringify({id,method,params})+'\n');
@@ -107,17 +114,30 @@ try {
     return out;
   }
   const change=(extra={})=>({operationId:randomUUID(),...extra});
-  assert.equal((await run('session_status')).connected,false);
+  const session=await run('session_status');
+  assert.equal(session.connected,false);
+  assert.equal(session.protocol,1);
+  assert.equal(session.toolCount,tools.length);
+  assert.ok(session.groups.includes('bilgeulak'));
+  if (exe) assert.equal(session.version,JSON.parse(await readFile('package.json','utf8')).version);
   await run('tabs_list',{},null,'not_paired');
   await run('session_connect',{},'deny','approval_denied');
   assert.ok((await run('session_connect')).connected);
   assert.equal((await control('state')).rules.find(r=>r.scope==='connect').duration,'session');
   assert.equal(tools.some(t=>t.name.startsWith('models_')),false);
-  await run('bilgeulak_status',{},null,'approval_denied');
+  assert.equal((await run('bilgeulak_status',{},null,'approval_denied')).reason,'bilgeulak_disabled');
+  await invoke('bilgeulak.settings',{enabled:true,agentAccess:false,input:'en',output:'en'});
+  assert.equal((await run('bilgeulak_status',{},null,'approval_denied')).reason,'bilgeulak_agent_access_disabled');
   const state=await invoke('bilgeulak.settings',{enabled:true,agentAccess:true,input:'en',output:'en'});
-  assert.equal(state.modelReady,false);
-  assert.equal((await run('bilgeulak_status')).modelReady,false);
-  assert.equal((await run('bilgeulak_capabilities')).execution,false);
+  assert.equal((await run('bilgeulak_status',{},'deny','approval_denied')).reason,undefined);
+  assert.equal(state.modelReady,process.argv.includes('--local-integrated'));
+  const status=await run('bilgeulak_status');
+  const capabilities=await run('bilgeulak_capabilities');
+  assert.equal(status.modelReady,state.modelReady);
+  assert.equal(capabilities.modelReady,state.modelReady);
+  assert.deepEqual(status.installed,state.installed);
+  assert.deepEqual(capabilities.translation,state.installed);
+  assert.equal(capabilities.execution,false);
   const question={text:'How do I resume an interrupted download?'};
   const command={text:'Group tabs matching "Same title"'};
   assert.equal((await run('bilgeulak_ask',question)).sources[0].id,'download-recovery');
@@ -161,6 +181,21 @@ try {
     target=out.target;
     return out;
   };
+  if (process.argv.includes('--search')) {
+    const local=target;
+    const query='NASA solar eclipse';
+    await invoke('prefs.update',{values:{searchEngine:'bing'}});
+    target=(await run('tabs_create',change())).target;
+    const search=await nav('browser_search',{query});
+    const current=await native();
+    const result=new URL(current.url);
+    assert.equal(result.origin,'https://www.bing.com');
+    assert.equal(result.searchParams.get('q'),query);
+    assert.equal(search.contentAccess,'separate_grant_required');
+    await invoke('browser.close',{id:current.activeId});
+    await run('tabs_activate',change({target:local}));
+    target=local;
+  }
   if (process.argv.includes('--public')) {
     const local=target;
     if (process.argv.includes('--bing')) await invoke('prefs.update',{values:{searchEngine:'bing'}});
@@ -184,8 +219,40 @@ try {
     await run('tabs_activate',change({target:local}));
     target=local;
   }
+  if (process.argv.includes('--sites')) {
+    let connection;
+    for (const [url,title] of [['https://en.wikipedia.org/wiki/Solar_System','Solar System'],
+      ['https://www.iana.org/domains/reserved','Reserved Domains']]) {
+      if (connection) await browser.connection.call('Network.enable',{},connection);
+      const result=await nav('browser_navigate',{url},'once');
+      assert.equal(result.origin,new URL(url).origin);
+      assert.ok(['dom','load'].includes(result.readiness));
+      const snapshot=await run('page_snapshot',{target},'once');
+      assert.ok(snapshot.title.includes(title)&&snapshot.text.includes(title));
+      console.log('PUBLIC verified',result.origin,result.readiness,snapshot.title);
+      if (!connection && process.argv.includes('--observe-network')) {
+        const current=(await browser.connection.call('Target.getTargets')).targetInfos.find(t=>t.url===url);
+        connection=(await browser.connection.call('Target.attachToTarget',{targetId:current.targetId,flatten:true})).sessionId;
+        browser.connection.socket.addEventListener('message',({data})=>{
+          const message=JSON.parse(data);
+          if(message.sessionId!==connection || message.params?.type!=='Document')return;
+          if(message.method==='Network.responseReceived')console.log('Document HTTP',message.params.response.status);
+          if(message.method==='Network.loadingFailed')console.log('Document failure',message.params.errorText);
+        });
+      }
+    }
+  }
+  const slow=await nav('browser_navigate',{url:origin+'/slow-page'},'once');
+  assert.equal(slow.readiness,'dom');
+  await until(()=>Promise.resolve(!!pendingImage),Boolean,'slow image pending');
+  assert.ok((await run('page_snapshot',{target},'once')).text.includes(marker+' ready'));
+  assert.ok((await run('page_wait',{target,text:marker},'once')).found);
+  await run('page_scroll',change({target,pixels:25}),null,'document_loading');
+  assert.equal(pendingImage.writableEnded,false);
+  console.log('Main document readable while an image is still pending');
   const blank=target;
   await nav('browser_navigate',{url});
+  pendingImage.end();
   await run('page_snapshot',{target:blank},null,'stale_target');
   await nav('browser_navigate',{url:origin+'/two'},null);
   await run('page_snapshot',{target},'deny','approval_denied');
@@ -310,8 +377,12 @@ try {
   await control('clear');
   assert.equal((await control('state')).activity.length,0);
   await control('disable');
-  console.log(JSON.stringify({passed:[...passed].sort(),missing:tools.map(t=>t.name).filter(n=>!passed.has(n)),prompts}));
+  const missing=tools.map(t=>t.name).filter(n=>!passed.has(n));
+  console.log(JSON.stringify({passed:[...passed].sort(),missing,prompts}));
+  if (process.argv.includes('--search')) assert.deepEqual(missing,[]);
+  else assert.deepEqual(missing.filter(n=>n!=='browser_search'),[]);
 } finally {
+  pendingImage?.end();
   if (child) { child.stdin.end();await Promise.race([once(child,'exit'),delay(1800)]); if(child.exitCode===null)child.kill(); }
   await browser?.close();
   site.close();

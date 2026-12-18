@@ -99,7 +99,7 @@ export function useAgentBarVisible() {
   return Boolean(state && (state.enabled || state.connected || state.request));
 }
 
-export function AgentBar() {
+export function AgentBar({ openBilgeulak }: { openBilgeulak?: () => void } = {}) {
   const control = useContext(Agent);
   const { t } = useLocale();
   const state = control?.state;
@@ -126,6 +126,8 @@ export function AgentBar() {
           value && <span key={index}> · <bdi dir="ltr">{value}</bdi></span>)}
         {control.failed && <span> · {t(failedHint)}</span>}
       </div>
+      {openBilgeulak && !request && !state.operation && <button type="button" data-agent-action="bilgeulak-settings"
+        title={t("Sapifortis Bilgeulak settings")} onClick={openBilgeulak}>{t("Bilgeulak access")}</button>}
       <button type="button" data-agent-action={toggle} onClick={() => control.send(toggle)}>{t(paused ? "Resume" : "Pause")}</button>
       <button type="button" className="danger" data-agent-action="stop" title={t(stopHint)}
         onClick={() => control.send("stop")}>{t("Stop")}</button>

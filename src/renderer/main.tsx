@@ -1,4 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { browserShortcut, shortcutLabels } from "../shared/shortcuts";
+import { groupColor, tabColors, type TabColor } from "../shared/tab-colors";
+import { useTabMotion } from "./tab-motion";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { call, DEFAULT_PREFS, perform, receive, type BrowserState, type Panel, type Preferences, type ReaderContent, type Tab, type Theme } from "./api";
 import type { AddressSuggestion } from "../shared/bridge";
@@ -36,7 +39,7 @@ import "./shell.css";
 const PdfStudio = lazy(() => import("./pdf-studio").then(({ PdfStudio }) => ({ default: PdfStudio })));
 const Reader = lazy(() => import("./documents").then(({ Reader }) => ({ default: Reader })));
 const INITIAL_BROWSER: BrowserState = { tabs: [], activeId: null, url: "", canBack: false, canForward: false, privateMode: false };
-const isSettingsPage = (panel: Panel | null) => panel === "settings" || panel === "ai-models" || panel === "local-models";
+const isSettingsPage = (panel: Panel | null) => panel === "downloads" || panel === "settings" || panel === "ai-models" || panel === "local-models";
 
 function useSystemMedia(query: string) {
   const [value, setValue] = useState(() => window.matchMedia(query).matches);
@@ -290,6 +293,8 @@ function App() {
   function openUrl(url: string) { void search(url, true).catch((failure: unknown) => setError(errorText(failure))); }
   function showFind() {
     if (pdfActions.current) { pdfActions.current.find(); return; }
+    const search = document.querySelector<HTMLInputElement>(".panel-downloads .download-tools input, .panel-settings .settings-catalog-search input, .history-search input");
+    if (search) { search.focus(); search.select(); return; }
     if (home || !setPanel(null)) return;
     setMenu(false);
     setFindText((current) => current ?? "");
@@ -323,11 +328,24 @@ function App() {
         address.current?.focus(); address.current?.select();
       }); break;
       case "new-tab": if (!setPanel(null)) return; setMenu(false); act("browser.open"); window.requestAnimationFrame(() => address.current?.focus()); break;
-      case "close-tab": if (active && setPanel(null)) act("browser.close", { id: active.id }); break;
+      case "close-tab":
+        if (isSettingsPage(panel)) setPanel(null);
+        else if (active && setPanel(null)) act("browser.close", { id: active.id });
+        break;
       case "reopen-tab": if (setPanel(null)) act("browser.reopen"); break;
       case "new-window": act("browser.window"); break;
       case "private-window": act("browser.window", { privateMode: true }); break;
       case "find": showFind(); break;
+      case "find-next": case "find-previous":
+        if (finding && findText && !panel) act("browser.find", { text: findText, forward: key === "find-next" });
+        else showFind();
+        break;
+      case "menu":
+        if (setPanel(null)) { setTabMenu(null); setSuggesting(false); setMenu(!menu); }
+        break;
+      case "bookmarks": openPanel("bookmarks"); break;
+      case "reader": if (webUrl(active?.url)) openPanel(panel === "reader" ? null : "reader"); break;
+      case "mute": case "duplicate": if (active) act("browser.tabAction", { id: active.id, action: key }); break;
       case "bookmark":
         if (bookmarked) openPanel("bookmarks");
         else if (active && webUrl(active.url)) act("library.addBookmark", { url: active.url, title: active.title });
@@ -357,13 +375,6 @@ function App() {
   const currentShortcut = useRef(shortcut);
   currentShortcut.current = shortcut;
   useEffect(() => {
-    const names: Record<string, string> = {
-      "l": "location", "t": "new-tab", "shift+t": "reopen-tab", "w": "close-tab", "n": "new-window",
-      "shift+n": "private-window", "f": "find", "d": "bookmark", "h": "history", "j": "downloads",
-      "shift+i": "devtools", "k": "command-palette", "shift+a": "search-tabs",
-      "r": "reload", "shift+r": "hard-reload", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out",
-      "0": "zoom-reset", tab: "next-tab", "shift+tab": "previous-tab",
-    };
     const remote = receive<{ command: string; bilgeulakId?: string }>("browser.command", ({ command, bilgeulakId }) => {
       if (command === "local-ai-context") return;
       if (bilgeulakId && (command === "open-help" || command === "open-settings")) {
@@ -381,17 +392,8 @@ function App() {
         else if (finding) closeFind();
         return;
       }
-      const key = event.key.toLowerCase();
-      if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && /^[1-9]$/.test(key)) {
-        event.preventDefault();
-        currentShortcut.current("tab-" + key);
-        return;
-      }
-      const shift = event.shiftKey && key !== "+" ? "shift+" : "";
-      const action = event.ctrlKey && !event.altKey ? names[shift + key] :
-        event.altKey && key === "arrowleft" ? "back" : event.altKey && key === "arrowright" ? "forward" :
-          key === "f11" ? "fullscreen" : key === "f12" ? "devtools" :
-            key === "f5" ? event.shiftKey ? "hard-reload" : "reload" : undefined;
+      if (event.defaultPrevented || event.repeat) return;
+      const action = browserShortcut(event.key, event.ctrlKey, event.altKey, event.shiftKey, event.metaKey);
       if (action) { event.preventDefault(); currentShortcut.current(action); }
     }
     window.addEventListener("keydown", keydown);
@@ -407,6 +409,8 @@ function App() {
     }
   }, [requestedPanel, panel, restricted]);
 
+  const changeTab = (id: string, action: string, data: Record<string, unknown>) =>
+    act("browser.tabAction", { id, action, ...data });
   const contextTab = state.tabs.find(({ id }) => id === tabMenu);
   const showHome = home && (!panel || palette) && !onboard;
   const browserActive = active ? { title: active.title, url: active.url } : undefined;
@@ -434,7 +438,7 @@ function App() {
           <div className="tab-band" data-window-caption={caption} data-window-fullscreen={Boolean(state.fullscreen)}>
             <button type="button" className="brand-button" title={t("Home")} aria-label={t("Home")}
               onClick={() => { setPanel(null); act("browser.home"); }}><BrandMark theme={theme} /></button>
-            {!state.vertical && <TabStrip state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
+            {!state.vertical && <TabStrip changeTab={changeTab} state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
               close={(id) => act("browser.close", { id })} context={setTabMenu} />}
             <IconButton icon="plus" label={t("New tab")} onClick={() => shortcut("new-tab")} />
             <span className="drag-space" aria-hidden="true" />
@@ -456,7 +460,7 @@ function App() {
               aria-pressed={bookmarked} disabled={!webUrl(active?.url)} onClick={() => shortcut("bookmark")} />
             <CredentialFill privateMode={state.privateMode || !!active?.isolated} url={credentialUrl} contextKey={credentialKey}
               open={credentialOpen} onOpenChange={openCredentials} />
-            <IconButton icon="download" className="optional-toolbar" label={t("Downloads")} onClick={() => openPanel("downloads")} />
+            <IconButton icon="download" className="optional-toolbar" aria-keyshortcuts="Control+J" label={t("Downloads")} onClick={() => openPanel("downloads")} />
             <IconButton icon="history" className="optional-toolbar history-toolbar" label={t("History")}
               disabled={state.privateMode} aria-expanded={historyQuick} aria-controls={historyQuick ? "history-popup" : undefined}
               onClick={() => openPanel("history")} />
@@ -493,7 +497,7 @@ function App() {
           {state.vertical && <aside className="vertical-rail">
             <button className="workspace-switch" type="button" disabled={state.privateMode} onClick={() => openPanel("workspaces")}>
               <Icon name="workspace" /><span>{selectedWorkspace?.label || t("Workspaces")}</span></button>
-            <TabStrip vertical state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
+            <TabStrip vertical changeTab={changeTab} state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
               close={(id) => act("browser.close", { id })} context={setTabMenu} />
             <button type="button" className="new-rail-tab" onClick={() => shortcut("new-tab")}><Icon name="plus" />{t("New tab")}</button>
           </aside>}
@@ -542,12 +546,12 @@ function App() {
           {state.unusual && <strong>{t("Review this address")}</strong>}
           {state.tabs.some(tab=>tab.id !== state.activeId && tab.access?.length) && <button className="link-button" type="button" onClick={()=>openPanel("privacy")}>{t("Media access granted")}</button>}
         </footer>
-        <AgentBar />
+        <AgentBar openBilgeulak={!restricted && !modalPanel ? () => openPanel("ai-models") : undefined} />
         {error && !panel && <div className="app-error"><ErrorLine error={t(error)} />
           <IconButton icon="close" label={t("Close")} onClick={() => setError("")} /></div>}
         {menu && <BrowserMenu state={state} active={active} close={() => setMenu(false)} toggleDock={toggleDock} docked={!!dock}
           perform={(action, payload) => { setMenu(false); act(action, payload); }} openPanel={openPanel} find={showFind} />}
-        {contextTab && <TabMenu tab={contextTab} state={state} close={() => setTabMenu(null)} perform={(action, values) => {
+        {contextTab && <TabMenu key={contextTab.id} tab={contextTab} state={state} close={() => setTabMenu(null)} perform={(action, values) => {
           act("browser.tabAction", { id: contextTab.id, action, ...values }); setTabMenu(null);
         }} />}
         {!bootstrapped && <div className="panel-scrim"><div className="onboarding"><BrandMark theme={theme} className="hero-mark" />
@@ -603,6 +607,7 @@ function App() {
 }
 
 type TabStripProps = {
+  changeTab?: (id: string, action: string, data: Record<string, unknown>) => void;
   state: BrowserState; vertical?: boolean; select: (id: string) => void; close: (id: string) => void; context: (id: string) => void;
 };
 
@@ -649,9 +654,18 @@ function TabList({ state, ...actions }: TabStripProps) {
   </div>;
 }
 
-function TabStrip({ state, vertical, select, close, context }: TabStripProps) {
+function TabStrip({ state, vertical = false, select, close, context, changeTab }: TabStripProps) {
   const { t } = useLocale();
   const tabList = useRef<HTMLDivElement>(null);
+  const { edges, scroll, startDrag, suppressClick } = useTabMotion(tabList, state.tabs, vertical, changeTab);
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const currentGroup = state.tabs.find(tab => tab.id === state.activeId)?.group;
+  useEffect(() => {
+    if (currentGroup) setCollapsed(previous => {
+      if (!previous.has(currentGroup)) return previous;
+      const next = new Set(previous); next.delete(currentGroup); return next;
+    });
+  }, [state.activeId, currentGroup]);
   const activeIndex = state.tabs.findIndex(tab => tab.id === state.activeId);
   const precedingPins = state.tabs.slice(0, activeIndex).filter(tab => tab.pinned).length;
   useLayoutEffect(() => {
@@ -669,7 +683,7 @@ function TabStrip({ state, vertical, select, close, context }: TabStripProps) {
     observer.observe(strip);
     observer.observe(current);
     return () => observer.disconnect();
-  }, [state.activeId, activeIndex, precedingPins, vertical]);
+  }, [state.activeId, activeIndex, precedingPins, vertical, collapsed, currentGroup]);
   function keys(event: ReactKeyboardEvent, index: number) {
     if (event.key === "Delete") { event.preventDefault(); const tab = state.tabs[index]; if (tab) close(tab.id); return; }
     if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) {
@@ -679,23 +693,62 @@ function TabStrip({ state, vertical, select, close, context }: TabStripProps) {
     if (![...arrows, "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const backwards = (event.key === arrows[0]) !== (!vertical && document.documentElement.dir === "rtl");
+    if (event.shiftKey && changeTab) {
+      const target = event.key === "Home" ? 0 : event.key === "End" ? state.tabs.length - 1 : index + (backwards ? -1 : 1);
+      if (target >= 0 && target < state.tabs.length) changeTab(state.tabs[index].id, "reorder", { index: target });
+      return;
+    }
     const next = event.key === "Home" ? 0 : event.key === "End" ? state.tabs.length - 1 :
       (index + state.tabs.length + (backwards ? -1 : 1)) % state.tabs.length;
     const tab = state.tabs[next];
-    if (tab) { select(tab.id); tabList.current?.querySelectorAll<HTMLButtonElement>(".tab-select")[next]?.focus(); }
+    if (tab) {
+      select(tab.id);
+      requestAnimationFrame(() => tabList.current?.querySelector<HTMLButtonElement>(`[data-tab-id="${tab.id}"] .tab-select`)?.focus());
+    }
   }
-  return <div className={`tab-strip ${vertical ? "vertical" : ""}`} role="tablist" ref={tabList}
+  const overflow = !vertical && (edges.start || edges.end);
+  const rtl = document.documentElement.dir === "rtl";
+  return <>
+    {overflow && <IconButton className="tab-scroll" icon={rtl ? "forward" : "back"} disabled={!edges.start}
+      label={t("Scroll to earlier tabs")} onClick={() => scroll(-1)} />}
+    <div className={`tab-strip ${vertical ? "vertical" : ""}`} role="tablist" ref={tabList}
     aria-label={t("Tabs")} aria-orientation={vertical ? "vertical" : "horizontal"}>
     {state.tabs.map((tab, index) => {
       const label = isHome(tab.url) ? t("New tab") : tab.title || tab.url;
       const selected = tab.id === state.activeId;
       const title = [label, tab.group, tab.muted ? t("Muted") : ""].filter(Boolean).join(" · ");
-      return <div className={`tab ${tab.loading ? "loading" : ""}`} data-selected={selected} data-pinned={Boolean(tab.pinned)} key={tab.id}
+      const group = tab.group;
+      const color = tab.tabColor ?? (group ? groupColor(group) : undefined);
+      const style = color ? { "--tab-color": tabColors[color] } as CSSProperties : undefined;
+      const folded = !!group && collapsed.has(group);
+      return <Fragment key={tab.id}>
+        {changeTab && group && state.tabs[index - 1]?.group !== group && <button type="button"
+          className="tab-group-chip" style={style} data-tab-id={tab.id} data-group-name={group}
+          aria-expanded={!folded} title={group} onContextMenu={event => { event.preventDefault(); context(tab.id); }}
+          onClick={() => {
+            const next = new Set(collapsed);
+            if (folded) next.delete(group);
+            else {
+              next.add(group);
+              if (currentGroup === group) {
+                const outside = state.tabs.find(item => item.group !== group && (!item.group || !next.has(item.group)));
+                if (outside) select(outside.id);
+              }
+            }
+            setCollapsed(next);
+          }}>
+          <span aria-hidden="true">{folded ? "▸" : "▾"}</span><bdi>{group}</bdi>
+          <small>{state.tabs.filter(other => other.group === group).length}</small>
+        </button>}
+        {(!folded || selected) && <div className={`tab ${tab.loading ? "loading" : ""}`} data-selected={selected}
+        data-tab-id={tab.id} data-tinted={!!color} style={style} data-pinned={Boolean(tab.pinned)}
         onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
         onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); close(tab.id); } }}
         onContextMenu={(event) => { event.preventDefault(); context(tab.id); }}>
         <button type="button" role="tab" className="tab-select" aria-selected={selected} aria-controls="browser-content"
-          tabIndex={selected || activeIndex < 0 && index === 0 ? 0 : -1} title={title} onClick={() => select(tab.id)} onKeyDown={(event) => keys(event, index)}>
+          tabIndex={selected || activeIndex < 0 && index === 0 ? 0 : -1} title={title} onPointerDown={event => startDrag(event, tab)}
+          onDragStart={event => event.preventDefault()}
+          onClick={event => { if (!event.detail || !suppressClick.current) select(tab.id); }} onKeyDown={(event) => keys(event, index)}>
           {tab.loading ? <Icon name="orbital" /> : <TabIcon url={tab.url} favicon={tab.favicon} />}
           {tab.group && <span className="group-dot" aria-label={tab.group} />}
           {tab.isolated && <span className="tab-access" title={t("Isolated tab")}>◇</span>}
@@ -706,9 +759,13 @@ function TabStrip({ state, vertical, select, close, context }: TabStripProps) {
         </button>
         <IconButton icon="close" className="tab-close" label={`${t("Close tab")} · ${label}`} tabIndex={-1}
           onClick={() => close(tab.id)} />
-      </div>;
+        </div>}
+      </Fragment>;
     })}
-  </div>;
+    </div>
+    {overflow && <IconButton className="tab-scroll" icon={rtl ? "back" : "forward"} disabled={!edges.end}
+      label={t("Scroll to later tabs")} onClick={() => scroll(1)} />}
+  </>;
 }
 
 function Omnibox({ addressRef, url, tabId, privateMode, prefs, tabs, active, openMedia, selectTab, settings, onSuggestions, navigate }: {
@@ -928,8 +985,13 @@ function BrowserMenu({ state, active, close, perform: run, openPanel, find, togg
   const { t } = useLocale();
   const names: Panel[] = ["history", "downloads", "bookmarks", "extensions", "profiles", "workspaces", "tabs", "reader",
     "pdf", "privacy", "ai", "ai-models", "local-ai", "local-models", "research", "languages", "resources", "recovery", "help", "settings"];
+  const hints: Partial<Record<string, string>> = {
+    "New window": "new-window", "New private window": "private-window", "Reopen closed tab": "reopen-tab",
+    "Find in page": "find", "Developer Tools": "devtools",
+  };
   const button = (icon: IconName, name: string, action: () => void, disabled = false) =>
-    <button role="menuitem" type="button" disabled={disabled} onClick={action}><Icon name={icon} />{t(name)}</button>;
+    <button role="menuitem" type="button" disabled={disabled} onClick={action}><Icon name={icon} />{t(name)}
+      {hints[name] && <kbd>{shortcutLabels[hints[name]]}</kbd>}</button>;
   return <Menu close={close} label={t("Browser menu")}>
     {button("new-window", "New window", () => run("browser.window"))}
     {button("private", "New private window", () => run("browser.window", { privateMode: true }))}
@@ -950,7 +1012,8 @@ function BrowserMenu({ state, active, close, perform: run, openPanel, find, togg
     {names.map((panel) => <button role="menuitem" type="button" key={panel} disabled={state.privateMode && regularPanels.has(panel) ||
       panel === "recovery" && (state.recoveryEnabled === false || !!active?.isolated || !!state.guestMode) ||
       (panel === "research" || panel === "ai" || panel === "ai-models" || panel === "local-ai" || panel === "local-models") && (!!active?.isolated || !!state.guestMode) ||
-      panel === "reader" && !webUrl(active?.url)} onClick={() => openPanel(panel)}><Icon name={panelIcons[panel]} />{t(panelNames[panel])}</button>)}
+      panel === "reader" && !webUrl(active?.url)} onClick={() => openPanel(panel)}><Icon name={panelIcons[panel]} />{t(panelNames[panel])}
+        {shortcutLabels[panel] && <kbd>{shortcutLabels[panel]}</kbd>}</button>)}
     <hr />
     {button("devtools", "Developer Tools", () => run("browser.tabAction", { id: active?.id, action: "devtools" }), !webUrl(active?.url))}
   </Menu>;
@@ -959,9 +1022,18 @@ function BrowserMenu({ state, active, close, perform: run, openPanel, find, togg
 function TabMenu({ tab, state, close, perform: run }: { tab: Tab; state: BrowserState; close: () => void; perform: MenuAction }) {
   const { t } = useLocale();
   const [group, setGroup] = useState(tab.group ?? "");
+  const [color, setColor] = useState<TabColor | null>(tab.tabColor ?? null);
+  const groups = [...new Set(state.tabs.flatMap(item => item.group ? [item.group] : []))];
+  const name = group.trim();
+  const joining = name !== tab.group && groups.includes(name);
+  function chooseGroup(value: string) {
+    setGroup(value);
+    const existing = state.tabs.find(item => item.group === value.trim());
+    if (existing) setColor(existing.tabColor ?? null);
+  }
   const index = state.tabs.findIndex(({ id }) => id === tab.id);
   const splitAvailable = Boolean(webUrl(tab.url)) && tab.id !== state.activeId;
-  return <Menu close={close} label={t("Tab actions")} className="tab-menu">
+  return <Menu close={close} label={t("Tab actions")} className="tab-menu" anchorTab={tab.id}>
     <button role="menuitem" type="button" onClick={() => run("duplicate")}>{t("Duplicate tab")}</button>
     <button role="menuitem" type="button" onClick={() => run("pin")}>{t(tab.pinned ? "Unpin tab" : "Pin tab")}</button>
     <button role="menuitem" type="button" onClick={() => run("mute")}>{t(tab.muted ? "Unmute tab" : "Mute tab")}</button>
@@ -970,17 +1042,66 @@ function TabMenu({ tab, state, close, perform: run }: { tab: Tab; state: Browser
     <button role="menuitem" type="button" disabled={!splitAvailable && !state.splitId} onClick={() => run(state.splitId ? "unsplit" : "split")}>
       {t(state.splitId ? "Close split view" : "Split with this tab")}
     </button>
-    <form className="stack" onSubmit={(event) => { event.preventDefault(); run("group", { group }); }}>
-      <Field label={t("Group name")}><input maxLength={40} value={group} onChange={(event) => setGroup(event.currentTarget.value)} /></Field>
-      <button role="menuitem" type="submit">{t("Apply")}</button>
+    <hr />
+    <form className="stack tab-options" onSubmit={event => {
+      event.preventDefault();
+      if (joining) run("group", { group: name });
+      else run("style-tabs", { group: name, color, rename: !!tab.group && !!name });
+    }}>
+      <Field label={t("Group name")}><input maxLength={64} placeholder={t("New group")} value={group}
+        onChange={event => chooseGroup(event.currentTarget.value)} /></Field>
+      {groups.some(value => value !== tab.group) && <Field label={t("Add to existing group")}>
+        <select value={joining ? name : ""} onChange={event => chooseGroup(event.currentTarget.value)}>
+          <option value="">—</option>
+          {groups.filter(value => value !== tab.group).map(value => <option key={value} value={value}>{value}</option>)}
+        </select>
+      </Field>}
+      <fieldset className="tab-palette" disabled={joining}>
+        <legend>{t(name ? "Group color" : "Tab color")}</legend>
+        {([null, ...Object.keys(tabColors)] as (TabColor | null)[]).map(value =>
+          <button key={value ?? "auto"} type="button" aria-label={t(value ?? "Automatic color")}
+            title={t(value ?? "Automatic color")} aria-pressed={value === color} onClick={() => setColor(value)}
+            style={{ "--swatch": value ? tabColors[value] : name ? tabColors[groupColor(name)] : "var(--accent)" } as CSSProperties}>
+            {value ? "" : "↺"}
+          </button>)}
+      </fieldset>
+      <button role="menuitem" className="primary" type="submit">
+        {t(joining ? "Add to group" : tab.group && name && name !== tab.group ? "Rename group" : "Apply")}
+      </button>
     </form>
+    {tab.group && <>
+      <button role="menuitem" type="button" onClick={() => run("group", { group: "" })}>{t("Remove from group")}</button>
+      <button role="menuitem" type="button" onClick={() => run("ungroup")}>{t("Ungroup tabs")}</button>
+    </>}
   </Menu>;
 }
 
-function Menu({ children, close, label, className = "" }: {
-  children: ReactNode; close: () => void; label: string; className?: string;
+function Menu({ children, close, label, className = "", anchorTab }: {
+  children: ReactNode; close: () => void; label: string; className?: string; anchorTab?: string;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = menu.current;
+    if (!box || !anchorTab) return;
+    const anchor = document.querySelector<HTMLElement>(`.tab-strip [data-tab-id="${CSS.escape(anchorTab)}"]`);
+    const layer = box.parentElement;
+    if (!anchor || !layer) return;
+    const align = () => {
+      const base = layer.getBoundingClientRect(), rect = anchor.getBoundingClientRect();
+      const zoom = base.width / layer.offsetWidth;
+      const vertical = !!anchor.closest(".vertical");
+      const x = ((vertical ? rect.right : rect.left) - base.left) / zoom;
+      const y = ((vertical ? rect.top : rect.bottom) - base.top) / zoom;
+      box.style.position = "absolute";
+      box.style.margin = "0";
+      box.style.left = Math.max(5, Math.min(x, layer.clientWidth - box.offsetWidth - 6)) + "px";
+      box.style.top = Math.max(4, Math.min(y + 3, layer.clientHeight - box.offsetHeight - 6)) + "px";
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(box); observer.observe(layer);
+    return () => observer.disconnect();
+  }, [anchorTab]);
   useEffect(() => {
     const source = document.activeElement as HTMLElement | null;
     menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -988,7 +1109,7 @@ function Menu({ children, close, label, className = "" }: {
   }, []);
   return <div className="menu-layer" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div className={`browser-menu ${className}`} role="menu" ref={menu} aria-label={label} onKeyDown={(event) => {
-      if (event.target instanceof HTMLInputElement) return;
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
       const buttons = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? [])];

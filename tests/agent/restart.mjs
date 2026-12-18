@@ -16,6 +16,8 @@ try {
   const bundle=join(dir,'restart.cjs');
   await mkdir(join(dir,'Chromium'));
   await writeFile(join(dir,'preload.cjs'),'');
+  await build({entryPoints:['src/preload/credential-events.ts'],platform:'node',target:'node24',
+    external:['electron'],bundle:true,outfile:join(dir,'credential-events.cjs')});
   await build({entryPoints:['tests/agent/restart.electron.ts'],platform:'node',target:'node24',external:['electron'],bundle:true,outfile:bundle});
   for (const phase of ['first','restore','verify']) {
     const env={...process.env,SAPIFORTIS_MCP_TEST_CHANNEL:randomUUID(),SAPIFORTIS_RESTART_PORT:String(site.address().port)};

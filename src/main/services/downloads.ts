@@ -2,7 +2,7 @@ import { app, dialog, safeStorage, shell, type BaseWindow, type DownloadItem, ty
 import { riskName } from '../platform/security-policy';
 import { inspectDownload } from './download-inspection';
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { lstat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { BrowserDataStore } from './data-store.js';
 import { Sade, suggestedFilename, type DownloadSummary } from './sade.js';
@@ -21,6 +21,8 @@ type BrowserDownload = {
   scope: string;
   item?: DownloadItem;
   completedPath?: string;
+  restartUrl?: string;
+  canResume?: boolean;
   time: number;
   bytes: number;
 };
@@ -109,17 +111,60 @@ export class DownloadService {
     const scope = downloadScope(owner);
     if (action === 'list') {
       await this.sade.ready;
-      const owned = [...this.chromium.values()].filter((row) => row.scope === scope).map((row) => ({ ...row.summary }));
-      const current = [...owned, ...(owner.privateMode ? [] : this.sade.list(owner.profileId))].reverse();
+      const owned = [...this.chromium.values()].filter((row) => row.scope === scope).map((row) => ({
+        ...row.summary, canRestart: terminal(row.summary.state) && !!row.restartUrl, canResume: row.canResume,
+      }));
+      const current = [...owned, ...(owner.privateMode ? [] : this.sade.list(owner.profileId)
+        .map(summary => ({ ...summary, canRestart: terminal(summary.state) })))].reverse();
       if (owner.privateMode) return current;
       const seen = new Set(current.map(({ id }) => id));
       return [...current, ...this.readArchive(owner.profileId).filter(({ summary }) => !seen.has(summary.id))
         .map(({ summary }) => summary)];
     }
+    if (action === 'folder') {
+      const error = await shell.openPath(app.getPath('downloads'));
+      if (error) throw new Error(error);
+      return;
+    }
     if (action === 'add') return this.add(owner, input);
     if (typeof input.id !== 'string' || !/^[a-f0-9-]{36}$/u.test(input.id)) throw new Error('Invalid download identity.');
     const row = this.chromium.get(input.id);
     if (row && row.scope !== scope) return null;
+    if (action === 'restart') {
+      if (row && terminal(row.summary.state) && row.restartUrl) {
+        return this.startChromium(owner, httpUrl(row.restartUrl), 'Browser session download.', row.summary.route === 'Legacy Chromium');
+      }
+      const options = !owner.privateMode && this.sade.restartOptions(scope, input.id);
+      return options ? this.add(owner, options) : null;
+    }
+    if (action === 'remove' || action === 'trash') {
+      const id = input.id;
+      const archived = owner.privateMode ? undefined : this.readArchive(scope).find(entry => entry.summary.id === id);
+      const summary = row?.summary ?? (!owner.privateMode ? this.sade.list(scope).find(entry => entry.id === id) : undefined) ?? archived?.summary;
+      if (!summary || !terminal(summary.state)) return null;
+      if (action === 'trash') {
+        const file = row?.completedPath ?? (!owner.privateMode ? this.sade.file(scope, id) : undefined) ?? archived?.file;
+        if (!file || summary.state !== 'completed' || owner.window.isDestroyed()) return null;
+        const before = await lstat(file);
+        if (!before.isFile() || before.size !== summary.receivedBytes) throw new Error('Download file has changed.');
+        const tr = input.locale === 'tr', sv = input.locale === 'sv';
+        const message = tr ? 'Dosya Geri Dönüşüm Kutusu’na taşınsın mı?' : sv ? 'Flytta filen till papperskorgen?' : 'Move this file to the Recycle Bin?';
+        const { response } = await dialog.showMessageBox(owner.window, {
+          type: 'warning', message, detail: file.replace(/[‪-‮⁦-⁩]/gu, ''),
+          buttons: tr ? ['İptal', 'Taşı'] : sv ? ['Avbryt', 'Flytta'] : ['Cancel', 'Move'],
+          defaultId: 0, cancelId: 0, noLink: true,
+        });
+        if (response !== 1 || owner.window.isDestroyed()) return null;
+        const after = await lstat(file);
+        if (!after.isFile() || before.ino !== after.ino || before.mtimeMs !== after.mtimeMs || before.size !== after.size)
+          throw new Error('Download file has changed.');
+        await shell.trashItem(file);
+      }
+      if (archived) this.data?.saveSetting(scope, 'downloads.completed', this.readArchive(scope).filter(entry => entry.summary.id !== id));
+      if (row) this.chromium.delete(id);
+      else if (!owner.privateMode) this.sade.forget(scope, id);
+      return;
+    }
     if (action === 'reveal' || action === 'open' || action === 'inspect') {
       const archived = owner.privateMode ? undefined : this.readArchive(owner.profileId).find(({ summary }) => summary.id === input.id);
       const file = row?.completedPath ?? (owner.privateMode ? undefined : this.sade.file(owner.profileId, input.id)) ?? archived?.file;
@@ -146,7 +191,7 @@ export class DownloadService {
     if (row) {
       if (!row.item || terminal(row.summary.state)) return { ...row.summary };
       if (action === 'pause') row.item.pause();
-      else if (action === 'resume' && row.item.canResume()) row.item.resume();
+      else if (action === 'resume' && (row.item.isPaused() || row.item.canResume())) row.item.resume();
       else if (action === 'cancel') row.item.cancel();
       return { ...row.summary };
     }
@@ -201,6 +246,7 @@ export class DownloadService {
       name: suggestedFilename(url), url: owner.privateMode ? undefined : url.origin + url.pathname,
       route: legacy ? 'Legacy Chromium' : 'Chromium', reason,
     });
+    row.restartUrl = url.href;
     const registration = this.registrations.get(owner.session)!;
     const contents = owner.activeContents;
     const canUseContents = contents && !contents.isDestroyed() && contents.session === owner.session &&
@@ -250,6 +296,10 @@ export class DownloadService {
     if (!owner.privateMode) {
       try { row.summary.url = new URL(item.getURL()).origin; } catch { /* No web origin. */ }
     }
+    // Keep the original address in memory only. The archived origin cannot replay a download.
+    if (!planned) {
+      try { row.restartUrl = httpUrl(item.getURLChain()[0] ?? item.getURL()).href; } catch { /* Blob or local download. */ }
+    }
     row.item = item;
     item.setSaveDialogOptions({ title: 'Save download', properties: ['showOverwriteConfirmation'] });
     item.on('updated', (_event, state) => {
@@ -264,6 +314,7 @@ export class DownloadService {
       row.summary.totalBytes = item.getTotalBytes();
       row.summary.receivedBytes = bytes;
       row.summary.state = state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'downloading';
+      row.canResume = item.isPaused() || item.canResume();
       if (row.summary.state !== 'downloading') row.summary.speedBps = 0;
       row.summary.etaSeconds = row.summary.speedBps && row.summary.totalBytes > bytes
         ? Math.ceil((row.summary.totalBytes - bytes) / row.summary.speedBps) : undefined;
@@ -271,7 +322,7 @@ export class DownloadService {
     });
     item.once('done', (_event, state) => {
       if (owner.window.isDestroyed() && owner.privateMode) return;
-      row.summary.state = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted';
+      row.summary.state = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'failed';
       row.summary.receivedBytes = item.getReceivedBytes();
       row.summary.committedBytes = state === 'completed' ? row.summary.receivedBytes : 0;
       row.summary.speedBps = 0;

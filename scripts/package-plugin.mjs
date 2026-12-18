@@ -16,6 +16,8 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 assert.equal(manifest.name, 'sapifortis-browser');
 assert.equal(manifest.version, product.version);
 assert.equal(manifest.extensions['com.openai'].interface.displayName, product.productName);
+assert.ok(manifest.extensions['com.openai'].interface.shortDescription.trim().length > 0 &&
+  manifest.extensions['com.openai'].interface.shortDescription.length <= 30);
 
 const folder = 'plugins/' + manifest.name + '/';
 const entries = new Map();
@@ -53,10 +55,12 @@ for (const [relative, bytes] of entries) {
 
 // Use only explicit entries. A local marketplace is separate from the portable plugin ZIP.
 const checksums = [];
-for (const [name, prefix] of [[manifest.name, folder], ['sapifortis-local', '']]) {
+const artifacts = new Map();
+for (const [name, prefix] of [[manifest.name, folder], ['sapifortis-local', ''], ['sapifortis-codex-plugin', '']]) {
   const filename = name + '-' + manifest.version + '-win-x64.zip';
   const archive = path.join(output, filename);
-  const files = [...entries.keys()].filter(file => file.startsWith(prefix)).map(file => file.slice(prefix.length));
+  const files = [...entries.keys()].filter(file => file.startsWith(prefix) &&
+    (name !== 'sapifortis-codex-plugin' || !file.endsWith('.exe'))).map(file => file.slice(prefix.length));
   execFileSync('python', ['-I', '-c', `
 from pathlib import Path
 from sys import argv
@@ -68,8 +72,24 @@ with ZipFile(argv[1]) as z:
     if z.namelist() != argv[2:] or any(z.read(f) != Path(f).read_bytes() for f in z.namelist()):
         raise ValueError("Archive readback differs")
 `, archive, ...files], { cwd: path.join(marketplace, prefix), windowsHide: true });
-  checksums.push(hash(await readFile(archive)) + '  ' + filename);
+  const bytes = await readFile(archive);
+  artifacts.set(filename, bytes);
+  checksums.push(hash(bytes) + '  ' + filename);
 }
+artifacts.set('SapifortisMCP.exe', helper);
 checksums.push(hash(helper) + '  SapifortisMCP.exe');
-await writeFile(path.join(output, 'plugin-SHA256SUMS.txt'), checksums.join('\n') + '\n');
+const inventory = checksums.join('\n') + '\n';
+await writeFile(path.join(output, 'plugin-SHA256SUMS.txt'), inventory);
 console.log(checksums.join('\n'));
+
+// A clean csc build can change the peer digest even when the version is identical.
+export async function stagePlugin(destination) {
+  await mkdir(destination, { recursive: true });
+  const files = [...artifacts, ['plugin-SHA256SUMS.txt', Buffer.from(inventory)]];
+  for (const [name, bytes] of files) {
+    const file = path.join(destination, name);
+    await writeFile(file, bytes, { flag: 'wx' });
+    assert.ok(bytes.equals(await readFile(file)), 'Readback mismatch for ' + name);
+  }
+  return files.map(([name]) => name);
+}

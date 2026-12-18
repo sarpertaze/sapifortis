@@ -1,6 +1,7 @@
 const labels: Record<string, [string, string]> = {
   "AI & Integrations": ["Yapay zekâ ve entegrasyonlar", "AI och integrationer"],
   "Agent Control": ["Ajan denetimi", "Agentkontroll"],
+  "Bilgeulak access": ["Bilgeulak erişimi", "Bilgeulak-åtkomst"],
   "Connected applications": ["Bağlı uygulamalar", "Anslutna appar"],
   "Agent permissions": ["Ajan izinleri", "Agentbehörigheter"],
   "Site exceptions": ["Site istisnaları", "Undantag för webbplatser"],

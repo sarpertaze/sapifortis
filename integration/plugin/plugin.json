@@ -1,16 +1,16 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sapifortis-browser",
-  "version": "1.2.2",
-  "description": "Work with approved tabs, widgets and Sapifortis Bilgeulak v1.0. Requires the matching 53-tool Agent Control build of Sapifortis Browser 1.2.2 on Windows x64.",
+  "version": "1.2.3",
+  "description": "Use the 53-tool Agent Control integration for Sapifortis Browser on Windows x64. The local MCP helper must match the browser build.",
   "author": { "name": "Sapifortis contributors" },
   "extensions": {
     "com.openai": {
       "requires_local_executor": true,
       "interface": {
         "displayName": "Sapifortis Browser",
-        "shortDescription": "Browse approved tabs and consult Sapifortis Bilgeulak",
-        "longDescription": "Research pages, organize widgets, find local Help articles and preview commands in Sapifortis Browser. Bilgeulak is opt-in. The pilot uses fixed patterns and reviewed articles. Requires Windows x64 and the matching Agent Control build.",
+        "shortDescription": "Control approved browser tabs",
+        "longDescription": "Research pages, organize tabs and widgets, search bookmarks and check downloads with your approval in Sapifortis Browser. Enable Bilgeulak separately for local Help, short translations and command previews. Requires the matching Windows x64 browser build.",
         "developerName": "Sapifortis contributors",
         "category": "Productivity",
         "defaultPrompt": [

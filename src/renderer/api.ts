@@ -66,6 +66,7 @@ export interface Tab {
   pinned?: boolean;
   muted?: boolean;
   group?: string;
+  tabColor?: import("../shared/tab-colors").TabColor;
   crashed?: boolean;
   favicon?: string;
 }
@@ -122,6 +123,7 @@ export interface Visit { url: string; title: string; visitedAt: number | string 
 export interface Bookmark { id: string; url: string; title: string; folder?: string }
 export interface Pack { locale: string; name?: string; label?: string; state?: string; status?: string; reason?: string; sha256?: string; installed?: boolean; bytes?: number }
 export interface Transfer {
+  canRestart?: boolean; canResume?: boolean;
   url?: string;
   id: string; name: string; route: string; state: string; reason?: string;
   totalBytes: number; receivedBytes: number; committedBytes: number; speedBps: number; etaSeconds?: number;
@@ -157,7 +159,8 @@ export interface ReaderContent {
   title: string; url: string; text?: string; html?: string; byline?: string;
   continuation?: string; limited?: boolean;
 }
-export interface PdfContent { name: string; bytes: Uint8Array }
+import type { PdfContent } from "../shared/pdf";
+export type { PdfContent };
 export interface PrivacyStatus { enabled: boolean; available: boolean; blocked: number; exceptions?: string[]; backend?: string }
 
 interface ActionResults {

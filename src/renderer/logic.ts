@@ -121,6 +121,12 @@ export function webUrl(input: string | undefined): string | undefined {
   }
 }
 
+export function downloadPercent(state: string, received: number, total: number) {
+  if (state === "completed") return 100;
+  if (!(total > 0) || !Number.isFinite(total) || !Number.isFinite(received)) return undefined;
+  return Math.max(0, Math.min(99, Math.floor(received * 100 / total)));
+}
+
 export function byteLabel(bytes: number, locale: string): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "—";
   const index = bytes >= 1024 ** 3 ? 3 : bytes >= 1024 ** 2 ? 2 : bytes >= 1024 ? 1 : 0;
