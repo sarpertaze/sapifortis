@@ -201,7 +201,7 @@
       [
         "Desteklenen bir HTTP veya HTTPS makalesinde Okuma Modu’nu seç. Kaynağı kontrol et ve varsa okuma görünümünü ayarla.",
         "Site kısıtlaması, açık iletişim kutusu veya sayfa değişikliği metin çıkarmayı engellerse sayfaya dönüp okunabilir bir makalede dene.",
-        "PDF Stüdyosu’nu aç ve en fazla 32 MiB boyutunda yerel bir PDF seç. Web’deki PDF’yi önce cihazına kaydet. Metin ekle, vurgula veya çizim yap. Alt çubuktan sayfaları sırala veya başka bir PDF ekle."
+        "PDF Stüdyosu’nu aç ve 2 GiB’a kadar yerel bir PDF seç. Düzenleme ve birleştirme için toplam sınır 512 MiB. Web’deki PDF’yi önce cihazına kaydet. Metin ekle, vurgula veya çizim yap. Alt çubuktan sayfaları sırala veya başka bir PDF ekle."
       ],
       "Okuma Modu makale metnini gösterir. PDF Stüdyosu’nda değişiklikleri yeni bir PDF’ye yazmak için Bir kopyasını kaydet’i seç. Kopyayı yeniden açtığında işaretler sayfanın parçası olur."
     ],

@@ -201,7 +201,7 @@
       [
         "Välj Läsläge på en HTTP- eller HTTPS-artikel som stöds. Kontrollera källan och justera utseendet när det är möjligt.",
         "Om en webbplatsbegränsning, dialogruta eller ändring av sidan hindrar läsläget går du tillbaka till sidan och försöker med en artikel som går att läsa ut.",
-        "Öppna PDF-studio och välj en lokal PDF-fil på högst 32 MiB. Spara först PDF-filer från webben lokalt. Lägg till text, markera eller rita. Använd det nedre verktygsfältet för att ordna sidor eller infoga en annan PDF."
+        "Öppna PDF-studio och välj en lokal PDF-fil på högst 2 GiB. För redigering och sammanfogning är gränsen totalt 512 MiB. Spara först PDF-filer från webben lokalt. Lägg till text, markera eller rita. Använd det nedre verktygsfältet för att ordna sidor eller infoga en annan PDF."
       ],
       "Läsläge visar artikeltext. I PDF-studio väljer du Spara en kopia för att spara ändringarna i en ny PDF. När du öppnar kopian igen är markeringarna en del av sidan."
     ],

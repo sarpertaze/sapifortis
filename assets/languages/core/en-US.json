@@ -202,7 +202,7 @@
       [
         "On a supported HTTP or HTTPS article, choose Reader Mode. Check the source and adjust the reading appearance when available.",
         "If a site restriction, dialog or page change blocks extraction, return to the page and try a readable article.",
-        "Open PDF Studio and choose a local PDF up to 32 MiB. Save web PDFs locally first. Add text, highlight or draw on a page. Use the bottom bar to rearrange pages or insert another PDF."
+        "Open PDF Studio and choose a local PDF up to 2 GiB. Editing and merging support up to 512 MiB in total. Save web PDFs locally first. Add text, highlight or draw on a page. Use the bottom bar to rearrange pages or insert another PDF."
       ],
       "Reader Mode displays article text. In PDF Studio, use Save a copy to keep your edits in a new PDF. When you reopen the copy, marks are part of the page."
     ],

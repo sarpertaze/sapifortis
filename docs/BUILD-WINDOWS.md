@@ -26,7 +26,7 @@ pwsh -NoProfile -File tests/services/provision-llama.ps1
 pwsh -NoProfile -File tests/services/provision-llama.ps1 -Vulkan
 ```
 
-The MCP helper uses the Windows x64 .NET Framework compiler. The Bilgeulak worker build uses pinned llama.cpp headers and the MSVC x64 toolchain. Packaging checks its binary against `training/bilgeulak/worker.lock.json`. Compiler versions can affect the result. See [plugin build and setup](agent/SETUP.md).
+The installer excludes the optional MCP executable and Codex plugin. Packaging writes these separately under the distribution’s `agent/` folder. Use `SapifortisMCP.exe` and `sapifortis-codex-plugin-1.2.3-win-x64.zip` for the split distribution. The MCP helper uses the Windows x64 .NET Framework compiler. The Bilgeulak worker build uses pinned llama.cpp headers and the MSVC x64 toolchain. Packaging checks its binary against `training/bilgeulak/worker.lock.json`. Compiler versions can affect the result. See [plugin build and setup](agent/SETUP.md).
 
 The CPU worker is required for packaging. The Vulkan worker is optional. The integrated installer uses the tracked weights in `models/bilgeulak-v1/`. The build verifies them against the pinned hashes before packaging.
 
@@ -79,6 +79,6 @@ Run `node tests/platform/run-electron.mjs` for disposable-profile extension and 
 
 Open **PDF Studio** from the browser menu and select a local PDF. Save web PDFs locally first. Use **Text** to place a line, drag to highlight or draw, and use **Select** to move, recolor, resize text or remove a mark. The bottom bar rotates, moves, inserts, extracts and removes pages. **Ctrl+F** searches the current page, **Ctrl+Z** and **Ctrl+Y** step through edits, and **Ctrl+S** saves a new copy. Save changes before closing the browser. Printing uses only the displayed page.
 
-The editor runs locally. It writes added text and vector graphics directly into PDF pages. Reopened copies show the marks as page content. Editing existing text, OCR and secure redaction are outside this workflow. The combined input and the exported file each have a 32 MiB limit. Signed, encrypted and XFA files have editing restrictions. Password-protected PDFs may require another viewer. Ordinary forms retain their fields on markup saves and have page operations disabled. Reorganizing or extracting pages can discard document-level bookmarks and attachments.
+The editor runs locally. It writes added text and vector graphics directly into PDF pages. Reopened copies show the marks as page content. Editing existing text, OCR and secure redaction are outside this workflow. The viewer supports files up to 2 GiB. Editing and merging support up to 512 MiB of combined input. Signed, encrypted and XFA files have editing restrictions. Password-protected PDFs may require another viewer. Ordinary forms retain their fields on markup saves and have page operations disabled. Reorganizing or extracting pages can discard document-level bookmarks and attachments.
 
 Run `node tests/renderer/pdf-studio.electron.cjs` after the application build to exercise the hidden editor with temporary documents. The test saves its outputs under `evidence/local/pdf-studio`.
