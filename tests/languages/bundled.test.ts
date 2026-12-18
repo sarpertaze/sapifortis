@@ -62,6 +62,6 @@ test('Full language packs are opt-in, installed offline, and checked before repl
     assert.equal((await reopened.strings('fr')).locale, 'fr');
     assert.equal(fetch.mock.callCount(), 0);
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 });
