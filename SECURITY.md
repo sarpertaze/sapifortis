@@ -12,3 +12,9 @@ Report suspected vulnerabilities privately to the maintainer. Include the affect
 - The [packager](scripts/package-win.mjs) verifies runtime inputs and configures Electron fuses. The [package verifier](scripts/verify-package.mjs) checks the resulting distribution.
 
 See the [Windows build instructions](docs/BUILD-WINDOWS.md) for the pinned toolchain, local checks, and package validation.
+
+## Optional local agents
+
+Starting with Sapifortis 1.2.3, the Windows installer excludes the MCP executable and Codex plugin. Verify each download against [SHA256SUMS.txt](SHA256SUMS.txt) for the matching release before installation. The 1.2.3 executables are unsigned.
+
+Follow the [pairing guide](docs/agent/SETUP.md). Check the requesting application and active profile before pairing. Review each requested scope separately. If the MCP copies differ, stop and verify the download before reconnecting.

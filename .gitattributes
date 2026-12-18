@@ -5,3 +5,8 @@ tests/services/*.runtime.json -text whitespace=cr-at-eol
 models/bilgeulak-v1/** -text whitespace=cr-at-eol
 docs/Bilgeulak-sources-v1.zip -text
 docs/BILGEULAK-MIT-LICENSE.txt -text whitespace=cr-at-eol
+
+# Preserve release checksums across Windows and archive checkouts.
+SHA256SUMS*.txt text eol=lf
+SapifortisMCP.exe binary
+sapifortis-codex-plugin-*.zip binary

@@ -1,13 +1,13 @@
 {
   "version": "1.2.3",
   "files": {
-    ".gitattributes": "f37edc054cb18636387113744f42b39b9f1d28ec11d153059f787d3213f877dc",
+    ".gitattributes": "b426b38865ba0f25ef3d17edc220f03c3fca5a8bd8d00c9a243c50b8fae0984f",
     ".github/workflows/windows-installer.yml": "e1898e664c1cb0c72d59296e650496327dec54f55fd32520fd94286e939f9046",
-    ".gitignore": "64b5fa11d9194fffef9c20c827615baccaf8d37bee3d0fbcba3cdbfa0ef64318",
-    "AGENTS.md": "c22ec7db412a6d32cf83f24719207049b7397d2b3cd0bc6d161155ddd8993672",
-    "LICENSE": "3ac28fd50f7e72a52053b6aecfb0d803f440eecb64d134607b6d8a77618c13d9",
+    ".gitignore": "b7fc4ab07ab98830238a75d55f472ed612502f0285558be9c9b5dd561ae049cc",
+    "AGENTS.md": "7c1cb154f09ce9d8a2b75d239b9dea5c991adb1088d0e8ae7ecb87248fd80a7f",
+    "LICENSE": "290a318bcd407d2b5752bc947f9193ce9afcf37880f317d921bfe13bf7d642d3",
     "README.md": "373a37f6af4f10c3b93b98fcb79907020fcd5f8685a1960a10bf8cd818ad3966",
-    "SECURITY.md": "8ae1fe0cbd090e8296adb4ce6c0698065ecfe583e3b5a5f7897d2718880b5aec",
+    "SECURITY.md": "08e5522e53e0d1e53178135c6d05cd2c66a5169bab615da3f30f1a540127868f",
     "SHA256SUMS.txt": "091d47742c2a221d48725512064d5f379181d6031aa4863cd720680c2a5003f0",
     "assets/backgrounds/Glass-Drift.png": "b91b84cad5aac6d0714435e99b5fc53b54e23595c022209d22eb60a25f4688f2",
     "assets/backgrounds/Glass-Drift.webm": "eb82674814571cf5efc6b56a6269632574798899d3e60f621920af95a06b8cac",
@@ -125,7 +125,7 @@
     "docs/SIGNING-SETUP.md": "83aae5bdbcff063f6d7007b590d1c37daad1bc205c4c20473c6ed52a20588f84",
     "docs/THIRD_PARTY_NOTICES.md": "48e19e12f0bc8c4d585dd3a1dddcfb4059e39e06cd139a9f96be28397a41caa4",
     "docs/agent/SETUP.md": "08c0c5ac97ef94fc5ac7dbd8e3154fd3df72785822c53c7542c8c0e9b50fec8b",
-    "engine-lock.json": "7493f203831705a2bd1dc4a14f234483fb3a98b1bb6ca5bab461904872759170",
+    "engine-lock.json": "57ce55159a38deb1beabeb57e7333d3141a62dba8e088b0e8bad274cc3df7b25",
     "integration/mcp/Bridge.cs": "25046ae2b535620b3cfcd00ec555735c54751f4374b37906c2bdef65ea899178",
     "integration/mcp/Mcp.cs": "cb15c8fc8f4f7c70675a9b3363bbc6edb8858e6cfa0561999be1770f8e33a467",
     "integration/mcp/Peer.cs": "b27294ac10ebf085d54cce3d0baf25e5c7770026916a50864b9d252c93f14e12",
@@ -546,6 +546,6 @@
     "training/bilgeulak/worker.cpp": "582abdb5977371012fbcc223f4f70a8506044d8cd3f26a5f953b75442a9ba6bf",
     "training/bilgeulak/worker.lock.json": "606630296f77347ec6b39c355826195271077d5787a6cd08b01bbd85c22ba6a6",
     "training/bilgeulak/workers.py": "1748be89d996ef4eb42ce190e2393d4329f5550429ecee1577139f2be0191c6a",
-    "tsconfig.json": "0a3e3563e019afd7d941327902cbda511d78fd4709b55957ccd230f92896b464"
+    "tsconfig.json": "8167e623a58dce0b3ce6f8d2903269756fb295a82b6783e94e8a8bd0f1a9cad5"
   }
 }

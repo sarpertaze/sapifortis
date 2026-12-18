@@ -1,6 +1,10 @@
 node_modules/
 dist/
 release/
+# Local copies of the three Windows release downloads
+/Sapifortis-Full-Setup-*-x64.exe
+/SapifortisMCP.exe
+/sapifortis-codex-plugin-*-win-x64.zip
 .cache/
 .local-services-test/
 evidence/local/
