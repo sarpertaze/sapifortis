@@ -4,7 +4,7 @@
 
 Windows x64 için elle eşitleme, **Sapifortis Browser** ana kurulum paketinde bulunur. Kurulu tarayıcı da 1.2.3 olarak görünebilir. Bu derlemeyi ayırt etmek için `Sapifortis-Full-Setup-1.2.3-x64.exe` dosyasının SHA-256 değerini kontrol et. Bu yerel paketin dijital imzası yok.
 
-`6D568044EF78FBD8ACE0760B2045D99A1EF6BC423AB4F1EBBD6783B1CAF373B9`
+`BBD2A0E26FCA2386F43FE4CB48889692213B3204343FB166AFBC518910D7D023`
 
 1. Açık çalışmalarını kaydet ve Sapifortis Browser'ı kapat. Önemli verilerinin bağımsız bir yedeğini al.
 2. Ana kurulum paketini çalıştır. Mevcut kurulum dizinini koru. Tüm kullanıcılar için kurulum Windows yönetici onayı gerektirir.
