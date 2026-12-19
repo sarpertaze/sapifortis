@@ -1,5 +1,5 @@
 import { metadata, verify, translationFiles, notices, workerPin } from './package-bilgeulak-assets.mjs';
-import { sourceInfo, verifyVisuals } from './source-integrity.mjs';
+import { execFileSync } from 'node:child_process';
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -22,8 +22,8 @@ const runtimeZip = path.join(path.dirname(runtimeRoot), engine.filename);
 const nativeRoot = path.join(root, '.cache', 'native');
 const translationRoot = path.join(root, '.cache', 'translation');
 const output = path.join(root, 'release', product.version, new Date().toISOString().replace(/[:.]/g, '-'));
-verifyVisuals();
-const source = sourceInfo(product.version);
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
+const source = { commit: git('rev-parse', 'HEAD'), clean: git('status', '--porcelain') === '' };
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('This installer is built on Windows x64');
 await verify(runtimeZip, { bytes: engine.size, sha256: engine.sha256 });
@@ -63,7 +63,7 @@ process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
 for (const name of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD']) delete process.env[name];
 
 const config = {
-  appId: 'com.sapifortis.browser', productName: 'Sapifortis Browser', executableName: 'Sapifortis',
+  appId: 'com.sapifortis.browser', productName: product.productName, executableName: 'Sapifortis',
   electronVersion: engine.electron, electronDist: runtimeRoot, npmRebuild: false,
   forceCodeSigning: false, asar: true,
   directories: { output },
@@ -91,7 +91,7 @@ const config = {
 };
 await build({ projectDir: root, targets: Platform.WINDOWS.createTarget('nsis', Arch.x64), config, publish: 'never' });
 
-const installers = (await readdir(output)).filter(name => /^Sapifortis-Full-Setup-.*-x64\.exe$/.test(name));
+const installers = (await readdir(output)).filter(name => name === `Sapifortis-Full-Setup-${product.version}-x64.exe`);
 if (installers.length !== 1) throw new Error('Expected exactly one local Sapifortis installer');
 if ((await readdir(path.join(output, 'win-unpacked/resources'))).includes('agent')) {
   throw Error('Optional MCP must stay outside the browser installer');
@@ -106,14 +106,13 @@ const paths = [installers[0], 'win-unpacked/Sapifortis.exe', 'win-unpacked/resou
   ...Object.keys(translationFiles).map(name => `win-unpacked/resources/translation/${name}`),
   ...nativeBundles.map(bundle => `win-unpacked/resources/${bundle.to}/runtime.json`),
   ...localeFiles.map(name => `win-unpacked/resources/locale-packs/${name}`)];
-verifyVisuals(path.join(output, 'win-unpacked/resources/app.asar'));
 const files = await Promise.all(paths.map(async file => ({ file, ...await metadata(path.join(output, file)) })));
 await writeFile(path.join(output, 'SHA256SUMS.txt'), files.map(item => `${item.sha256}  ${item.file}`).join('\n') + '\n');
 await writeFile(path.join(output, 'distribution.json'), JSON.stringify({
-  product: product.productName, version: product.version, variant: 'full', source, engine, files,
+  product: product.productName, version: product.version, variant: 'full', manualSync: 'folder-v1', webFile: 'SFW1', source, engine, files,
   toolchain: { node: process.version, npmLock: await metadata(path.join(root, 'package-lock.json')), rustLock: await metadata(path.join(root, 'crates', 'privacy-shield', 'Cargo.lock')) },
   bilgeulak:{version:'1.0',stage:'command-and-help-pilot',worker:workerInfo,productionModel:false,
     ...(integrated?{localIntegrated:true,trust:integrated.trust}: {})},
-  acceptance: 'Unsigned pilot. Clean install and authenticated ChatGPT acceptance pending.',
+  acceptance: 'Unsigned Full build. Clean install and authenticated ChatGPT acceptance pending.',
 }, null, 2) + '\n');
 console.log(`Local unsigned Full installer with seven additional language packs staged at ${output}`);

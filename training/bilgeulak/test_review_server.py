@@ -2,6 +2,8 @@
 from http.client import HTTPConnection
 from hashlib import sha256
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -9,8 +11,10 @@ import unittest
 
 from export import write,digest
 from pilot import save_marker,validate_plan_stage
-from review_selection import template,read
+from review_selection import template,read,export
 from review_server import Pool,server
+from transfer_review import transfer
+from plan_200m import reviewed
 
 
 class ReviewTests(unittest.TestCase):
@@ -34,10 +38,10 @@ class ReviewTests(unittest.TestCase):
                 thread = Thread(target=http.serve_forever)
                 thread.start()
                 try:
-                    def post(body, token):
+                    def post(body, token, path="/api/decision"):
                         conn = HTTPConnection(*http.server_address,timeout=4)
                         try:
-                            conn.request("POST","/api/decision",json.dumps(body),
+                            conn.request("POST",path,json.dumps(body),
                                          {"Content-Type":"application/json","X-Review":token})
                             return conn.getresponse().status
                         finally:
@@ -51,7 +55,23 @@ class ReviewTests(unittest.TestCase):
                     self.assertEqual(post(payload,http.token),200)
                     self.assertTrue(pool.get(1)["decision"]["accepted"])
                     self.assertFalse(pool.get(1)["source"]["accepted"])
+                    source=dict(kind="corpus",pool="demo",source="unit",revision="test",
+                                evidence_sha256=digest(src/"notice.txt"),reviewer="test-only",
+                                license="fixture",proof="Test fixture. No actual rights.",
+                                training=True,commercial=True,distribution=True,no_personal_data=True,
+                                independent=True,accepted=True)
+                    for edit in (dict(proof=""),dict(commercial=False),dict(independent=False),
+                                 dict(license="pending"),dict(revision="different"),dict(evidence_sha256="other")):
+                        self.assertEqual(post(source|edit,http.token,"/api/source"),400)
+                    self.assertFalse(pool.get(1)["source"]["accepted"])
+                    self.assertEqual(post(source,http.token,"/api/source"),200)
+                    self.assertTrue(pool.get(1)["source"]["accepted"])
+                    self.assertFalse(pool.get(2)["decision"]["accepted"])
                     pool.materialize(base/"out")
+                    export(src,"corpus",base/"out",base/"released")
+                    reviewed(base/"released/review.json","corpus")
+                    self.assertEqual(post(source|dict(accepted=False),http.token,"/api/source"),200)
+                    self.assertFalse(pool.get(1)["source"]["accepted"])
                     rows = (base/"out/rows.jsonl").read_text().splitlines()
                     self.assertEqual([json.loads(r)["accepted"] for r in rows],[True,False])
                     subset = base/"subset"
@@ -77,6 +97,36 @@ class ReviewTests(unittest.TestCase):
                 finally:
                     http.shutdown()
                     thread.join()
+
+    def test_transfer_only_matching_rows(self):
+        with TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            (base/"review-dec12").mkdir()
+            def create(name,items):
+                src=base/name
+                src.mkdir()
+                (src/"notice").write_text("unit only")
+                data=src/"corpus.jsonl"
+                data.write_bytes(b"".join((json.dumps(dict(id=i,text=text,language="en",family=i,cluster=i,
+                                            source="unit",reviewed=False,split="train"))+"\n").encode() for i,text in items))
+                write(src/"review.json",dict(sha256={"corpus":digest(data)},sources=dict(unit=dict(
+                    source="fixture",revision="1",license="pending",evidence="notice"))))
+                write(src/"inventory.json",dict(review_sha256=digest(src/"review.json")))
+                template(src,"corpus",base/"review-dec12"/(name+"-corpus"))
+                return Pool(base,"corpus",name)
+            old=create("old",[("x","keep"),("y","before"),("z","omit")])
+            new=create("new",[("y","after"),("x","keep")])
+            for n in (1,2,3):
+                old.decide(dict(kind="corpus",line=n,sha256=old.get(n)["decision"]["sha256"],
+                                reviewer="test",no_personal_data=True,accepted=True))
+            with closing(sqlite3.connect(old.db)) as conn, conn:
+                result=transfer(conn,old,new)
+                self.assertEqual(result["not_matched"],2)
+                self.assertEqual(result["moved"][0]["line"],2)
+                self.assertEqual(transfer(conn,old,new)["already_present"],1)
+            self.assertFalse(new.get(1)["decision"]["accepted"])
+            self.assertTrue(new.get(2)["decision"]["accepted"])
+            self.assertTrue(old.get(1)["decision"]["accepted"])
 
     def test_budget_order(self):
         state = dict(pretrain=50000000,stage_completed=50000000)

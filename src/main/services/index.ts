@@ -6,6 +6,7 @@ import type { Settings } from '../../shared/bilgeulak';
 import { AiService } from './ai.js';
 import { BrowserDataStore } from './data-store.js';
 import { CredentialService } from './credentials.js';
+import { ManualSync, type SyncHost } from './manual-sync';
 import { DownloadService, type ServiceContext } from './downloads.js';
 import { ExtensionLibrary } from './extension-library.js';
 import { Library } from './library.js';
@@ -14,6 +15,7 @@ import { ResearchWorkspaceService } from './research-workspace.js';
 import type { ResearchBrowserSnapshot } from '../../shared/research-workspace';
 
 export type ServicesOptions = {
+  syncHost?: SyncHost;
   dataRoot: string;
   assetRoot: string;
   filterRulesPath?: string;
@@ -27,6 +29,7 @@ export function createServices(options: ServicesOptions) {
   const downloads = new DownloadService(options.dataRoot, options.notify, data);
   const library = new Library(data);
   const credentials = new CredentialService(options.dataRoot, data, options.notify, options.credentialLocale, options.credentialConsent);
+  const manual = new ManualSync(data,credentials,options);
   const extensionLibrary = new ExtensionLibrary(data);
   const research = new ResearchService(data);
   const ai = new AiService(options.dataRoot, options.assetRoot, data, options.notify);
@@ -35,6 +38,7 @@ export function createServices(options: ServicesOptions) {
   const privacy = createPrivacyShield({ nativeRoot: options.assetRoot, rulesFile: options.filterRulesPath, dataRoot: options.dataRoot });
   let closed = false;
   return {
+    syncBoundary: (profile:string) => manual.boundary(profile),
     releaseLocalAi: (windowId: number) => ai.releaseWindow(windowId),
     bilgeulakSettings(profile:string, value?:Settings) {
       if (closed) throw Error('Browser closed');
@@ -61,6 +65,7 @@ export function createServices(options: ServicesOptions) {
       if (closed || owner.window.isDestroyed()) throw new Error('This browser context is closed.');
       const [service, command, extra] = action.split('.');
       if (!command || extra) throw new Error('Invalid service action.');
+      if (service === 'sync') return manual.handle(owner,command,input,context);
       if (action === 'widgets.note') {
         if (owner.privateMode || input.profile !== owner.profileId) throw new Error('Profile unavailable');
         const text = data.setting<string>(owner.profileId, 'home-note') ?? '';
@@ -109,6 +114,7 @@ export function createServices(options: ServicesOptions) {
     dispose() {
       if (closed) return;
       closed = true;
+      manual.dispose();
       ai.dispose();
       downloads.dispose();
       research.dispose();

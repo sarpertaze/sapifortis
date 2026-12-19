@@ -19,8 +19,8 @@ import { Bilgeulak } from './bilgeulak/controller';
 import { bilgeulakRoot } from './bilgeulak/runtime';
 import { AgentBridge } from './agent/bridge';
 
-const applicationId = 'com.sapifortis.browser';
 const temporary = process.argv.includes('--temporary-profile');
+const applicationId = 'com.sapifortis.browser';
 const hiddenTestWindow = temporary && process.argv.includes('--hidden-test-window');
 const tempParent = realpathSync.native(os.tmpdir());
 const localAppData = process.env.LOCALAPPDATA && path.isAbsolute(process.env.LOCALAPPDATA)
@@ -100,6 +100,24 @@ async function start() {
     filterRulesPath: path.join(assets, 'reproducibility', 'sapifortis-network.reference.txt'),
     credentialLocale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
     credentialConsent: createPasswordConsent(native),
+    syncHost: {
+      tabs: profile => platform.syncTabs(profile),
+      theme: async profile => (await preferences.read(profile)).theme,
+      async setTheme(profile, old, theme, guard) {
+        const prefs = await preferences.update(profile, {theme}, false, current => {
+          guard();
+          if (current.theme !== old) throw Error('changed');
+        });
+        for (const contents of webContents.getAllWebContents()) {
+          if (!platform.owns(contents)) continue;
+          const target = platform.context(contents);
+          if (!target.privateMode && target.profileId===profile) {
+            setWindowCaptionTheme(target.window,prefs.theme);
+            notify(contents,'prefs.state',prefs);
+          }
+        }
+      },
+    },
     notify(profile: string, channel: string, value: unknown, windowId?: number) {
       if (channel === 'ai.delta' && windowId === undefined) return;
       for (const contents of webContents.getAllWebContents()) {
@@ -115,6 +133,7 @@ async function start() {
   let agent:AgentBridge;
   platform = createPlatform({
     onAgentBoundary: shell => {
+      if (platform.owns(shell)) services.syncBoundary(platform.context(shell).profileId);
       assistant?.boundary(shell);
       agent?.disable(shell);
       if (platform.owns(shell)) services.releaseLocalAi(platform.context(shell).window.id);
@@ -258,7 +277,7 @@ async function start() {
         return translation.remove(payload);
       default:
         if (action.startsWith('browser.') || action.startsWith('extensions.')) return platform.handle(sender, action, payload);
-        if (action.startsWith('credentials.') || action.startsWith('library.')) {
+        if (action.startsWith('credentials.') || action.startsWith('library.') || action.startsWith('sync.')) {
           return services.handle(context, action, payload, () => platform.context(sender));
         }
         return services.handle(context, action, payload);

@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const input = JSON.parse(await readFile(path.join(root, 'assets', 'languages', 'bergamot-artifacts.reference.json'), 'utf8'));
 const directory = path.join(root, '.cache', 'translation');
 const core = ['en-tr', 'tr-en', 'en-sv', 'sv-en'];
-const optional = ['de-en', 'en-de', 'en-fr', 'fr-en', 'en-es', 'es-en'];
+const optional = ['de-en', 'en-de'];
 const requested = [...core, ...process.argv.slice(2).filter(pair => optional.includes(pair))];
 
 async function publisherBytes(url, maximum) {

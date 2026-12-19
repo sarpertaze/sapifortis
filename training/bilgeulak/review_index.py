@@ -43,4 +43,4 @@ if __name__ == "__main__":
           "Komutlarda hedefi, kapsamı, istisnaları ve belirsizliği kontrol edin. "
           "Yardım yanıtlarını ilgili makaleyle karşılaştırın. İncelenmemiş kayıtları boş bırakın.")
     for kind in ("corpus","holdout","sft"):
-        index("sft-v4" if kind=="sft" else "english-200m-v1",kind)
+        index("sft-v4" if kind=="sft" else "english-200m-v2",kind)

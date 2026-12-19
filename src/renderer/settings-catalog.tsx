@@ -23,7 +23,9 @@ export function SettingsSession({ children }: { children: ReactNode }) {
 export const settingsSections = {
   profiles: { id: "profiles", title: "Profiles", terms: ["Personal", "Work", "New profile", "Switch profile", "Rename", "Remove",
     "Import or export browser data", "Import browser data", "Export browser data", "Tarayıcı verilerini içe aktarma",
-    "Tarayıcı verisi aktarımı", "Överför webbläsardata", ...bookmarkTransferTerms, ...passwordTransferTerms] },
+    "Tarayıcı verisi aktarımı", "Överför webbläsardata", ...bookmarkTransferTerms, ...passwordTransferTerms,
+    "Devices and sync", "Cloud sync", "Manual sync", "Manuel eşitleme", "Google Drive", "Microsoft OneDrive", "Recovery key", "Kurtarma anahtarı",
+    "Senkronizasyon", "Bulut eşitleme", "Återställningsnyckel", "Molnsynkronisering"] },
   search: { id: "search", title: "Search and address bar", terms: ["Search engine", "Address bar suggestions", "Bookmarks", "History", "Use the current tab for searches"] },
   appearance: { id: "appearance", title: "Appearance", terms: ["Theme", "Interface", "Density", "Shell scale", "Motion", "Show wallpaper",
     "Wallpaper opacity", "Harmonic Flow", "Cipher Rain", "Molecular Symphony", "Interstellar Voyage", "Personal image", "Brightness", "Saturation", "Gelişmiş ayarlar", "Avancerade inställningar", "Advanced settings", "Arka plan", "Bakgrund", "Home background", "Bakgrund på startsidan", "Ana ekran arka planı"] },

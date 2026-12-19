@@ -4,6 +4,7 @@ import { Inspection, Security } from "./security";
 import { ModelHub } from "./local-ai";
 import { BilgeulakSettings, Research } from "./ai";
 import { BookmarkTransfer, BrowserDataTransfer } from "./browser-transfer";
+import { CloudSync } from "./cloud-sync";
 import { CredentialSettings } from "./credential-settings";
 import { WallpaperPicker } from "./wallpaper";
 import { WidgetArrangement } from "./home";
@@ -47,6 +48,7 @@ export function Settings({
   const categories: SettingsCategory[] = [
   { ...settingsSections.profiles,
     content: state.privateMode ? privateNotice : <>{profiles}
+      {!state.guestMode && state.profileId && <CloudSync key={state.profileId} profileId={state.profileId} profile={currentProfile} open={open} />}
       <BrowserDataTransfer key={state.profileId ?? "initial"} profile={currentProfile} />
     </> },
   { ...settingsSections.search,

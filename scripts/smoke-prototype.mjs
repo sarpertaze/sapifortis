@@ -16,7 +16,8 @@ const integrated = process.argv.includes('--bilgeulak-integrated');
 if (integrated) assert.ok(packaged && headless && !features && !optionalTranslation,
   'Use --bilgeulak-integrated with --exe=<packaged Sapifortis.exe> only');
 const executable = packaged ?? path.join(root, '.cache', 'electron', lock.electron, 'electron.exe');
-const evidence = path.join(root, 'evidence', 'local', integrated ? 'bilgeulak-integrated-smoke' : features ? 'feature-smoke' : packaged ? 'packaged-smoke' : 'prototype');
+const evidence = path.join(root, 'evidence', 'local',
+  integrated ? 'bilgeulak-integrated-smoke' : features ? 'feature-smoke' : packaged ? 'packaged-smoke' : 'prototype');
 await mkdir(evidence, { recursive: true });
 
 const originServer = createServer((request, response) => {
@@ -162,6 +163,15 @@ async function smoke() {
   await until('first-run language selection to dismiss', async () => !await evaluate(shell, '!!document.querySelector(".onboarding-scrim")'));
   assert.equal((await invoke('prefs.read')).searchEngine, 'google');
   checks.push('actual runtime tuple, x64 trusted shell, fresh language choice and Google default');
+  {
+    const {profileId} = await invoke('browser.state');
+    const sync = await invoke('sync.status', {profile:profileId});
+    assert.equal(sync.phase,'off');
+    assert.deepEqual(sync.selected,['bookmarks']);
+    assert.deepEqual(sync.available,['bookmarks','history','passwords','addresses','tabs','appearance']);
+    await assert.rejects(invoke('sync.status',{profile:profileId+'-foreign'}));
+    checks.push('manual sync trusted bridge, opt-in defaults and profile boundary');
+  }
   if (integrated) return { bilgeulak: await checkIntegrated(invoke) };
   if (!headless) {
     const home = await shell('Page.captureScreenshot', { format: 'png' });

@@ -92,3 +92,4 @@ console.log({all:report.all,excludingNormalized:report.excludingNormalized,sft:r
 assert.deepEqual(report.sft.exactOverlap,[]);
 assert.equal(report.all.critical.correct,report.all.critical.tests);
 assert.equal(report.all.patterns.correct,report.all.patterns.tests);
+

@@ -8,7 +8,7 @@ Copyright (c) 2026 Sarper Hikmet Taze. The copyright holder grants the permissio
 
 This grant covers only rights held by Sarper Hikmet Taze. Third-party training materials, translations, libraries, runtimes and other external components retain their respective terms. This card grants no additional rights to distribute those materials. See the [source notices](BILGEULAK-SOURCES.md), [offline attribution index](Bilgeulak-sources-v1.zip) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-The [model files](../models/bilgeulak-v1/) were evaluated locally. This publication does not certify third-party rights clearance or Windows installer signing. See the [translation credits](BILGEULAK-TRANSLATION-CREDITS.md) for unresolved historical attributions.
+The licensing decision is separate from release approval. This card describes a locally evaluated artifact. It makes no claim that a public upload, distribution review or installer qualification has taken place. Individual packages may contain only a subset of the components listed above.
 
 ## Model identity
 

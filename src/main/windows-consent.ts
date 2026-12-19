@@ -3,10 +3,20 @@ import path from 'node:path';
 import type { ServiceContext } from './services/downloads.js';
 
 const requireNative = createRequire(__filename);
-export type PasswordOperation = 'export' | 'reveal' | 'copy';
+export type PasswordOperation = 'export' | 'reveal' | 'copy' | 'sync' | 'recovery';
 export type PasswordConsent = (owner: ServiceContext, locale: string, operation: PasswordOperation) => Promise<boolean>;
 
 const prompts = {
+  sync: {
+    en: 'Verify your identity to enable encrypted password sync for this profile.',
+    tr: 'Bu profilde şifreli parola eşitlemesini açmak için kimliğinizi doğrulayın.',
+    sv: 'Verifiera din identitet för att aktivera krypterad lösenordssynkronisering för profilen.',
+  },
+  recovery: {
+    en: 'Verify your identity to save the private recovery key for this profile.',
+    tr: 'Bu profilin gizli kurtarma anahtarını kaydetmek için kimliğinizi doğrulayın.',
+    sv: 'Verifiera din identitet för att spara profilens privata återställningsnyckel.',
+  },
   reveal: {
     en: 'Verify your identity to show the selected Sapifortis password.',
     tr: 'Seçili Sapifortis parolasını görmek için kimliğinizi doğrulayın.',

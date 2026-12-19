@@ -16,12 +16,13 @@ const sha=data=>createHash('sha256').update(data).digest('hex');
 await mkdir(output,{recursive:true});
 await mkdir(work,{recursive:true});
 await build({absWorkingDir:root,entryPoints:{translation:'src/main/translation.ts','translation-worker':'src/main/translation-worker.ts',
-  language:'src/main/bilgeulak/language.ts',help:'src/main/bilgeulak/help.ts',controller:'src/main/bilgeulak/controller.ts'},
+  shared:'src/shared/bilgeulak.ts',language:'src/main/bilgeulak/language.ts',help:'src/main/bilgeulak/help.ts',controller:'src/main/bilgeulak/controller.ts'},
   external:['electron'],platform:'node',format:'cjs',target:'node24',
   outExtension:{'.js':'.cjs'},outdir:work,bundle:true});
 const load=name=>createRequire(import.meta.url)(path.join(work,name+'.cjs'));
 const nmt=load('translation').createTranslation(runtime,work,file,true);
 const {localize}=load('language');
+const {translationCode}=load('shared');
 const version=JSON.parse(await readFile(path.join(root,'package.json'))).version;
 const help=new (load('help').HelpIndex)(version);
 const samples={
@@ -31,14 +32,14 @@ const samples={
   de:'Mein Download wurde unterbrochen. Wie kann ich ihn fortsetzen?',
   fr:'Mon téléchargement est interrompu. Comment puis-je le reprendre ?',
   es:'Mi descarga se detuvo. ¿Cómo puedo reanudarla?',
-  it:'Il mio download si è interrotto. Come posso riprenderlo?',
+  'pt-BR':'Meu download foi interrompido. Como posso retomá-lo?',
   ru:'Загрузка прервана. Как её возобновить?',
   ar:'توقف التنزيل. كيف يمكنني استئنافه؟',
   'zh-Hans':'我的下载中断了。如何恢复下载？',
 };
 const bookmarks = {
   en:'Show my bookmarks.', tr:'Yer imlerimi göster.', sv:'Visa mina bokmärken.', de:'Meine Lesezeichen anzeigen.',
-  fr:'Afficher mes favoris.', es:'Mostrar mis marcadores.', it:'Mostra i miei segnalibri.', ru:'Покажите мои закладки.',
+  fr:'Afficher mes favoris.', es:'Mostrar mis marcadores.', 'pt-BR':'Mostre meus favoritos.', ru:'Покажите мои закладки.',
   ar:'اعرض إشاراتي المرجعية.', 'zh-Hans':'显示我的书签。',
 };
 const expected = {
@@ -48,7 +49,7 @@ const expected = {
   de:[/lesezeichen/i,/keine|nicht/i,/außer/i],
   fr:[/favoris|signets/i,/ne .*aucun|ne .*pas/i,/sauf/i],
   es:[/marcadores/i,/no cierres/i,/excepto/i],
-  it:[/segnalibri/i,/non chiudere/i,/tranne/i],
+  'pt-BR':[/favoritos|marcadores/iu,/não (?:feche|fechar)/iu,/exceto|com exceção de|menos/iu],
   ru:[/закладки/iu,/не закрыва/iu,/кроме/iu],
   ar:[/المرجعية/u,/لا تغلق/u,/باستثناء/u],
   'zh-Hans':[/书签/u,/勿关闭|不要关闭/u,/除.*外/u],
@@ -127,7 +128,7 @@ try {
   let input='en';
   const services={bilgeulakSettings:()=>({enabled:true,input,output:'en',agentAccess:false})};
   const controller=new (load('controller').Bilgeulak)(platform,services,{read:async()=>({locale:'en-US'})},()=>{},
-    nmt,version,path.join(root,'.cache/native'),work);
+    nmt,version,path.join(root,'.cache/native'),work,true);
   for (const [language,text] of [['tr','Tarayıcı temasını nasıl değiştirebilirim?'],['ru','Покажи мои закладки.'],
     ['de','Wie ändere ich das Browser-Design?'],['ar','كيف أغير مظهر المتصفح؟']]) {
     try {
@@ -141,8 +142,14 @@ try {
       input=diagnostic.language;
       const reply=await controller.local(sender,'bilgeulak.ask',{text:diagnostic.text,helpOnly:true});
       diagnostic.controller={status:reply.status,reason:reply.reason,id:reply.sources?.[0].id};
-      if(diagnostic.error){
-        assert.ok(['tr','ru'].includes(input));
+      if(input==='tr'){
+        // Native Turkish help remains available even if the NMT probe refuses the request.
+        if(diagnostic.error)assert.equal(diagnostic.error,'translation_failed');
+        else assert.ok(diagnostic.matched);
+        assert.equal(reply.status,'help_answer');
+        assert.equal(reply.sources[0].id,'themes-motion');
+      }else if(diagnostic.error){
+        assert.equal(input,'ru');
         assert.equal(diagnostic.error,'translation_failed');
         assert.equal(reply.status,'unsupported');
         assert.equal(reply.reason,'translation_failed');
@@ -155,7 +162,7 @@ try {
   }finally{controller.dispose();}
   report.population='Automated synthetic regression checks, not the human-reviewed acceptance population.';
   report.measurements=info.pairs.map(({pair})=>{
-    const durations=[...report.directions,...report.additional].filter(r=>r.output && [r.source,r.target].join('-').replace('zh-Hans','zh')===pair)
+    const durations=[...report.directions,...report.additional].filter(r=>r.output && [r.source,r.target].map(translationCode).join('-')===pair)
       .map(r=>r.ms).sort((a,b)=>a-b);
     const quantile=q=>durations[Math.ceil(q*durations.length)-1];
     return {pair,n:durations.length,p50ms:quantile(.50),p95ms:quantile(.95)};
@@ -169,5 +176,5 @@ try {
   console.log('Verified 10 input routes, 18 NMT directions, 54 local translations, 20 Help hits and 30 output checks.');
 } finally {
   nmt.dispose();help.close();
-  await writeFile(path.join(output,'translation-matrix.json'),JSON.stringify(report,null,2));
+  await writeFile(path.join(output,process.argv.includes('--v1-coverage')?'translation-matrix-pt-BR.json':process.argv.includes('--product')?'product/translation-matrix.json':'translation-matrix.json'),JSON.stringify(report,null,2));
 }

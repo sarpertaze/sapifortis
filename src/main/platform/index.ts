@@ -187,6 +187,7 @@ export function createPlatform(options: PlatformOptions) {
     context: (sender: WebContents) => platform.context(sender),
     agentView: (sender:WebContents) => platform.agentView(sender),
     agentWindowProfile: (id:number) => platform.agentWindowProfile(id),
+    syncTabs: (profile:string) => platform.syncTabs(profile),
     agentPage: (sender:WebContents) => platform.agentPage(sender),
     dispose: () => platform.dispose(),
   };
@@ -572,6 +573,19 @@ class BrowserPlatform {
   agentWindowProfile(id:number) {
     const owner=this.browserWindow(id);
     return owner && !owner.privateMode && !owner.closed ? owner.profileId : undefined;
+  }
+
+  syncTabs(profile: string) {
+    return [...this.windows.values()].flatMap(owner => {
+      if (owner.closed || owner.privateMode || owner.guestMode || owner.switching || owner.profileId !== profile) return [];
+      return owner.tabs.flatMap(tab => {
+        const target = httpUrl(tab.url);
+        if (!target || tab.isolated || tab.extensionId || tab.parked || ['localhost','127.0.0.1','[::1]'].includes(target.hostname)) return [];
+        target.search = '';
+        target.hash = '';
+        return [{url:target.href, title: httpUrl(tab.title) ? target.href : tab.title.slice(0,512)}];
+      });
+    });
   }
 
   agentPage(sender:WebContents) {

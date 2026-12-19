@@ -7,6 +7,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { credentialForm, type AddressFields } from './credential-form.js';
 import type { BrowserDataStore } from './data-store.js';
+import { hash, journal, type LocalView } from './sync-local';
+import type { SyncRow } from '../../shared/cloud-sync';
+import { isDeepStrictEqual } from 'node:util';
 import type { ServiceContext } from './downloads.js';
 import { maxPasswordRows, readPasswordCsv, writePasswordCsv, type PasswordCsvRow } from './password-csv.js';
 
@@ -503,6 +506,66 @@ export class CredentialService {
       if (row.secret) version.update(row.secret);
     }
     return version.digest('hex');
+  }
+
+  syncJournal(profile: string) { return journal(this.db, profile); }
+
+  async syncView(profile: string, collection: 'passwords' | 'addresses'): Promise<LocalView> {
+    await this.requireStorage();
+    const kind = collection === 'passwords' ? 'password' : 'address';
+    const current = this.rows(profile, kind);
+    const version = this.vaultVersion(current);
+    const rows: SyncRow[] = [];
+    const local = new Map<string, {id: string; value?: SyncRow['value']}>();
+    for (const row of current) {
+      const metadata = await this.decode(row.metadata);
+      const id = kind === 'password' ? hash(JSON.stringify([row.origin, metadata])) : row.id;
+      if (local.has(id)) throw Error('conflict');
+      const value = kind === 'address' ? {...addressOf(JSON.parse(metadata))} : row.secret?.byteLength
+        ? {origin:row.origin, username:metadata, password:await this.decode(row.secret)} : undefined;
+      local.set(id, {id:row.id, value});
+      if (value) rows.push({id, value});
+    }
+    return { rows, commit: async (incoming, point, guard) => this.queue(profile, async () => {
+      guard();
+      const apply: { id:string; origin:string; metadata:Buffer; secret:Buffer|null }[] = [];
+      const retained = new Set<string>();
+      for (const {id, value} of incoming) {
+        if (retained.has(id)) throw Error('invalid');
+        retained.add(id);
+        const old = local.get(id);
+        if (old && isDeepStrictEqual(old.value, value)) continue;
+        if (kind === 'password') {
+          const origin = siteOrigin(value.origin, false, true);
+          const login = loginOf(value, true);
+          if (id !== hash(JSON.stringify([origin, login.username]))) throw Error('invalid');
+          apply.push({ id:old?.id ?? randomUUID(), origin, metadata:await this.encode(login.username),
+            secret:await this.encode(login.password) });
+        } else {
+          apply.push({ id:idValue(id), origin:'', metadata:await this.encode(JSON.stringify(addressOf(value))), secret:null });
+        }
+      }
+      const remove = [...local].filter(([id,item]) => item.value && !retained.has(id));
+      if (current.length - remove.length + incoming.filter(item => !local.has(item.id)).length >
+        (kind === 'password' ? maxPasswordRows : maxAddresses)) throw Error('quota');
+      guard();
+      const db = this.db;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (version !== this.vaultVersion(this.rows(profile, kind))) throw Error('changed');
+        for (const [,item] of remove) db.prepare('DELETE FROM autofill WHERE profile=? AND kind=? AND id=?').run(profile,kind,item.id);
+        for (const item of apply) {
+          if (db.prepare('SELECT 1 FROM autofill WHERE profile=? AND id=? AND kind<>?').get(profile,item.id,kind)) throw Error('conflict');
+          this.put(profile,kind,item.id,item.origin,item.metadata,item.secret);
+        }
+        this.syncJournal(profile).save(point);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      if (apply.length || remove.length) this.changed(profile);
+    }) };
   }
 
   private async previewCsv(owner: ServiceContext, context: Context) {

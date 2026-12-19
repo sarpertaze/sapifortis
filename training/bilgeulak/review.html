@@ -32,6 +32,13 @@ button:hover:enabled{border-color:var(--green);background:var(--tint);color:var(
 button:disabled,fieldset:disabled{opacity:.58;cursor:default}
 :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 #number{width:7.5rem}
+#queue{margin-bottom:1rem;gap:.7rem}
+#queue .inline{min-width:0}
+#queueInfo{border-left:3px solid var(--green);padding-left:.8rem}
+#sourceForm input[type=text],textarea{display:block;width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:.6rem;margin-top:.4rem}
+#sources{max-width:min(100%,20rem)}
+#terms,#obligations,#openItems{margin:.35rem 0 1rem}
+#docs a{color:var(--green);margin-right:1rem}
 #reviewer,.decision button{width:100%}
 #reviewer{margin-top:.35rem}
 input[type=checkbox]{accent-color:var(--green);flex:none;width:1.25rem;height:1.25rem;min-height:0;margin:.25rem 0}
@@ -57,8 +64,18 @@ dd{margin:0}
 <main>
 <header>
 <div><div class="eyebrow">SAPIFORTIS / BİLGEULAK</div><h1>Veri inceleme</h1></div>
-<span class="pill good">Yerel oturum</span>
+<span class="pill good" id="version">Yerel oturum</span>
 </header>
+<fieldset class="box stack" id="queue" hidden>
+<div class="spread">
+<div class="inline"><label for="list">İnceleme listesi</label><select id="list"></select></div>
+<div class="inline" id="queueNav" hidden>
+<button type="button" id="backItem">← Geri</button><span id="position"></span>
+<button type="button" id="nextItem">İleri →</button></div>
+</div>
+<p id="queueInfo" aria-live="polite" hidden></p>
+<p class="hint">Yapay zekâ bulguları incelemeye yardımcı olur. Her gruptan bir örnek gösterilir. Satır kararı yalnızca açık kayda uygulanır.</p>
+</fieldset>
 <form id="jump" autocomplete="off">
 <fieldset id="nav" class="box bar" aria-label="Kayıt seçimi">
 <div class="inline"><label for="kind">Veri kümesi</label>
@@ -67,6 +84,7 @@ dd{margin:0}
 <option value="holdout">Ayrılmış sınama</option>
 <option value="sft">Talimat eğitimi (SFT)</option>
 </select></div>
+<div class="inline"><label for="sources">Kaynağa git</label><select id="sources"></select></div>
 <div class="inline"><label for="number">Satır</label>
 <input id="number" type="number" inputmode="numeric" min="1" step="1" value="1" required>
 <span id="total"></span><button type="submit">Git</button></div>
@@ -84,6 +102,27 @@ dd{margin:0}
 <details id="targetSection" open><summary>Beklenen yanıt</summary><pre id="target" lang="en"></pre></details>
 <details id="contextSection"><summary>Bağlam ve alıntılar</summary><pre id="context" lang="en"></pre></details>
 <details><summary>Kayıt bilgileri</summary><pre id="info"></pre></details>
+<section id="evidencePanel" hidden>
+<h2>Kaynak incelemesi</h2>
+<p id="terms"></p>
+<strong>Korunacak bildirimler ve koşullar</strong><p id="obligations"></p>
+<strong>İnceleme notları</strong><p id="openItems"></p>
+<p id="docs"></p>
+<details id="sourceDetails"><summary>Bağımsız kaynak kararını kaydet</summary>
+<form id="sourceForm" autocomplete="off"><fieldset class="stack" id="sourceControls">
+<p>Bu karar yalnızca seçili kaynağa ve veri sürümüne aittir. Satırlar ayrıca incelenir. Belgeye dayanmayan bir koşulu işaretlemeyin.</p>
+<label>İnceleyen kişi<input id="sourceReviewer" type="text" maxlength="120" required></label>
+<label>Doğrulanan lisans veya hak dayanağı<input id="sourceLicense" type="text" maxlength="350" required></label>
+<label>Kanıt ve kapsam<textarea id="sourceProof" rows="4" maxlength="12000" required placeholder="Belge adresini, sürümü ve doğruladığınız kullanım koşullarını belirtin. Gizli bilgi eklemeyin."></textarea></label>
+<label class="check"><input type="checkbox" id="independent" required>Kaynak belgesini bağımsız olarak inceledim.</label>
+<label class="check"><input type="checkbox" id="training" required>Eğitimde kullanıma izin veriliyor.</label>
+<label class="check"><input type="checkbox" id="commercial" required>Ticari kullanıma izin veriliyor.</label>
+<label class="check"><input type="checkbox" id="distribution" required>Dağıtım koşullarını doğruladım.</label>
+<label class="check"><input type="checkbox" id="no_personal_data" required>Seçilen içerikte kişisel veri bulunmadığını doğruladım.</label>
+<button class="primary" type="submit" id="sourceAccept">Kaynak kararını kaydet</button>
+<button type="button" id="sourceReject">Kaynağı dışarıda bırak</button>
+<p id="sourceStatus" role="status"></p>
+</fieldset></form></details></section>
 </article>
 <aside class="stack" aria-label="İnceleme">
 <section class="box stack">
@@ -101,9 +140,9 @@ dd{margin:0}
 </section>
 <section class="box stack">
 <div class="spread"><h2>Kaynak onayı</h2><span id="sourceBadge" class="pill"></span></div>
-<p id="owner" hidden>Bu sürüm için yerel eğitim izni kaydedildi. Kaynak hakları ve satır incelemesi ayrıca gösterilir.</p>
+<p id="owner" hidden>Proje için yerel çalışma izni kayıtlı. Kaynak hakları ve satır incelemesi ayrıca gösterilir.</p>
 <dl><dt>Kaynak</dt><dd id="source"></dd><dt>Lisans</dt><dd id="license"></dd><dt>Kanıt</dt><dd id="evidence"></dd></dl>
-<p class="hint">Kaynak izinleri ayrı değerlendirilir. İzinleri ve kanıtı doğruladıktan sonra ilgili <code>sources.json</code> dosyasını elle düzenleyin. Satır kararı bu dosyayı değiştirmez.</p>
+<p class="hint">Kaynak incelemesi bölümündeki formu kullanabilirsiniz. Satır kararı kaynak onayını değiştirmez.</p>
 <details><summary>Kaynak formunu göster</summary><pre id="form"></pre></details>
 </section>
 <section class="box">
@@ -127,8 +166,10 @@ function notify(message, error = false) {
   $('notice').textContent = message;
 }
 function update() {
+  $('queue').disabled = busy;
   $('nav').disabled = busy;
   $('controls').disabled = busy || !current;
+  $('sourceControls').disabled = busy || !current;
   $('prev').disabled = !current || current.line <= 1;
   $('next').disabled = !current || current.line >= current.total;
   $('reject').disabled = !$('reviewer').value.trim();
@@ -142,16 +183,37 @@ async function api(path, options = {}) {
   return result;
 }
 function display(data) {
-  const labels = {email_shape:'e-posta biçimi',phone_shape:'telefon biçimi',street_shape:'adres biçimi',
+  const labels = {edition_review:'eser ve baskı bilgileri ayrıca incelenmeli',email_shape:'e-posta biçimi',phone_shape:'telefon biçimi',street_shape:'adres biçimi',
     dated_person_reference:'tarihli kişi ifadesi',rights_language:'kullanım koşulları',digitization_credit:'olası katkı bilgisi'};
-  $('owner').hidden = !data.owner_authorized;
+  $('owner').hidden = !data.project_permission;
+  $('version').textContent = data.pool + (data.screened ? ' · Otomatik tarama tamamlandı' : ' · Tarama kaydı yok');
+  $('sources').replaceChildren(new Option('Kaynak seçin',''),...Object.entries(data.first).map(([name,n])=>new Option(name,n)));
+  $('sourceForm').reset();
+  $('sourceStatus').textContent='';
+  $('sourceDetails').open=false;
+  $('evidencePanel').hidden=!data.source_notes;
+  if (data.source_notes) {
+    const notes=data.source_notes;
+    $('terms').textContent=notes.terms;
+    $('obligations').textContent=notes.obligations;
+    $('openItems').textContent=notes.unresolved;
+    $('docs').replaceChildren();
+    for(const url of notes.urls) {
+      if (!url.startsWith('https://')) continue;
+      const link=document.createElement('a');
+      link.href=url;link.rel='noopener noreferrer';link.target='_blank';
+      link.textContent='Belge '+($('docs').children.length+1);
+      $('docs').append(link);
+    }
+  }
   $('flagged').hidden = !data.next_flagged;
   $('flagged').textContent = 'Sonraki işaretli satır · ' + fmt(data.flagged_count || 0);
   $('reasons').hidden = !data.flags?.length;
   $('reasons').textContent = 'Otomatik taramada kontrol önerildi (' +
     (data.flags || []).map(item=>labels[item] || item).join(', ') + '). Eşleşme hatalı olabilir.';
   const {row, decision, source, line, total} = data;
-  $('materialize').textContent = '.cache/bilgeulak-env/Scripts/python.exe -B training/bilgeulak/review_server.py --materialize ' + data.kind + ' --output .cache/bilgeulak-data/kararlar-' + data.kind;
+  const version=['english-200m-v4','sft-v5'].includes(data.pool)?' --repaired':'';
+  $('materialize').textContent = '.cache/bilgeulak-env/Scripts/python.exe -B training/bilgeulak/review_server.py'+version+' --materialize ' + data.kind + ' --output .cache/bilgeulak-data/kararlar-' + data.kind;
   $('number').value = line;
   $('number').max = total;
   $('total').textContent = '/ ' + fmt(total);
@@ -168,7 +230,8 @@ function display(data) {
   $('badge').classList.toggle('good', decision.accepted === true);
   $('history').textContent = decision.reviewer ? 'Son karar · ' + [decision.reviewer, decision.reviewed_on].filter(Boolean).join(' · ') : 'Henüz karar kaydedilmedi.';
   $('privacy').checked = false;
-  $('sourceBadge').textContent = source.accepted === true ? 'Onay işaretli' : 'Onay bekliyor';
+  $('sourceLicense').value=source.license==='pending'?'':source.license.replace(/, jurisdiction review pending$/,'');
+  $('sourceBadge').textContent = source.accepted === true ? 'Onaylı' : source.reviewer ? 'Dışarıda bırakıldı' : 'Onay bekliyor';
   $('sourceBadge').classList.toggle('good', source.accepted === true);
   $('source').textContent = source.source || row.source;
   $('license').textContent = source.license === 'pending' ? 'İnceleme bekliyor' : source.license || 'Belirtilmemiş';
@@ -176,8 +239,59 @@ function display(data) {
   $('form').textContent = JSON.stringify(source,null,2);
   $('content').hidden = false;
 }
-async function load(line, saved = null) {
+let lists = {}, index = 0;
+function queueState() {
+  const items=lists[$('list').value], entry=items?.[index];
+  $('queueNav').hidden=$('queueInfo').hidden=!entry;
+  if(!entry) return;
+  $('position').textContent=fmt(index+1)+' / '+fmt(items.length);
+  $('backItem').disabled=index===0;
+  $('nextItem').disabled=index===items.length-1;
+  $('queueInfo').textContent=[entry.stratum,entry.reason].filter(Boolean).join(' · ');
+}
+function selectEntry(i) {
+  if(busy) return;
+  index=i;
+  const entry=lists[$('list').value]?.[i];
+  queueState();
+  if(!entry) return;
+  $('kind').value=entry.kind;
+  return load(entry.line,null,true);
+}
+async function init() {
+  const row=location.hash.match(/^#row-(corpus|sft|holdout)-(\d+)$/);
+  if(row) $('kind').value=row[1];
+  await load(row?Number(row[2]):1);
+  try {
+    const data=await api('/api/sample');
+    if(!data.samples) return;
+    const {samples,...groups}=data;
+    lists={...groups,flags:samples.filter(s=>s.reason),samples};
+    const names={sources:'Kaynak dosyaları',flags:'İşaretli örnekler',questions:'Yardım soruları',patterns:'Dil kalıpları',
+      context:'Bağlam taraması',samples:'Tüm örnekler',pretrain:'Ön eğitim',commands:'Komut ve Yardım',agents:'Ajan görevleri',security:'Güvenlik'};
+    $('list').append(new Option('Serbest gezinme',''));
+    for(const [key,name] of Object.entries(names)) {
+      lists[key]??=samples.filter(s=>s.category===key);
+      if(lists[key].length) $('list').append(new Option(name+' · '+fmt(lists[key].length),key));
+    }
+    $('list').onchange=()=>selectEntry(0);
+    $('backItem').onclick=()=>selectEntry(index-1);
+    $('nextItem').onclick=()=>selectEntry(index+1);
+    $('queue').hidden=false;
+    function openList() {
+      const key=location.hash.slice(1);
+      if(Object.hasOwn(lists,key) && lists[key].length && !busy) {
+        $('list').value=key;
+        return selectEntry(0);
+      }
+    }
+    window.addEventListener('hashchange',openList);
+    await openList();
+  } catch { notify('İnceleme listesi okunamadı. Sayfayı yenileyin.',true); }
+}
+async function load(line, saved = null, keepList = false) {
   if (busy) return;
+  if(!keepList && !saved) { $('list').value=''; queueState(); }
   busy = true;
   const kind = $('kind').value;
   current = null;
@@ -227,6 +341,27 @@ async function save(accepted) {
   busy = false;
   await load(line,body);
 }
+async function saveSource(accepted) {
+  if(busy || !current || !$('sourceReviewer').reportValidity()) return;
+  const {source,row,kind,line,pool}=current;
+  const body={kind,pool,source:row.source,revision:source.revision,evidence_sha256:source.upstream_sha256,
+    reviewer:$('sourceReviewer').value.trim(),accepted,proof:$('sourceProof').value.trim(),license:$('sourceLicense').value.trim()};
+  for (const k of ['training','commercial','distribution','no_personal_data','independent']) body[k]=$(k).checked;
+  busy=true; update();
+  try {
+    await api('/api/source',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    busy=false;
+    await load(line,null,true);
+    if (current?.source.accepted!==accepted || current.source.reviewer!==body.reviewer) throw Error();
+    notify('Kaynak kararı kaydedildi ve doğrulandı. Satır kararları değişmedi.');
+  } catch {
+    busy=false;update();
+    $('sourceStatus').textContent='Kaynak kararı doğrulanamadı. Lisans ve kanıt bilgilerini kontrol edin.';
+  }
+}
+$('sourceForm').onsubmit=e=>{e.preventDefault();saveSource(true);};
+$('sourceReject').onclick=()=>saveSource(false);
+$('sources').onchange=()=>{if ($('sources').value) load(Number($('sources').value));};
 $('kind').onchange = () => load(1);
 $('jump').onsubmit = event => {event.preventDefault(); load($('number').valueAsNumber);};
 $('prev').onclick = () => load(current.line-1);
@@ -237,7 +372,7 @@ $('privacy').onchange = update;
 $('accept').onclick = () => save(true);
 $('reject').onclick = () => save(false);
 $('kind').value = 'corpus';
-load(1);
+init();
 </script>
 </body>
 </html>

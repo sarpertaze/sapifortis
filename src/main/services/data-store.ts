@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { httpUrl } from './transport.js';
 import { sessionNavigationUrl, websiteDisplayUrl } from '../platform/policy';
 import { bookmarkAddress } from '../../shared/bookmark-url';
+import { hash, journal, type LocalView } from './sync-local';
 
 const MAX_BACKUP_BYTES = 12 * 1024 * 1024;
 export const MAX_VISITS = 5000;
@@ -445,6 +446,52 @@ export class BrowserDataStore {
   }
 
   close() { this.db.close(); }
+
+  syncJournal(profile: string) { return journal(this.db, validProfile(profile)); }
+
+  syncView(profile: string, collection: 'bookmarks' | 'history'): LocalView {
+    const read = () => collection === 'history'
+      ? this.history(profile, '', MAX_VISITS, false).map(item => ({ id: hash(item.url), value: { ...item } }))
+      : [...this.folders(profile).map(({id, ...row}) => ({id, value:{kind:'folder', ...row}})),
+        ...this.bookmarks(profile).map(({id, ...row}) => ({id, value:{kind:'bookmark', ...row}}))];
+    const rows = read();
+    return { rows, commit: async (incoming, point, guard) => {
+      const input: Record<string, unknown[]> = { folders: [], bookmarks: [], history: [] };
+      for (const {id, value} of incoming) {
+        if (collection === 'history') {
+          if (typeof value.url !== 'string' || id !== hash(value.url) || websiteDisplayUrl(value.url) !== value.url) throw Error('invalid');
+          input.history.push(value);
+        } else if (value.kind === 'folder') input.folders.push({...value, id});
+        else if (value.kind === 'bookmark' && typeof value.url === 'string' && bookmarkAddress(value.url) === value.url)
+          input.bookmarks.push({...value, id});
+        else throw Error('invalid');
+      }
+      const safe = validateSections(input, false);
+      guard();
+      this.tx(() => {
+        if (JSON.stringify(read()) !== JSON.stringify(rows)) throw Error('changed');
+        if (collection === 'history') {
+          const keep = new Set(safe.history.map(item => item.url));
+          for (const item of this.history(profile, '', MAX_VISITS, false)) {
+            if (!keep.has(item.url)) {
+              this.db.prepare('DELETE FROM live_visits WHERE profile=? AND base=?').run(profile, item.url);
+              this.db.prepare('DELETE FROM visits WHERE profile=? AND url=?').run(profile, item.url);
+            }
+          }
+          const put = this.db.prepare(`INSERT INTO visits VALUES (?,?,?,?) ON CONFLICT(profile,url)
+            DO UPDATE SET title=excluded.title,visited_at=excluded.visited_at
+            WHERE visits.title<>excluded.title OR visits.visited_at<>excluded.visited_at`);
+          for (const item of safe.history) put.run(profile, item.url, item.title, item.visitedAt);
+        } else {
+          this.db.prepare('DELETE FROM bookmarks WHERE profile=?').run(profile);
+          this.db.prepare('DELETE FROM folders WHERE profile=?').run(profile);
+          for (const item of safe.folders) this.putFolder(profile, item);
+          for (const item of safe.bookmarks) this.putBookmark(profile, item);
+        }
+        this.syncJournal(profile).save(point);
+      });
+    } };
+  }
 
   private snapshot(profile: string): Sections {
     return { bookmarks: this.bookmarks(profile), folders: this.folders(profile), history: this.history(profile, '', MAX_VISITS, false) };

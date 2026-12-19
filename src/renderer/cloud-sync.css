@@ -1,0 +1,105 @@
+.cloud-sync {
+  overflow-wrap: anywhere;
+}
+
+.sync-heading,
+.sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.sync-heading {
+  justify-content: space-between;
+  font-size: .92rem;
+}
+
+.sync-heading [role="status"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cloud-sync details,
+.cloud-sync fieldset {
+  border: var(--hairline);
+  background: var(--inset);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+
+.cloud-sync details > * + * {
+  margin-top: 10px;
+}
+
+.cloud-sync summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.cloud-sync legend {
+  padding-inline: 5px;
+  font-weight: 600;
+}
+
+.cloud-sync button,
+.cloud-sync input {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sync-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px;
+}
+
+.sync-options button[aria-pressed="true"] {
+  background: var(--inset);
+  font-weight: 650;
+}
+
+.sync-options button[aria-pressed="true"]::before {
+  content: "";
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.sync-options .check {
+  min-block-size: 32px;
+  cursor: pointer;
+}
+
+.sync-options input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.sync-preview {
+  padding: 0;
+  list-style: none;
+}
+
+.sync-preview li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: var(--hairline);
+}
+
+.sync-tabs {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+}
+
+.sync-tabs button.link-button {
+  text-align: start;
+}
