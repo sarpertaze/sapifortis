@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Inspection, Security } from "./security";
 import { ModelHub } from "./local-ai";
 import { BilgeulakSettings, Research } from "./ai";
-import { BookmarkTransfer, BrowserDataTransfer } from "./browser-transfer";
-import { CloudSync } from "./cloud-sync";
+import { BookmarkTransfer } from "./browser-transfer";
+import { DefaultPageZoom } from "./profile-archive";
 import { CredentialSettings } from "./credential-settings";
 import { WallpaperPicker } from "./wallpaper";
 import { WidgetArrangement } from "./home";
@@ -48,10 +48,7 @@ export function Settings({
   const privateNotice = <p className="notice">{t("The requested panel is unavailable in a private window.")}</p>;
   const categories: SettingsCategory[] = [
   { ...settingsSections.profiles,
-    content: state.privateMode ? privateNotice : <>{profiles}
-      {!state.guestMode && state.profileId && <CloudSync key={state.profileId} profileId={state.profileId} profile={currentProfile} open={open} />}
-      <BrowserDataTransfer key={state.profileId ?? "initial"} profile={currentProfile} />
-    </> },
+    content: state.privateMode ? privateNotice : profiles },
   { ...settingsSections.search,
     content: <section className="settings-card" aria-labelledby="browser-preferences-heading">
       <h2 id="browser-preferences-heading">{t("Browser preferences")}</h2>
@@ -75,6 +72,7 @@ export function Settings({
     </section> },
   { ...settingsSections.appearance,
     content: <>
+    {!state.privateMode&&!state.guestMode&&state.profileId&&<DefaultPageZoom key={state.profileId} profile={state.profileId}/>}
     <Disclosure className="settings-card" sectionId="appearance-settings" title={t("Theme")}>
       <div className="form-row theme-options" role="group" aria-label={t("Theme")}>
         {Object.entries(themeLabels).map(([id, label]) => <button type="button" key={id} data-choice={id}

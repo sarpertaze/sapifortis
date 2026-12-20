@@ -95,8 +95,7 @@ async function start() {
     filterRulesPath: path.join(assets, 'reproducibility', 'sapifortis-network.reference.txt'),
     credentialLocale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
     credentialConsent: createPasswordConsent(native),
-    syncHost: {
-      archive:{
+    profileHost: {
         preferences:profile=>preferences.read(profile),
         sessions:profile=>platform.profileSessions(profile),
         restoreSessions:(profile,rows,apply)=>platform.restoreSessions(profile,rows,apply),
@@ -115,26 +114,9 @@ async function start() {
             setDialogLocale(owner.window,prefs.locale??'en-US');
             notify(contents,'prefs.state',prefs);
           }
-        }
-      },
-      tabs: profile => platform.syncTabs(profile),
-      zoom: profile => platform.zoomRows(profile),
-      setZoom: (profile, previous, rows) => platform.setZoomRows(profile, previous, rows),
-      theme: async profile => (await preferences.read(profile)).theme,
-      async setTheme(profile, old, theme, guard) {
-        const prefs = await preferences.update(profile, {theme}, false, current => {
-          guard();
-          if (current.theme !== old) throw Error('changed');
-        });
-        for (const contents of webContents.getAllWebContents()) {
-          if (!platform.owns(contents)) continue;
-          const target = platform.context(contents);
-          if (!target.privateMode && target.profileId===profile) {
-            setWindowCaptionTheme(target.window,prefs.theme);
-            notify(contents,'prefs.state',prefs);
-          }
-        }
-      },
+        },
+      zoom:profile=>platform.zoomRows(profile),
+      setZoom:(profile,previous,rows)=>platform.setZoomRows(profile,previous,rows),
     },
     notify(profile: string, channel: string, value: unknown, windowId?: number) {
       if (channel === 'ai.delta' && windowId === undefined) return;
@@ -151,7 +133,7 @@ async function start() {
   let agent:AgentBridge;
   platform = createPlatform({
     onAgentBoundary: shell => {
-      if (platform.owns(shell)) services.syncBoundary(platform.context(shell).profileId);
+      if (platform.owns(shell)) services.profileBoundary(platform.context(shell).profileId);
       assistant?.boundary(shell);
       agent?.disable(shell);
       if (platform.owns(shell)) services.releaseLocalAi(platform.context(shell).window.id);
@@ -162,7 +144,6 @@ async function start() {
     watchCredentials: services.watchCredentials,
     extensionPreloadPath: path.join(__dirname, 'extension-context-menu.cjs'), shellUrl, notify, hiddenTestWindow,
     locale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
-    onLastProfileWindow: services.closingProfile,
     onVisit: visit => services.recordVisit(visit),
     async initializeProfile(profileId, sourceProfileId) {
       const language = (await preferences.read(sourceProfileId)).locale;
@@ -301,7 +282,7 @@ async function start() {
         return translation.remove(payload);
       default:
         if (action.startsWith('browser.') || action.startsWith('extensions.')) return platform.handle(sender, action, payload);
-        if (action.startsWith('credentials.') || action.startsWith('library.') || action.startsWith('sync.')) {
+        if (action.startsWith('credentials.') || action.startsWith('library.') || action==='profile.file') {
           return services.handle(context, action, payload, () => platform.context(sender));
         }
         return services.handle(context, action, payload);
@@ -322,7 +303,7 @@ async function start() {
     flushing = true;
     agent.disable();
     ipcMain.removeHandler('sapifortis:invoke');
-    void services.flushLocal().finally(() => {
+    void services.finishProfileWrites().finally(() => {
       quitting = true;
       assistant.dispose();
       translation.dispose();

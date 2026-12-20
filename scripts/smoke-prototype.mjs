@@ -165,12 +165,15 @@ async function smoke() {
   checks.push('actual runtime tuple, x64 trusted shell, fresh language choice and Google default');
   {
     const {profileId} = await invoke('browser.state');
-    const sync = await invoke('sync.status', {profile:profileId});
-    assert.equal(sync.phase,'off');
-    assert.deepEqual(sync.selected,['bookmarks']);
-    assert.deepEqual(sync.available,['bookmarks','history','passwords','addresses','tabs','appearance']);
-    await assert.rejects(invoke('sync.status',{profile:profileId+'-foreign'}));
-    checks.push('manual sync trusted bridge, opt-in defaults and profile boundary');
+    const status = await invoke('profile.file', {profile:profileId, op:'status'});
+    assert.equal(status.error,undefined);
+    assert.equal(status.file,undefined);
+    assert.equal(status.trusted,false);
+    assert.equal((await invoke('profile.file',{profile:profileId,op:'upload'})).error,'missing');
+    assert.equal((await invoke('profile.file',{profile:profileId,op:'web'})).error,'missing');
+    assert.equal((await invoke('profile.file',{profile:profileId+'-foreign',op:'status'})).error,'restricted');
+    await assert.rejects(invoke('sync.status',{profile:profileId}));
+    checks.push('profile archive defaults, manual Drive actions, retired sync API and profile boundary');
   }
   if (integrated) return { bilgeulak: await checkIntegrated(invoke) };
   if (!headless) {

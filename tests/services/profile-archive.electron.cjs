@@ -5,7 +5,7 @@ if(!process.versions.electron){
   const temp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'sapifortis-archive-'));
   try{
     require('esbuild').buildSync({stdin:{resolveDir:root,loader:'ts',contents:
-      ['manual-sync','profile-drive','data-store','credentials','profile-7z','sync-crypto','sync-web-file'].map(m=>"export * from './src/main/services/"+m+"'").concat("export * from './src/renderer/archive-copy'").join(';\n')},
+      ['profile-archive','profile-drive','data-store','credentials','profile-7z','sync-crypto'].map(m=>"export * from './src/main/services/"+m+"'").concat("export * from './src/renderer/archive-copy'").join(';\n')},
       bundle:true,platform:'node',external:['electron'],outfile:path.join(temp,'app.cjs')});
     const r=require('node:child_process').spawnSync(path.join(root,'.cache/electron',require('../../engine-lock.json').electron,'electron.exe'),
       [__filename,temp,'--user-data-dir='+path.join(temp,'electron')],{windowsHide:true,stdio:'inherit',timeout:220000});
@@ -13,11 +13,11 @@ if(!process.versions.electron){
     process.exitCode=r.status??1;
   }finally{fs.rmSync(temp,{force:true,recursive:true,maxRetries:4});}
 }else{
-  const {app,dialog}=require('electron');
+  const {app,dialog,shell}=require('electron');
   app.disableHardwareAcceleration();
   app.whenReady().then(async()=>{
     const temp=fs.realpathSync.native(process.argv[2]);
-    const {ManualSync,BrowserDataStore,CredentialService,encodeArchive,decodeArchive,createKey,vaultId,seal,pack}=require(path.join(temp,'app.cjs'));
+    const {ProfileArchive,BrowserDataStore,CredentialService,encodeArchive,decodeArchive,portableImage,readArchive}=require(path.join(temp,'app.cjs'));
     const {archiveLabel,archiveCopy,findDriveRoots}=require(path.join(temp,'app.cjs'));
     const locales=['en-US','tr','sv','de','fr','es','pt-BR','ru','ar','zh-CN'];
     for(const [key,translations] of Object.entries(archiveCopy)){
@@ -51,152 +51,141 @@ if(!process.versions.electron){
       const damaged=Buffer.from(bytes);damaged[42]^=3;await assert.rejects(decodeArchive(temp,damaged,password));
     }
     console.log('PASS 7z bounds, punctuation, Unicode, emoji rejection, wrong password, tampering');
-    const key=createKey(),id=vaultId(key),prefix='sf1-'+id+'-'+require('node:crypto').randomUUID()+'-';
-    const marker=prefix+'vault.bin';
-    const sealed=seal(key,JSON.stringify(['sapifortis',1,'googleWeb','folder-v1',marker]),{revision:1,data:{vault:id}});
-    fs.writeFileSync(path.join(temp,'fixture.sapisync'),pack(key,new Map([[marker,sealed]])));
-    fs.writeFileSync(path.join(temp,'fixture.sapikey'),JSON.stringify({format:'sapifortis-key-v1',key}));
-    const result=require('node:child_process').spawnSync(path.join(process.env.ProgramFiles,'7-Zip','7z.exe'),
-      ['a','-t7z','-mhe=on','-p','-sccUTF-8','old.7z','fixture.sapisync','fixture.sapikey'],{cwd:temp,input:pass+'\n'+pass+'\n',windowsHide:true});
-    assert.equal(result.status,0);
-    assert.equal((await decodeArchive(temp,fs.readFileSync(path.join(temp,'old.7z')),pass,true)).device,'1.2.3');
-    console.log('PASS read original paired .7z fixture');
+    assert.deepEqual(portableImage({...sample,parts:{zoom:[{id:'x'}],tabs:[{id:'t',value:{tabs:[{zoom:130,url:'x'}]}}],
+      settings:[{id:'preferences',value:{shellZoom:120,theme:'midnight'}}]}}).parts,
+      {tabs:[{id:'t',value:{tabs:[{url:'x'}]}}],settings:[{id:'preferences',value:{theme:'midnight'}}]});
+    let probes=0;
+    const reveals=[];
+    shell.showItemInFolder=file=>reveals.push(file);
     const profile='pilot';
-    function peer(name){
+    function peer(name,roots=driveRoots){
       const local=path.join(temp,name);
       const data=new BrowserDataStore(local),credentials=new CredentialService(local,data,()=>{});
-      let zoom=120,theme='midnight';
-      const rows=()=>[{id:'a'.repeat(64),value:{level:zoom}}];
-      const owner={window:{id:name==='a'?1:2,isDestroyed:()=>false},session:{},privateMode:false,profileId:profile};
-      const m=new ManualSync(data,credentials,{dataRoot:local,notify:()=>{},credentialConsent:async()=>false,
-        syncHost:{theme:async()=>theme,setTheme:async()=>{},tabs:()=>[],zoom:rows,setZoom:(_,old,fresh)=>{assert.deepEqual(old,rows());zoom=fresh[0].value.level;},
-          archive:{driveRoots,preferences:async()=>({theme}),update:async(_,p)=>{theme=p.theme;},sessions:()=>[],restoreSessions:()=>{},inventory:()=>[]}}});
-      m.start(profile);
-      return {m,owner,rows,change:n=>zoom=n,call:(op,args={})=>m.archive(owner,{profile,op,...args},()=>owner),
-        close:()=>{m.dispose();data.close();credentials.dispose();},data};
+      const prefs={theme:name==='a'?'midnight':'matrix',shellZoom:name==='a'?125:90};
+      const owner={profileId:profile,window:{id:1,isDestroyed:()=>false},privateMode:false,session:{}};
+      const m=new ProfileArchive(local,data,{
+        driveRoots:()=>{probes++;return roots();},preferences:async()=>({...prefs}),
+        update:async(_,values)=>{assert.equal(values.shellZoom,undefined);Object.assign(prefs,values);},
+        sessions:()=>[{id:'s',value:{tabs:[{url:'https://fixture.invalid/',zoom:125}]}}],
+        restoreSessions:(_,rows)=>{assert.equal(rows[0].value.tabs[0].zoom,undefined);},
+        inventory:()=>[],zoom:()=>{throw Error('zoom must stay local');},setZoom:()=>{throw Error('zoom must stay local');}
+      },credentials,()=>{});
+      return {prefs,data,owner,call:(op,extra={})=>m.handle(owner,{profile,op,...extra},()=>owner,async()=>{throw Error('consent');}),
+        close:()=>{m.dispose();credentials.dispose();data.close();}};
     }
-    const a=peer('a'),b=peer('b');
-    const parts=['settings','zoom','history','bookmarks','notes','tabs','extensions'];
+    const config={password:pass,repeat:pass,remember:true};
+    let a=peer('a');
+    assert.equal((await a.call('web')).error,'missing');
+    assert.deepEqual(reveals,[]);
     a.data.addBookmark(profile,{url:'https://fixture.invalid/a',title:'Synthetic'});
-    const config={parts,password:pass,repeat:pass,trust:true};
-    assert.equal((await a.call('save',{...config,repeat:'Another1!'})).error,'length');
-    assert.equal((await a.call('save',{...config,parts:['passwords']})).error,'consent');
-    const saved=await a.call('save',config);
-    assert.equal(saved.done,'saved',saved.error);assert.equal(saved.trusted,true);
-    selected=path.join(dir,fs.readdirSync(dir)[0]);
-    const original=fs.readFileSync(selected);
-    assert.ok(!original.includes('fixture.invalid'));
-    assert.equal((await b.call('restore',{parts,password:'Wrong123!'})).error,'invalid');
-    assert.equal((await b.call('link',{password:'Wrong123!'})).error,'invalid');
-    assert.equal((await b.call('link',{password:pass})).file,selected);
+    assert.equal((await a.call('create',{...config,passwords:true})).error,'consent');
+    assert.equal((await a.call('create',{...config,repeat:'Wrong123!'})).error,'length');
+    const created=await a.call('create',config);
+    assert.equal(created.done,'created',created.error);
+    assert.equal((await a.call('create',config)).error,'exists');
+    const before=fs.readFileSync(created.file);
+    const image=await decodeArchive(temp,before,pass);
+    assert.ok(!('zoom' in image.parts));
+    assert.ok(!JSON.stringify(image.parts).toLowerCase().includes('zoom'));
+    assert.equal(image.parts.bookmarks.length,1);
+    assert.equal(probes,0);
+    a.close();a=peer('a');
+    assert.equal((await a.call('status')).trusted,true);
+    a.data.addBookmark(profile,{url:'https://fixture.invalid/b',title:'Another'});
+    assert.equal((await a.call('update')).done,'updated');
+    assert.equal(probes,0);
+    const saved=fs.readFileSync(created.file);
+    assert.notDeepEqual(saved,before);
+    assert.equal(fs.readdirSync(path.dirname(created.file)).length,1);
+    const web=await a.call('web',{file:'arbitrary.7z',url:'https://fixture.invalid/',select:true});
+    assert.equal(web.done,'webReady');
+    assert.deepEqual(reveals,[created.file]);
+    assert.equal(probes,0);
+    assert.deepEqual(fs.readFileSync(created.file),saved);
+    fs.writeFileSync(created.file,before);
+    assert.equal((await a.call('web')).error,'changed');
+    fs.writeFileSync(created.file,saved);
+    a.owner.privateMode=true;
+    assert.equal((await a.call('web')).error,'restricted');
+    a.owner.privateMode=false;
+    assert.deepEqual(reveals,[created.file]);
+    console.log('PASS manual Drive web reveals only a verified local archive without desktop access');
+    // Reproduce Drive for desktop's zero-link metadata in a disposable directory.
+    let upload;
+    if(process.platform==='win32'){
+      const io=require('node:fs/promises');
+      const {lstat,open}=io;
+      const virtual=file=>typeof file==='string'&&file.startsWith(drive+path.sep);
+      let links=0;
+      io.lstat=async(file,...args)=>{
+        const stat=await lstat(file,...args);
+        if(virtual(file))stat.nlink=links;
+        return stat;
+      };
+      io.open=async(file,...args)=>{
+        const handle=await open(file,...args);
+        if(virtual(file)){
+          const original=handle.stat.bind(handle);
+          handle.stat=async(...params)=>Object.assign(await original(...params),{nlink:links});
+        }
+        return handle;
+      };
+      try{
+        upload=await a.call('upload');
+        assert.equal(upload.done,'uploaded',upload.error);
+        await assert.rejects(readArchive(upload.drive),/invalid/);
+        assert.deepEqual(await readArchive(upload.drive,'drive'),saved);
+        links=2;
+        await assert.rejects(readArchive(upload.drive,'drive'),/invalid/);
+        assert.equal((await a.call('upload')).error,'transferInvalid');
+        console.log('PASS zero links only on virtual Drive, multiple links rejected, no false password error');
+      }finally{io.lstat=lstat;io.open=open;}
+    }else upload=await a.call('upload');
+    assert.equal(upload.done,'uploaded',upload.error);
+    assert.deepEqual(fs.readFileSync(upload.drive),saved);
+    assert.equal(path.basename(upload.drive),'Sapifortis-Profil.7z');
+    assert.equal(path.basename(path.dirname(upload.drive)),'Sapifortis Yedekleri');
+    console.log('PASS single local archive, restart, manual update/upload, three zoom exclusions');
+    const b=peer('b',async()=>[]);
+    assert.equal((await b.call('download')).prompt,'selectDrive');
+    selected=drive;
+    assert.equal((await b.call('download',{select:true})).prompt,'password');
+    assert.equal((await b.call('download',{password:'Wrong123!'})).error,'invalid');
+    const pending=await b.call('download',config);
+    assert.equal(pending.prompt,'restore',pending.error);
     assert.equal(b.data.bookmarks(profile).length,0);
-    assert.equal((await a.call('save',config)).error,'exists');
-    assert.deepEqual(fs.readFileSync(selected),original);
-    b.change(140);
-    const preview=async(op='restore')=>b.call(op,{parts,password:pass});
-    const apply=(s,more={})=>b.call('apply',{token:s.preview.token,password:pass,...more});
-    const old=await preview();assert.ok(old.preview,old.error);
-    b.change(160);assert.equal((await apply(old)).error,'changed');
-    const restored=await apply(await preview());
-    assert.equal(restored.done,'applied',restored.error);
-    assert.equal(b.rows()[0].value.level,120);
-    assert.equal(b.data.bookmarks(profile).length,1);
-    b.change(150);
-    assert.deepEqual(fs.readFileSync(selected),original);
-    const merge=await preview('sync');
-    assert.equal(merge.preview.items.find(i=>i.part==='zoom').conflicts,1);
-    assert.equal((await apply(merge)).error,'conflict');
-    assert.equal((await apply(merge,{choice:'remote'})).done,'applied');
-    assert.equal(b.rows()[0].value.level,120);
-    const merged=fs.readFileSync(selected);
-    assert.notDeepEqual(merged,original);
-    assert.equal(fs.readdirSync(dir).length,1);
-    assert.equal((await a.call('update',{parts,reuse:true})).error,'stale');
-    assert.deepEqual(fs.readFileSync(selected),merged);
-    const count=fs.readdirSync(dir).length;
-    a.change(165);await a.m.checkpoint(profile);
-    const local=await a.call('status');
-    assert.ok(!local.error&&local.versions.length>=2);
-    await a.m.checkpoint(profile);
-    assert.deepEqual((await a.call('status')).versions,local.versions);
-    assert.equal(fs.readdirSync(dir).length,count);
-    assert.equal((await a.call('interval',{minutes:0})).auto,0);
-    a.change(177);await a.m.checkpoint(profile);
-    assert.deepEqual((await a.call('status')).versions,local.versions);
-    a.owner.privateMode=true;await assert.rejects(a.call('status'),/changed/);
-    a.owner.privateMode=false;assert.equal((await a.call('forget')).trusted,false);
-    assert.deepEqual(fs.readFileSync(selected),merged);
-    const next='Next!234';
-    const change={password:pass,next,repeat:next,trust:true};
-    assert.equal((await b.call('change',{...change,password:'Wrong123!'})).error,'invalid');
-    assert.deepEqual(fs.readFileSync(selected),merged);
-    assert.equal((await b.call('change',change)).done,'changedPassword');
-    const changed=fs.readFileSync(selected);
-    await assert.rejects(decodeArchive(temp,changed,pass));
-    assert.deepEqual(await decodeArchive(temp,changed,next),await decodeArchive(temp,merged,pass));
-    b.change(135);
-    assert.equal((await b.call('update',{parts:['zoom'],reuse:true})).done,'saved');
-    assert.equal(fs.readdirSync(dir).length,1);
-    const updated=await decodeArchive(temp,fs.readFileSync(selected),next);
-    assert.equal(updated.parts.zoom[0].value.level,135);
-    assert.equal(updated.parts.bookmarks.length,1);
-    console.log('PASS linked file, stale writer, rotation, selective update, single file');
-    const cancelled=await a.call('drive');
-    await a.call('cancel');
-    assert.equal((await a.call('save',{...config,drive:cancelled.drive.token})).error,'changed');
-    const plan=await a.call('drive');
-    assert.equal(plan.drive.exists,false);
-    assert.equal(fs.readdirSync(drive).length,0);
-    assert.equal((await a.call('save',{...config,drive:plan.drive.token})).done,'saved');
-    const dest=path.join(drive,'Sapifortis Yedekleri','Sapifortis-Profil.7z');
-    const first=fs.readFileSync(dest);
-    const again=await b.call('drive');
-    assert.equal(again.drive.exists,true);
-    assert.equal((await b.call('link',{password:pass,drive:again.drive.token})).file,dest);
-    assert.deepEqual(fs.readFileSync(dest),first);
-    a.change(170);
-    assert.equal((await a.call('update',{parts,reuse:true})).done,'saved');
-    assert.notDeepEqual(fs.readFileSync(dest),first);
-    assert.deepEqual(fs.readdirSync(path.dirname(dest)),[path.basename(dest)]);
-    assert.equal((await b.call('update',{parts,password:pass})).error,'stale');
-    console.log('PASS Drive detection, creation, relink and same-file update');
-    const names=new Set(fs.readdirSync(dir));
-    const pdfTarget=path.join(dir,'pdf.7z');
-    dialog.showSaveDialog=async()=>({filePath:pdfTarget});
-    selected=path.join(temp,'example.pdf');
-    const pdf=Buffer.from('%PDF-1.7\n% test data\n%%EOF');
-    fs.writeFileSync(selected,pdf);
-    const pdfSave=await a.call('save',{...config,parts:['pdf'],trust:false});
-    assert.equal(pdfSave.done,'saved',pdfSave.error);
-    selected=path.join(dir,fs.readdirSync(dir).find(f=>!names.has(f)));
-    const pdfPreview=await b.call('restore',{parts:['pdf'],password:pass,other:true});
-    assert.ok(pdfPreview.preview,pdfPreview.error);
-    const pdfRestore=await apply(pdfPreview);
-    assert.equal(pdfRestore.pdfSaved,true,pdfRestore.error);
-    const target=path.join(temp,'b','ProfileArchives');
-    const files=fs.readdirSync(target,{recursive:true}).filter(f=>f.endsWith('.pdf'));
-    assert.equal(files.length,1);
-    assert.deepEqual(fs.readFileSync(path.join(target,files[0])),pdf);
-    console.log('PASS explicitly selected PDF restored byte for byte');
-    const persistent=peer('persist');
-    selected=dest;
-    assert.equal((await persistent.call('link',{password:pass,trust:true})).file,dest);
-    persistent.close();
-    const reopened=peer('persist');
-    assert.equal((await reopened.call('status')).file,dest);
-    assert.equal((await reopened.call('status')).trusted,true);
-    const before=fs.readFileSync(dest);
-    reopened.change(150);
-    await reopened.m.checkpoint(profile);
-    assert.deepEqual(fs.readFileSync(dest),before);
-    assert.equal((await reopened.call('update',{parts:['zoom'],reuse:true})).done,'saved');
-    assert.notDeepEqual(fs.readFileSync(dest),before);
-    fs.renameSync(dest,dest+'.unavailable');
-    assert.equal((await reopened.call('update',{parts:['zoom'],reuse:true})).error,'storage');
-    assert.equal(fs.existsSync(dest),false);
-    reopened.close();
-    console.log('PASS restart, remembered file, manual-only Drive writes and missing destination');
-    a.close();b.close();console.log('PASS DPAPI, explicit save, preview, rollback copy, restore, merge conflicts, local only, private mode');
+    const restored=await b.call('download',{...config,token:pending.token});
+    assert.equal(restored.done,'restored',restored.error);
+    assert.equal(b.data.bookmarks(profile).length,2);
+    assert.equal(b.prefs.shellZoom,90);
+    assert.equal(b.prefs.theme,'midnight');
+    assert.deepEqual(fs.readFileSync(upload.drive),saved);
+    assert.equal((await a.call('update')).done,'updated');
+    assert.deepEqual(fs.readFileSync(upload.drive),saved);
+    assert.equal((await a.call('upload')).done,'uploaded');
+    const newest=fs.readFileSync(upload.drive);
+    const conflict=await b.call('upload');
+    assert.equal(conflict.prompt,'overwrite');
+    assert.deepEqual(fs.readFileSync(upload.drive),newest);
+    await b.call('cancel');
+    const request=await b.call('delete',{file:upload.drive});
+    assert.equal(request.prompt,'delete');
+    assert.equal(request.target,restored.file);
+    assert.ok(fs.existsSync(restored.file));
+    await b.call('cancel');
+    assert.equal((await b.call('delete',{token:request.token})).error,'changed');
+    const verified=await b.call('delete');
+    assert.equal((await b.call('delete',{token:verified.token,file:upload.drive})).done,'deleted');
+    assert.equal(fs.existsSync(restored.file),false);
+    assert.equal(b.data.bookmarks(profile).length,2);
+    assert.deepEqual(fs.readFileSync(upload.drive),newest);
+    assert.equal((await b.call('update')).error,'missing');
+    b.owner.privateMode=true;
+    assert.equal((await b.call('status')).error,'restricted');
+    b.owner.privateMode=false;
+    assert.equal((await b.call('sync')).error,'invalid');
+    console.log('PASS Drive fallback, restore, local zoom unchanged, conflict, delete confirmation, Drive and profile preserved');
+    a.close();b.close();
     app.quit();
   }).catch(e=>{console.error(e);app.exit(1);});
 }

@@ -6,7 +6,7 @@ import type { Settings } from '../../shared/bilgeulak';
 import { AiService } from './ai.js';
 import { BrowserDataStore } from './data-store.js';
 import { CredentialService } from './credentials.js';
-import { ManualSync, type SyncHost } from './manual-sync';
+import { ProfileArchive, type ArchiveHost } from './profile-archive';
 import { DownloadService, type ServiceContext } from './downloads.js';
 import { ExtensionLibrary } from './extension-library.js';
 import { Library } from './library.js';
@@ -15,7 +15,7 @@ import { ResearchWorkspaceService } from './research-workspace.js';
 import type { ResearchBrowserSnapshot } from '../../shared/research-workspace';
 
 export type ServicesOptions = {
-  syncHost?: SyncHost;
+  profileHost?: ArchiveHost;
   dataRoot: string;
   assetRoot: string;
   filterRulesPath?: string;
@@ -29,7 +29,7 @@ export function createServices(options: ServicesOptions) {
   const downloads = new DownloadService(options.dataRoot, options.notify, data);
   const library = new Library(data);
   const credentials = new CredentialService(options.dataRoot, data, options.notify, options.credentialLocale, options.credentialConsent);
-  const manual = new ManualSync(data,credentials,options);
+  const archives = options.profileHost && new ProfileArchive(options.dataRoot,data,options.profileHost,credentials,options.notify);
   const extensionLibrary = new ExtensionLibrary(data);
   const research = new ResearchService(data);
   const ai = new AiService(options.dataRoot, options.assetRoot, data, options.notify);
@@ -38,9 +38,8 @@ export function createServices(options: ServicesOptions) {
   const privacy = createPrivacyShield({ nativeRoot: options.assetRoot, rulesFile: options.filterRulesPath, dataRoot: options.dataRoot });
   let closed = false;
   return {
-    flushLocal: () => manual.flush(),
-    closingProfile: manual.closing.bind(manual),
-    syncBoundary: (profile:string) => manual.boundary(profile),
+    finishProfileWrites: async () => archives?.finish(),
+    profileBoundary: (profile:string) => archives?.clear(profile),
     releaseLocalAi: (windowId: number) => ai.releaseWindow(windowId),
     bilgeulakSettings(profile:string, value?:Settings) {
       if (closed) throw Error('Browser closed');
@@ -50,7 +49,6 @@ export function createServices(options: ServicesOptions) {
     },
     configureSession: (session: Session, owner: ServiceContext) => {
       downloads.configure(session, owner);
-      if (!owner.privateMode) manual.start(owner.profileId);
     },
     watchCredentials: credentials.watch.bind(credentials),
     recordVisit: (visit: Parameters<BrowserDataStore['recordVisit']>[0]) => {
@@ -70,8 +68,10 @@ export function createServices(options: ServicesOptions) {
       if (closed || owner.window.isDestroyed()) throw new Error('This browser context is closed.');
       const [service, command, extra] = action.split('.');
       if (!command || extra) throw new Error('Invalid service action.');
-      if (action==='sync.archive') return manual.archive(owner,input,context);
-      if (service === 'sync') return manual.handle(owner,command,input,context);
+      if (action==='profile.file' && archives) return archives.handle(owner,input,context,async()=>{
+        const locale=await options.credentialLocale?.(owner.profileId)??'en';
+        if(!await options.credentialConsent?.(owner,locale,'restore'))throw Error('consent');
+      });
       if (action === 'widgets.note') {
         if (owner.privateMode || input.profile !== owner.profileId) throw new Error('Profile unavailable');
         const text = data.setting<string>(owner.profileId, 'home-note') ?? '';
@@ -120,7 +120,7 @@ export function createServices(options: ServicesOptions) {
     dispose() {
       if (closed) return;
       closed = true;
-      manual.dispose();
+      archives?.dispose();
       ai.dispose();
       downloads.dispose();
       research.dispose();

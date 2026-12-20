@@ -1,2 +1,3 @@
 * text=auto
 assets/** -text
+models/bilgeulak-v1/*.json -text

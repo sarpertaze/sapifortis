@@ -8,7 +8,7 @@ import {inventory,json,pairFiles,project,testPairs,verify} from './package-bilge
 export async function stageIntegratedModel(){
   const selection=await json('training/bilgeulak/product-selection.json');
   const pins=(await json('training/bilgeulak/product-export.lock.json')).files;
-  const src=join(project,'.cache/bilgeulak-product/v1-15000');
+  const src=join(project,'models/bilgeulak-v1');
   const model=join(src,'Q4_K_M.gguf');
   await verify(model,selection);
   await verify(join(src,'protocol.json'),{sha256:pins['protocol.json']});
@@ -31,7 +31,7 @@ export async function stageIntegratedModel(){
   for(const [file,pin] of Object.entries(pairFiles(testPairs))){
     const dest=join(folder,'Translation',file);
     await mkdir(dirname(dest),{recursive:true});
-    const source=join(project,'.cache/bilgeulak-languages/Translation',file);
+    const source=join(project,'.cache/translation',file);
     await verify(source,pin);
     await copyFile(source,dest);
     await verify(dest,pin);

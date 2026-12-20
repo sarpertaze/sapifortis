@@ -8,10 +8,7 @@ export interface ModelImportProgress {
 }
 
 const actionNames = [
-  'sync.archive',
-  'sync.localSettings', 'sync.saveLocal', 'sync.restoreLocal', 'sync.showLocal',
-  'sync.status', 'sync.connect', 'sync.confirm', 'sync.cancel', 'sync.verify',
-  'sync.now', 'sync.disconnect', 'sync.select', 'sync.resolve', 'sync.recover',
+  'profile.file',
   'agent.control',
   'ai.models', 'ai.search', 'ai.import', 'ai.download', 'ai.remove', 'ai.select', 'ai.settings', 'ai.run', 'ai.stop',
   'ai.pickImage', 'ai.catalogAdd', 'ai.verify', 'ai.pause', 'ai.resume', 'ai.cancel', 'ai.unload',

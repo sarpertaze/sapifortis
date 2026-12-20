@@ -94,8 +94,10 @@ async function exercise() {
   await wait(() => el(".local-ai-picker"));
   el("summary").click();
   await wait(() => el(".local-history-row"));
-  window.confirm = () => true;
   click("Delete chat");
+  await wait(() => el('dialog.app-confirm[open] button[data-action="accept"]'));
+  check(chats.size === 1, "Chat deleted before confirmation");
+  el('dialog.app-confirm[open] button[data-action="accept"]').click();
   await wait(() => !chats.size && !el(".local-history-row"));
   renderChat("one", false);
   await wait(() => !el("textarea"));

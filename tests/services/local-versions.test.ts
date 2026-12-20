@@ -1,23 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { optionalSyncCopy, syncLabels, versionCopy, versionLocales } from '../../src/renderer/local-version-copy.js';
+import { archiveLabel,archiveCopy } from '../../src/renderer/archive-copy.js';
+import { profileActions,archiveParts } from '../../src/shared/profile-archive.js';
+import { isBridgeAction } from '../../src/shared/bridge.js';
 
-test('Local profile, zoom and manual sync labels cover all ten languages', () => {
-  assert.equal(new Set(['en-US',...versionLocales]).size,10);
-  const tokens=(s:string)=>(s.match(/\{\w+\}/g)??[]).sort();
-  for (const [copy,locales] of [[versionCopy,versionLocales],[optionalSyncCopy,versionLocales.slice(2)]] as const) {
-    for (const [key,labels] of Object.entries(copy)) {
-      assert.equal(labels.length,locales.length,key);
-      locales.forEach((locale,i)=>{
-        assert.ok(labels[i].trim(),key);
-        assert.deepEqual(tokens(labels[i]),tokens(key),locale+' '+key);
-        assert.equal(syncLabels(locale,()=> '')(key),labels[i]);
-      });
-    }
+test('Five profile file actions, ten languages and no legacy commands',()=>{
+  const locales=['en-US','tr','sv','de','fr','es','pt-BR','ru','ar','zh-CN'];
+  assert.deepEqual(profileActions,['create','update','delete','upload','download']);
+  for(const key of [...profileActions,...Object.keys(archiveCopy)]){
+    assert.equal(archiveCopy[key].length,10);
+    locales.forEach((locale,i)=>{
+      assert.ok(archiveCopy[key][i].trim());
+      assert.equal(archiveLabel(locale,key),archiveCopy[key][i]);
+    });
   }
-  for (const locale of ['en-US',...versionLocales]) {
-    const t=syncLabels(locale,key=>key);
-    assert.ok(t('Site zoom').trim());
-    assert.ok(t('Local profile file').trim());
-  }
+  assert.ok(!archiveParts.some(p=>String(p)==='zoom'));
+  assert.ok(isBridgeAction('profile.file'));
+  for(const name of ['status','connect','confirm','now','archive','saveLocal','recover','localSettings'])
+    assert.equal(isBridgeAction('sync.'+name),false);
 });

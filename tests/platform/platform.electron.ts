@@ -4,6 +4,7 @@ import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as wait } from 'node:timers/promises';
+import { appDialogs } from '../../src/main/platform/app-dialog';
 import { app, dialog, Menu, protocol, session, webContents, WebContentsView } from 'electron';
 import type { BaseWindow, Session, WebContents } from 'electron';
 import { devicePage } from '../../src/main/platform/device-test';
@@ -157,8 +158,8 @@ async function run() {
           await eventually(async () => (await row(id))?.running, Boolean, 'restored ChatGPT');
           assert.deepEqual((await row(id))?.debuggerGrants,[[site.origin,'control']]);
           let prompts = 0;
-          const originalDialog = dialog.showMessageBox;
-          dialog.showMessageBox = async () => { prompts++; return {response:0,checkboxChecked:false}; };
+          const originalDialog = appDialogs.showMessageBox;
+          appDialogs.showMessageBox = async () => { prompts++; return {response:0,checkboxChecked:false}; };
           try {
             await call('extensions.open',{id,surface:'sidebar'});
             const restoredPanel = await eventually(() => window.contentView.children.find((v): v is WebContentsView =>
@@ -179,7 +180,7 @@ async function run() {
             assert.equal(page()?.debugger.isAttached(),false);
             assert.deepEqual((await row(id))?.debuggerGrants,[]);
             console.log('ChatGPT restart, no second prompt and disable passed');
-          } finally { dialog.showMessageBox = originalDialog; }
+          } finally { appDialogs.showMessageBox = originalDialog; }
           return;
         }
         const picker = dialog.showOpenDialog;
@@ -188,14 +189,14 @@ async function run() {
           url: `https://chromewebstore.google.com/detail/chatgpt/${id}` }).finally(() => { dialog.showOpenDialog = picker; }) as ExtensionState;
         assert.equal(candidate.publisher, true);
         assert.equal(candidate.id, id);
-        const confirm = dialog.showMessageBox;
-        dialog.showMessageBox = async (_window: BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => ({
+        const confirm = appDialogs.showMessageBox;
+        appDialogs.showMessageBox = async (_window, options) => ({
           response: options?.title === 'Extension permissions' && options.detail?.includes('ID ' + id) ? 1 : 0,
           checkboxChecked: false,
         });
         try {
           await call('extensions.permission', { id, mode: 'all-sites', token: candidate.token });
-        } finally { dialog.showMessageBox = confirm; }
+        } finally { appDialogs.showMessageBox = confirm; }
         const panel = () => window.contentView.children.find((view): view is WebContentsView =>
           view instanceof WebContentsView && view.getVisible() &&
           view.webContents.getURL() === `chrome-extension://${id}/codex-work-sidepanel.html`);
@@ -222,7 +223,7 @@ async function run() {
             const run = (source: string) => visible!.webContents.executeJavaScript(source);
             const target = JSON.stringify({tabId: page()!.id});
             let consent = 0, prompts = 0, remember = true;
-            dialog.showMessageBox = async (_w: BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+            appDialogs.showMessageBox = async (_w, options) => {
               if (options?.title !== 'Extension debugger') return {response:0, checkboxChecked:false};
               assert.ok(options.checkboxLabel);
               assert.equal(options.checkboxChecked,false);
@@ -373,10 +374,10 @@ async function run() {
               if (process.env.SAPIFORTIS_PUBLIC_NAV_PROBE==='1') {
                 assert.ok(hiddenTestWindow);
                 for (const destination of ['https://www.google.com/','https://onedio.com/','https://en.wikipedia.org/wiki/Solar_System']) {
-                  const prior=dialog.showMessageBox;
+                  const prior=appDialogs.showMessageBox;
                   const origin=new URL(destination).origin;
                   const googleInput = process.env.SAPIFORTIS_GOOGLE_INPUT_PROBE === '1' && origin === 'https://www.google.com';
-                  dialog.showMessageBox=async (_win:BaseWindow|Electron.MessageBoxOptions,opts?:Electron.MessageBoxOptions)=>({
+                  appDialogs.showMessageBox=async (_win, opts)=>({
                     response:opts?.title==='Sapifortis Browser' && opts.detail?.endsWith('→ '+origin) ? 1 :
                       opts?.title==='Extension debugger' && opts.detail?.startsWith(origin+'\n') ? (googleInput ? 2 : 1) : 0,checkboxChecked:false});
                   const start=Date.now();
@@ -416,7 +417,7 @@ async function run() {
                     console.log('N09 sidebar',JSON.stringify({origin,final,moved,detached,read,elapsed:Date.now()-start,
                       consent:/consent|captcha|robot/i.test(page()!.getTitle())}));
                   } finally {
-                    dialog.showMessageBox=prior;
+                    appDialogs.showMessageBox=prior;
                     await goBackToOne();
                   }
                 }
@@ -443,7 +444,7 @@ async function run() {
               assert.deepEqual((await row(id))?.debuggerGrants,[[site.origin,'control']]);
               await detach();
               console.log('ChatGPT one-time, remembered read/control, tab switch and revocation passed');
-            } finally { dialog.showMessageBox = confirm; }
+            } finally { appDialogs.showMessageBox = confirm; }
           }
           assert.equal((await state()).activeId, before.activeId);
           assert.equal((await state()).url, before.url);
@@ -476,9 +477,9 @@ async function run() {
           await wait(400);
           const target = JSON.stringify({tabId:page()!.id});
           const run = (source: string)=> visible!.webContents.executeJavaScript(source);
-          const confirm=dialog.showMessageBox;
+          const confirm=appDialogs.showMessageBox;
           let promptCount=0;
-          dialog.showMessageBox=async (_w:BaseWindow | Electron.MessageBoxOptions, opts?:Electron.MessageBoxOptions)=>{
+          appDialogs.showMessageBox=async (_w, opts)=>{
             if(opts?.title==='Extension debugger' && opts.detail?.startsWith('https://mathopolis.com\n')){
               promptCount++;return {response:2,checkboxChecked:true};
             }
@@ -525,7 +526,7 @@ async function run() {
             assert.equal(promptCount,1);
             await call('extensions.forgetDebuggerSite',{id,origin:'https://mathopolis.com'});
             console.log('MATH second question changed, one consent, no answer submitted');
-          } finally {dialog.showMessageBox=confirm;}
+          } finally {appDialogs.showMessageBox=confirm;}
           await call('extensions.closeSidePanel');
         }
         await call('browser.isolate');
@@ -534,7 +535,7 @@ async function run() {
         return;
       }
       let debuggerConsent = 1;
-      dialog.showMessageBox = async (_window: BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => ({
+      appDialogs.showMessageBox = async (_window, options) => ({
         response: options?.title === 'Extension debugger' ? debuggerConsent : 1, checkboxChecked: false,
       });
       const targets = [
@@ -733,7 +734,7 @@ async function run() {
       await waitForPage('Fixture one');
       assert.equal(await eventually(mark, (marker) => marker === 'zip-enabled', 'enabled extension injects after restart'), 'zip-enabled');
       assert.equal(await content('document.body.dataset.oldMarker ?? "absent"'), 'absent');
-      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+      appDialogs.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
       await call('extensions.remove', { id: disabled });
       assert.equal(await row(disabled), undefined);
       console.log(JSON.stringify({ phase, versions: process.versions,
@@ -926,7 +927,7 @@ async function run() {
     let response = 1;
     // Replace only the fixture's picker/confirmation. The production code still loads Electron extensions.
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selection], bookmarks: [] });
-    dialog.showMessageBox = async () => ({ response, checkboxChecked: false });
+    appDialogs.showMessageBox = async () => ({ response, checkboxChecked: false });
     const base = { manifest_version: 3, name: 'Sapifortis Fixture Marker', version: '1.0.0',
       permissions: ['storage', 'tabs', 'contextMenus', 'sidePanel', 'nativeMessaging'], host_permissions: ['http://127.0.0.1/*'],
       commands: { 'fixture-command': { description: 'Record a user-selected extension command' } },

@@ -137,15 +137,9 @@ if (full) {
   assert.equal(manifest.product,pkg.productName);
   const main = extractFile(asar,'dist/main.cjs').toString('utf8');
   assert.ok(main.includes('com.sapifortis.browser'));
-  if (manifest.manualSync) {
-    assert.equal(manifest.manualSync,'folder-v1');
-    for (const needle of ['sync.status','sync.confirm','manual-sync.v1','folder-v1']) assert.ok(main.includes(needle),needle);
-    if (manifest.webFile) {
-      assert.equal(manifest.webFile,'SFW1');
-      for (const needle of ['SFW1','googleWeb','microsoftWeb','sync.verify','sapisync','verificationUnavailable']) assert.ok(main.includes(needle),needle);
-    }
-    assert.doesNotMatch(main,/com\.sapifortis\.syncpilot|Sapifortis Sync Pilot/i);
-  }
+  assert.equal(manifest.profileFile,'SFP1');
+  for(const needle of ['profile.file','SFP1','Sapifortis-Profil.7z','Sapifortis Yedekleri','webReady'])assert.ok(main.includes(needle),needle);
+  assert.doesNotMatch(main,/sync\.status|sync\.confirm|manual-sync\.v1|folder-v1|sapisync|sapikey|com\.sapifortis\.syncpilot|Sapifortis Sync Pilot/i);
 }
 if (pins) {
   const main = extractFile(asar,'dist/main.cjs').toString('utf8');

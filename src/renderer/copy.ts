@@ -1,7 +1,6 @@
 import { securityCopy } from "./security-copy";
 import { credentialCopy } from "./credential-copy";
 import { transferCopy } from "./browser-transfer-copy";
-import { syncCopy } from "./cloud-sync-copy";
 import { pdfCopy } from "./pdf-copy";
 import { performanceCopy } from "./performance-copy";
 import { panelCopy } from "./panel-copy";
@@ -97,7 +96,6 @@ export const supplemental = {
     ...securityCopy.tr,
     ...credentialCopy.tr,
     ...transferCopy.tr,
-    ...syncCopy.tr,
     ...pdfCopy.tr,
     ...performanceCopy.tr,
     ...panelCopy.tr,
@@ -494,7 +492,6 @@ export const supplemental = {
     ...securityCopy.sv,
     ...credentialCopy.sv,
     ...transferCopy.sv,
-    ...syncCopy.sv,
     ...pdfCopy.sv,
     ...performanceCopy.sv,
     ...panelCopy.sv,

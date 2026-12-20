@@ -11,27 +11,28 @@ Sapifortis keeps that sentence connected to its source. Compare a paper with its
 
 **[Download Sapifortis Browser 1.2.3 for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)** · [Release notes](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Build from source](docs/BUILD-WINDOWS.md)
 
-This build includes Bilgeulak v1.0, offline translation data and linked profile archives. The Windows installer is unsigned. If you have a previous download under this tag, check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
+This build includes Bilgeulak v1.0, offline translation data and encrypted profile backups. The Windows installer is unsigned. If you have a previous download under this tag, check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
 
 **Optional agent downloads** · [MCP executable](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/SapifortisMCP.exe) · [Codex plugin ZIP](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/sapifortis-codex-plugin-1.2.3-win-x64.zip) · [Setup guide](docs/agent/SETUP.md)
 
 ## Profile backups
 
-Install 64-bit 7-Zip in its standard Windows location. In Profiles choose **Create profile file**, **Link existing file** or **Find Google Drive folder**. Set an 8–38 character password without emoji. Keep it safe. Linking a file leaves the current profile intact.
+Install 64-bit 7-Zip in its standard Windows location. Open the profile menu and choose **Create profile file**. Enter an 8–38 character password twice. Punctuation is allowed. Emoji are excluded. Keep your password safe.
 
-**Update file** replaces selected categories in the linked archive. **Restore** imports selected data into the profile after preview. **Sync now** merges both copies manually and updates the same file. **Change password** leaves earlier copies protected by their previous password. The Drive desktop client handles uploads. [Turkish instructions](docs/SAPIFORTIS-SYNC-SETUP.tr.md)
+- **Update profile** saves the latest data to the same local `Sapifortis-Profil.7z` file. **Delete local file** asks for confirmation and keeps both the browser data and the Drive copy.
+- **Upload to Drive** copies the last saved archive to `Sapifortis Yedekleri` in Google Drive for desktop. Check the desktop client for upload progress.
+- **Web ↗** opens Google Drive in a new tab and selects the archive in File Explorer. Drag it into the intended Drive folder yourself. This option works without the desktop client.
+- **Restore from Drive** reads the desktop folder and asks for confirmation before replacing data. For a manual web upload, keep the same folder and filename to use this option later.
+
+Transfers are manual. Page, site, tab and interface zoom stay on the current device. Passwords and form data are separate opt-in categories and require Windows verification.
+
+[Turkish instructions](docs/SAPIFORTIS-SYNC-SETUP.tr.md) · [Archive format](docs/SAPIFORTIS-SYNC-PROTOCOL.en.md)
 
 ## Page controls
 
 Right-click an image to copy it, inspect its dimensions or save the original. If the image is also a link, open the **Link** submenu to work with the destination separately. Right-click selected text to search or send it to the offline translation panel. The menu follows the selected interface language, including the seven optional languages.
 
 Use **−** and **+** in the address bar to adjust page zoom from 50% to 250%. Click the percentage to return to 100%. The same setting is available from the browser menu, the page context menu and the keyboard. Each profile remembers the zoom for each web origin and each local HTML file across restarts. Private and guest windows do not save these choices.
-
-## Local profile history and manual sync
-
-In **Settings → Profiles → Devices and sync**, a linked profile can keep up to ten encrypted local versions. Changes are saved every five minutes by default and on exit. You can change the interval, turn it off, save immediately or preview a category before restoring it. Password snapshots reuse the last Windows-approved copy.
-
-To transfer zoom preferences, select **Site zoom** and review the changes on both updated PCs. Older zoom preferences become available as you revisit each site or local HTML file. Transfers start only when you request them. See the [Windows setup guide](docs/SAPIFORTIS-SYNC-SETUP.tr.md) and [sync format](docs/SAPIFORTIS-SYNC-PROTOCOL.en.md).
 
 ## From a question to a bibliography
 
@@ -118,7 +119,7 @@ $env:ELECTRON_SKIP_BINARY_DOWNLOAD = '1'
 npm.cmd ci
 npm.cmd run verify:engine
 npm.cmd run build:native
-npm.cmd run prepare:translation
+npm.cmd run prepare:translation -- en-fr fr-en en-es es-en
 pwsh -NoProfile -File training/bilgeulak/build-worker.ps1 -ProvisionHeaders
 pwsh -NoProfile -File tests/services/provision-llama.ps1
 npm.cmd run build

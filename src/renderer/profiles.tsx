@@ -3,6 +3,7 @@ import { profileColors, type ProfileColor } from "../shared/bridge";
 import type { BrowserProfile } from "./api";
 import { ErrorLine, errorText, Field, Icon, IconButton, useLocale } from "./ui";
 import "./profiles.css";
+import {archiveLabel} from "./archive-copy";
 import { ProfileArchivePanel } from "./profile-archive";
 
 type ProfileAction = (action: string, values: Record<string, unknown>) => Promise<void>;
@@ -19,11 +20,11 @@ export function ProfileAvatar({ profile }: { profile?: BrowserProfile }) {
   return <span className="profile-avatar" data-color={profile?.color ?? "blue"} aria-hidden="true">{initial}</span>;
 }
 
-export function Profiles({ profiles, activeId, action, quick = false, close, manage }: {
-  profiles: BrowserProfile[]; activeId?: string; action: ProfileAction; quick?: boolean;
+export function Profiles({ profiles, activeId, action, openUrl, quick = false, close, manage }: {
+  profiles: BrowserProfile[]; activeId?: string; action: ProfileAction; openUrl: (url:string)=>void; quick?: boolean;
   close?: () => void; manage?: () => void;
 }) {
-  const { t } = useLocale();
+  const { t,locale } = useLocale();
   const [editing, setEditing] = useState<{ id?: string; label: string; color: ProfileColor }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -86,9 +87,11 @@ export function Profiles({ profiles, activeId, action, quick = false, close, man
       <ProfileAvatar profile={active} />
       <div><strong dir="auto">{profileLabel(active, t)}</strong><span>{t("Current profile")}</span></div>
       {quick && <IconButton icon="close" label={t("Close")} onClick={close} />}
-      {!quick && active && <button type="button" disabled={pending} onClick={() => rename(active)}>{t("Edit profile")}</button>}
     </header>
-    {active && <ProfileArchivePanel key={active.id} profile={active.id} />}
+    {active && <ProfileArchivePanel key={active.id} profile={active.id} openUrl={openUrl} />}
+    <details className="profile-management">
+    <summary>{archiveLabel(locale,'profiles')}</summary>
+    {!quick && active && <button type="button" disabled={pending} onClick={() => rename(active)}>{t("Edit profile")}</button>}
     {!quick && <Field label={t("Profile at startup")}>
       <select value={startup} disabled={pending} onChange={(event) => { void run("startup", { id: event.currentTarget.value || null }); }}>
         <option value="">{t("Last used profile")}</option>
@@ -125,5 +128,6 @@ export function Profiles({ profiles, activeId, action, quick = false, close, man
       {manage && <button type="button" disabled={pending} onClick={manage}>{t("Profile settings")}</button>}
     </div>}
     <ErrorLine error={error ? t(error) : ""} />
+    </details>
   </div>;
 }

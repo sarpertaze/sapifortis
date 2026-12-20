@@ -59,7 +59,6 @@ interface Visit {
 
 export interface PlatformOptions {
   onAgentBoundary?(shell:WebContents):void;
-  onLastProfileWindow?(profile:string,tabs:{url:string;title:string}[]):void;
   dataRoot: string;
   preloadPath: string;
   dropPreloadPath?: string;
@@ -201,7 +200,6 @@ export function createPlatform(options: PlatformOptions) {
     agentWindowProfile: (id:number) => platform.agentWindowProfile(id),
     zoomRows: (profile:string) => platform.pageZoom.rows(profile),
     setZoomRows: platform.setZoomRows.bind(platform),
-    syncTabs: (profile:string) => platform.syncTabs(profile),
     profileSessions: (profile:string)=>platform.profileSessions(profile),
     restoreSessions: platform.restoreSessions.bind(platform),
     inventory: (profile:string)=>platform.inventory(profile),
@@ -656,19 +654,6 @@ class BrowserPlatform {
     if(changes.length){this.db.write([['workspaces',next],...changes]);this.workspaces=next;}
     this.recovery.importSaved(profile,incoming,true);
     for(const o of this.windows.values()) if(!o.closed&&!o.privateMode&&o.profileId===profile)this.update(o);
-  }
-
-  syncTabs(profile: string) {
-    return [...this.windows.values()].flatMap(owner => {
-      if (owner.closed || owner.privateMode || owner.guestMode || owner.switching || owner.profileId !== profile) return [];
-      return owner.tabs.flatMap(tab => {
-        const target = httpUrl(tab.url);
-        if (!target || tab.isolated || tab.extensionId || tab.parked || ['localhost','127.0.0.1','[::1]'].includes(target.hostname)) return [];
-        target.search = '';
-        target.hash = '';
-        return [{url:target.href, title: httpUrl(tab.title) ? target.href : tab.title.slice(0,512)}];
-      });
-    });
   }
 
   agentPage(sender:WebContents) {
@@ -1620,9 +1605,6 @@ class BrowserPlatform {
 
   private closeOwner(owner: BrowserOwner) {
     if (owner.closed) return;
-    if (!this.disposed && !owner.privateMode && !owner.guestMode &&
-        ![...this.windows.values()].some(w=>w!==owner && !w.closed && w.profileId===owner.profileId))
-      this.options.onLastProfileWindow?.(owner.profileId,this.syncTabs(owner.profileId));
     owner.closed = true;
     clearTimeout(owner.miniTimer);
     this.endMini(owner);
@@ -2764,9 +2746,6 @@ class BrowserPlatform {
     const requiredSession = session.fromPartition(`persist:sapifortis-${next.profileId}`);
     this.persist(owner);
     this.recovery.record(owner, 'workspace');
-    if (owner.profileId!==next.profileId && !owner.privateMode &&
-        ![...this.windows.values()].some(w=>w!==owner && !w.closed && w.profileId===owner.profileId))
-      this.options.onLastProfileWindow?.(owner.profileId,this.syncTabs(owner.profileId));
     owner.switching = true;
     this.options.onAgentBoundary?.(owner.shell.webContents);
     this.leavePageFullscreen(owner);

@@ -448,7 +448,7 @@ function App() {
   const title = themeLabels[theme];
   const currentProfile = state.profiles?.find(({ id }) => id === state.profileId);
   const currentProfileLabel = profileLabel(currentProfile, t);
-  const profiles = !state.privateMode && <Profiles profiles={state.profiles ?? []} activeId={state.profileId} action={browser} />;
+  const profiles = !state.privateMode && <Profiles openUrl={openUrl} profiles={state.profiles ?? []} activeId={state.profileId} action={browser} />;
   const selectTab = async (id:string) => { if (await setPanel(null)) act("browser.select", { id }); };
   const tabsPanel = <TabList key={privacyKey} state={state} select={selectTab}
     close={(id) => act("browser.close", { id })} context={async (id) => { if (await setPanel(null)) setTabMenu(id); }} />;
@@ -527,7 +527,7 @@ function App() {
               fullPage={(view) => { setHistoryView(view); setHistoryFull(true); }} />
           </div>}
           {profileQuick && <div className="history-quick-layer">
-            <Profiles quick profiles={state.profiles ?? []} activeId={state.profileId} action={browser} close={closePanel}
+            <Profiles quick openUrl={openUrl} profiles={state.profiles ?? []} activeId={state.profileId} action={browser} close={closePanel}
               manage={() => openPanel("settings")} />
           </div>}
         </div>

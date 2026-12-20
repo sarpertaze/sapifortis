@@ -218,10 +218,11 @@ try {
 
   await check('Profile archive password and manual transfer controls', async () => {
     await click('.profile-toolbar');
-    await click('.profiles-quick .profile-backup button','Link existing file');
-    await when('link password', 'document.querySelectorAll(".profiles-quick .profile-backup input[type=password]").length===1');
-    await click('.profiles-quick .profile-backup button','Cancel');
-    await when('Drive destination offered', 'document.querySelector(".profiles-quick .profile-backup").innerText.includes("Find Google Drive folder")');
+    await when('five direct actions', 'document.querySelectorAll(".profiles-quick [data-profile-action]").length===5');
+    assert.deepEqual(await ui('[...document.querySelectorAll(".profiles-quick [data-profile-action]")].map(b=>b.dataset.profileAction)'),['create','update','delete','upload','download']);
+    assert.equal(await ui('!!document.querySelector(".cloud-sync,.local-versions,.profile-backup select")'),false);
+    const driveWeb='.profiles-quick .drive-methods [data-drive-web]';
+    assert.equal(await ui(`document.querySelector('${driveWeb}').disabled`),true);
     await click('.profiles-quick .profile-backup button','Create profile file');
     const scope='.profiles-quick .profile-backup ';
     const inputs=scope+'input[type=password]';
@@ -232,13 +233,26 @@ try {
         input.dispatchEvent(new Event('input',{bubbles:true}));
       })`);
       await delay(80);
-      assert.equal(await ui(`!document.querySelector('${scope}button.primary').disabled`),valid,String(n));
+      assert.equal(await ui(`!document.querySelector('${scope}form button.primary').disabled`),valid,String(n));
     }
-    await click(scope+'button','Cancel');
-    await click(scope+'button','Restore');
-    await when('archive unlock', 'document.querySelectorAll(".profiles-quick .profile-backup input[type=password]").length===1');
-    await click(scope+'button','Cancel');
-    assert.equal(await ui(`document.querySelector('${scope}fieldset').scrollWidth<=document.querySelector('${scope}fieldset').clientWidth+2`),true);
+    await ui(`[...document.querySelectorAll('${inputs}')].forEach(input=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Fixture!123');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })`);
+    await click(scope+'form label:last-child input[type=checkbox]');
+    await click(scope+'form button.primary');
+    await when('local file created', 'document.querySelector(".profiles-quick .profile-backup [role=status]")?.textContent.includes("Profile file created")');
+    assert.equal(await ui(`document.querySelector('${driveWeb}').disabled`),false);
+    assert.match(await ui(`document.querySelector('${driveWeb}').title`),/Drag it into Drive/);
+    await click(scope+'[data-profile-action=update]');
+    await when('saved without password dialog', 'document.querySelector(".profiles-quick .profile-backup [role=status]")?.textContent.includes("Local file updated")');
+    await click(scope+'[data-profile-action=delete]');
+    await click(scope+'form button','Cancel');
+    await click(scope+'[data-profile-action=delete]');
+    await click(scope+'form .remove-file');
+    await when('confirmed removal', 'document.querySelector(".profiles-quick .profile-backup [role=status]")?.textContent.includes("Local file deleted")');
+    assert.equal(await ui(`document.querySelector('${driveWeb}').disabled`),true);
+    assert.equal(await ui(`document.querySelector('${scope}.file-actions').scrollWidth<=document.querySelector('${scope}.file-actions').clientWidth+2`),true);
     await click('.profile-toolbar');
     return {passwordLimits:[8,38],emojiAccepted:false,manualOnly:true};
   });

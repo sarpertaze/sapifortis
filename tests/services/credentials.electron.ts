@@ -4,6 +4,7 @@ import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { appDialogs } from '../../src/main/platform/app-dialog';
 import { app, BrowserWindow, clipboard, dialog, session, WebContentsView, type MessageBoxOptions } from 'electron';
 import { CredentialService } from '../../src/main/services/credentials.js';
 import { BrowserDataStore } from '../../src/main/services/data-store.js';
@@ -39,7 +40,7 @@ async function checkCsv(root: string, owner: ServiceContext, data: BrowserDataSt
   const apply = (token: string, replaceIds: string[] = []) => call('importCsvApply', { token, replaceIds });
   const openDialog = dialog.showOpenDialog;
   const saveDialog = dialog.showSaveDialog;
-  const message = dialog.showMessageBox;
+  const message = appDialogs.showMessageBox;
   try {
     await call('savePassword', { origin: main, username: 'replace-fixture', password: 'original-fixture' });
     await call('savePassword', { origin: other, username: 'same-fixture', password: 'same-fixture-value' });
@@ -56,7 +57,7 @@ async function checkCsv(root: string, owner: ServiceContext, data: BrowserDataSt
     ].join('\r\n'));
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [source] })) as typeof openDialog;
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: destination })) as typeof saveDialog;
-    dialog.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
+    appDialogs.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
       assert.equal(options.type, 'warning');
       ++consentCount;
       return { response: 1, checkboxChecked: false };
@@ -120,7 +121,7 @@ async function checkCsv(root: string, owner: ServiceContext, data: BrowserDataSt
   } finally {
     dialog.showOpenDialog = openDialog;
     dialog.showSaveDialog = saveDialog;
-    dialog.showMessageBox = message;
+    appDialogs.showMessageBox = message;
     vault.dispose();
   }
 }
@@ -287,10 +288,10 @@ async function run() {
     assert.deepEqual(await call('fill', { ...fill, pageToken: challenge.pageToken }), { filled: 1 });
     await checkValue('password', synthetic.password);
 
-    const original = dialog.showMessageBox;
+    const original = appDialogs.showMessageBox;
     let offers = 0;
     try {
-      dialog.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
+      appDialogs.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
         ++offers;
         assert.equal(options.detail, main + '\n' + synthetic.username);
         assert.equal(options.buttons?.[1], 'G\u00fcncelle');
@@ -317,7 +318,7 @@ async function run() {
       await delay(100);
       assert.equal(offers, 1);
       await call('settings', { offerSave: true });
-    } finally { dialog.showMessageBox = original; }
+    } finally { appDialogs.showMessageBox = original; }
 
     // New account typed across documents, followed by an immediate cross-origin redirect.
     await load(main, '/identity');
@@ -328,7 +329,7 @@ async function run() {
     await load(main, '/challenge');
     const prompts: MessageBoxOptions[] = [];
     try {
-      dialog.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
+      appDialogs.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
         prompts.push(options);
         return { response: 1, checkboxChecked: false };
       }) as typeof original;
@@ -341,7 +342,7 @@ async function run() {
       assert.ok(added);
       assert.equal((await choices()).passwords.length, 0);
       await call('removePassword', { id: added.id });
-    } finally { dialog.showMessageBox = original; }
+    } finally { appDialogs.showMessageBox = original; }
 
     await load(main, '/plain');
     await openPopup('#email');
@@ -369,10 +370,10 @@ async function run() {
 
     await load(main, '/login');
     await window.webContents.executeJavaScript('document.querySelector("#username").value = "new-synthetic-user"; document.querySelector("#password").value = "new-synthetic-value";');
-    const nativeConfirm = dialog.showMessageBox;
+    const nativeConfirm = appDialogs.showMessageBox;
     let confirmations = 0;
     try {
-      dialog.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
+      appDialogs.showMessageBox = (async (_window: BrowserWindow, options: MessageBoxOptions) => {
         assert.equal(options.title, 'Sapifortis Parola Yöneticisi');
         if (confirmations === 2) assert.equal(options.buttons?.[1], 'Güncelle');
         return { response: ++confirmations === 1 ? 0 : 1, checkboxChecked: false };
@@ -383,7 +384,7 @@ async function run() {
       assert.deepEqual(await call('capture', { pageToken: accept.pageToken }), { saved: true });
       const update = await choices();
       assert.deepEqual(await call('capture', { pageToken: update.pageToken }), { saved: true });
-    } finally { dialog.showMessageBox = nativeConfirm; }
+    } finally { appDialogs.showMessageBox = nativeConfirm; }
     assert.equal(confirmations, 3);
     assert.equal((await listing()).passwords.length, 2);
     await call('removePassword', { id: initial.passwords[0].id });

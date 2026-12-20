@@ -3,7 +3,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { app, dialog, protocol, session, webContents } from 'electron';
+import { appDialogs } from '../../src/main/platform/app-dialog';
+import { app, protocol, session, webContents } from 'electron';
 import { createPlatform } from '../../src/main/platform';
 import type { RecoveryEntry } from '../../src/main/platform/recovery';
 import { PlatformState } from '../../src/main/platform/state-db';
@@ -120,9 +121,9 @@ async function run() {
     const before = active()!;
     await before.executeJavaScript('window.addEventListener("beforeunload", event => {' +
       'event.preventDefault(); event.returnValue="unsaved"; });', true);
-    const show = dialog.showMessageBox;
+    const show = appDialogs.showMessageBox;
     let response = 0, prompts = 0;
-    dialog.showMessageBox = async () => { prompts++; return { response, checkboxChecked: false }; };
+    appDialogs.showMessageBox = async () => { prompts++; return { response, checkboxChecked: false }; };
     try {
       await call('close', { id: closedId });
       assert.equal(prompts, 1);
@@ -131,7 +132,7 @@ async function run() {
       response = 1;
       await call('close', { id: closedId });
       assert.equal(prompts, 2);
-    } finally { dialog.showMessageBox = show; }
+    } finally { appDialogs.showMessageBox = show; }
     assert.equal((await state()).recentlyClosed?.[0]?.url, site + '/catalog');
     await call('workspaces.switch', { id: 'work' });
     await call('workspaces.switch', { id: original.workspaceId });

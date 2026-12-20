@@ -1,5 +1,5 @@
 import { metadata, verify, translationFiles, notices, workerPin } from './package-bilgeulak-assets.mjs';
-import { execFileSync } from 'node:child_process';
+import { sourceInfo, verifyVisuals } from './source-integrity.mjs';
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -22,8 +22,8 @@ const runtimeZip = path.join(path.dirname(runtimeRoot), engine.filename);
 const nativeRoot = path.join(root, '.cache', 'native');
 const translationRoot = path.join(root, '.cache', 'translation');
 const output = path.join(root, 'release', product.version, new Date().toISOString().replace(/[:.]/g, '-'));
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
-const source = { commit: git('rev-parse', 'HEAD'), clean: git('status', '--porcelain') === '' };
+const source = sourceInfo(product.version);
+verifyVisuals();
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('This installer is built on Windows x64');
 await verify(runtimeZip, { bytes: engine.size, sha256: engine.sha256 });
@@ -96,6 +96,7 @@ if (installers.length !== 1) throw new Error('Expected exactly one local Sapifor
 if ((await readdir(path.join(output, 'win-unpacked/resources'))).includes('agent')) {
   throw Error('Optional MCP must stay outside the browser installer');
 }
+verifyVisuals(path.join(output, 'win-unpacked/resources/app.asar'));
 const agentFiles = await stagePlugin(path.join(output, 'agent'));
 const paths = [installers[0], 'win-unpacked/Sapifortis.exe', 'win-unpacked/resources/app.asar',
   ...agentFiles.map(name => 'agent/' + name),
@@ -109,7 +110,7 @@ const paths = [installers[0], 'win-unpacked/Sapifortis.exe', 'win-unpacked/resou
 const files = await Promise.all(paths.map(async file => ({ file, ...await metadata(path.join(output, file)) })));
 await writeFile(path.join(output, 'SHA256SUMS.txt'), files.map(item => `${item.sha256}  ${item.file}`).join('\n') + '\n');
 await writeFile(path.join(output, 'distribution.json'), JSON.stringify({
-  product: product.productName, version: product.version, variant: 'full', manualSync: 'folder-v1', webFile: 'SFW1', source, engine, files,
+  product: product.productName, version: product.version, variant: 'full', profileFile: 'SFP1', source, engine, files,
   toolchain: { node: process.version, npmLock: await metadata(path.join(root, 'package-lock.json')), rustLock: await metadata(path.join(root, 'crates', 'privacy-shield', 'Cargo.lock')) },
   bilgeulak:{version:'1.0',stage:'command-and-help-pilot',worker:workerInfo,productionModel:false,
     ...(integrated?{localIntegrated:true,trust:integrated.trust}: {})},

@@ -104,7 +104,6 @@ async function run(dir) {
       await until('combined limit', () => js('document.querySelector(".panel-pdf").innerText.includes("combined input exceeds 512 MiB")'));
     }
   }
-  await js('window.confirm=()=>true; void 0');
   const merged = path.join(dir, 'merged.pdf');
   dialog.showSaveDialog = async () => ({ canceled: false, filePath: merged });
   for (const part of ['first','second']) {
@@ -116,6 +115,7 @@ async function run(dir) {
       : 'document.querySelectorAll(".pdf-thumbs button").length===2'));
   }
   await click('.pdf-file [data-action=save]');
+  await click('dialog.app-confirm[open] button[data-action="accept"]');
   await until('merge saved', () => js('!document.querySelector(".pdf-dirty") && !!document.querySelector(".pdf-studio[aria-busy=false]")'));
   assert.equal((await PDFDocument.load(await fs.readFile(merged))).getPageCount(), 2);
   console.log('PASS 256 + 256 MiB merge and reopen');

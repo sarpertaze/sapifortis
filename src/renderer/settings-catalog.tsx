@@ -22,10 +22,7 @@ export function SettingsSession({ children }: { children: ReactNode }) {
 // Keep the Ctrl+K index in sync with the labels and search terms in Settings.
 export const settingsSections = {
   profiles: { id: "profiles", title: "Profiles", terms: ["Personal", "Work", "New profile", "Switch profile", "Rename", "Remove",
-    "Import or export browser data", "Import browser data", "Export browser data", "Tarayıcı verilerini içe aktarma",
-    "Tarayıcı verisi aktarımı", "Överför webbläsardata", ...bookmarkTransferTerms, ...passwordTransferTerms,
-    "Devices and sync", "Cloud sync", "Manual sync", "Manuel eşitleme", "Google Drive", "Microsoft OneDrive", "Recovery key", "Kurtarma anahtarı",
-    "Senkronizasyon", "Bulut eşitleme", "Återställningsnyckel", "Molnsynkronisering"] },
+    "Profile file", "Google Drive", "7z", "Profil dosyası", "Profilfil", "Drive’a yükle"] },
   search: { id: "search", title: "Search and address bar", terms: ["Search engine", "Address bar suggestions", "Bookmarks", "History", "Use the current tab for searches"] },
   appearance: { id: "appearance", title: "Appearance", terms: ["Theme", "Interface", "Density", "Shell scale", "Motion", "Show wallpaper",
     "Wallpaper opacity", "Harmonic Flow", "Cipher Rain", "Molecular Symphony", "Interstellar Voyage", "Personal image", "Brightness", "Saturation", "Gelişmiş ayarlar", "Avancerade inställningar", "Advanced settings", "Arka plan", "Bakgrund", "Home background", "Bakgrund på startsidan", "Ana ekran arka planı"] },

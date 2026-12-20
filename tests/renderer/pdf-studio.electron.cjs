@@ -1,4 +1,4 @@
-// Run with Node after npm run build. Native file and confirmation dialogs are substituted.
+// Run with Node after npm run build. Only native file pickers are substituted.
 // The shell, isolated preload, IPC, PDF.js and output worker are real.
 if (!process.versions.electron) {
   const { electron } = require('../../engine-lock.json');
@@ -116,7 +116,6 @@ async function run() {
   await click('.onboarding [lang="' + locale + '"]');
   await click('.onboarding .primary');
   await until('boot', () => runJS('!!document.querySelector(".nav-row button[aria-haspopup=menu]") && !document.querySelector(".onboarding")'));
-  await runJS('window.confirm = () => true; void 0');
   await click('.nav-row button[aria-haspopup=menu]');
   await until('menu', () => runJS(`(() => {const b=[...document.querySelectorAll('[role=menuitem]')].find(b=>['PDF Studio','PDF Stüdyosu','PDF-studio'].includes(b.textContent.trim()));b?.click();return !!b})()`));
   await click('.pdf-start button');
@@ -156,24 +155,25 @@ async function run() {
   assert.equal(await count(),5);
   assert.equal(await runJS('document.querySelector(".pdf-paper text").getAttribute("fill")'), '#2159ce');
   await action('select');
-  await runJS('window.confirm=()=>false; void 0');
   await click('.panel-pdf .panel-header button');
+  await click('dialog.app-confirm[open] button[data-action="cancel"]');
   assert.equal(await count(),5);
-  const messageBox = dialog.showMessageBoxSync;
-  let prompted = false;
-  dialog.showMessageBoxSync = (parent, options) => {
-    assert.equal(parent, win);
-    assert.equal(options.cancelId, 0);
-    assert.match(options.message, /PDF/);
-    prompted = true;
-    return 0;
-  };
+  let prompt;
+  app.once('browser-window-created', (_event,child) => {
+    child.show = () => { prompt = child; };
+  });
   win.close();
-  await wait(120);
-  assert.ok(prompted && !win.isDestroyed());
+  await until('PDF close prompt', () => prompt);
+  assert.equal(prompt.getParentWindow(),win);
+  assert.ok(prompt.webContents.getURL().startsWith('https://app-dialog.invalid/'));
+  assert.match(await prompt.webContents.executeJavaScript('document.body.innerText'), /PDF/);
+  assert.ok(await prompt.webContents.executeJavaScript('document.querySelector("footer button").classList.contains("primary")'));
+  await prompt.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))').catch(error => {
+    if (!prompt.isDestroyed()) throw error;
+  });
+  await until('PDF close cancelled', () => prompt.isDestroyed());
+  assert.ok(!win.isDestroyed());
   assert.equal(await count(),5);
-  dialog.showMessageBoxSync = messageBox;
-  await runJS('window.confirm=()=>true; void 0');
   await shot('editor');
   const saveDialog = dialog.showSaveDialog;
   dialog.showSaveDialog = async () => ({ canceled: false, filePath: first });
@@ -201,11 +201,13 @@ async function run() {
   await until('remove', () => runJS('document.querySelectorAll(".pdf-thumbs button").length===2'));
   await action('undo');
   await action('save');
+  await click('dialog.app-confirm[open] button[data-action="accept"]');
   const result = await verifySave(1);
   assert.equal(result.getPageCount(),3);
   assert.equal(result.getPage(1).getRotation().angle,90);
   await action('next'); await ready();
   await action('export');
+  await click('dialog.app-confirm[open] button[data-action="accept"]');
   assert.equal((await verifySave(2)).getPageCount(),1);
   shell.sendInputEvent({type:'keyDown',keyCode:'F',modifiers:['control']});
   shell.sendInputEvent({type:'keyUp',keyCode:'F'});

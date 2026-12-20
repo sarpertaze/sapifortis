@@ -1,4 +1,4 @@
-8af877502fb877d92ff0c8d3e3bc582c6c7cf9b21936252a44b7fa8ddde61f6d  Sapifortis-Full-Setup-1.2.3-x64.exe
+50b229b3aa58e267f964c5c1b5a0b3437500a5c73b3d9673f43e38eaf7c4a90a  Sapifortis-Full-Setup-1.2.3-x64.exe
 9bb02142aefdcac0d7b760582bf854b48098ec571ff038c4666a97b27227db6e  sapifortis-browser-1.2.3-win-x64.zip
 af7446e4f1f11647bf5b37d4a2fbd1590b78b7f4dc130c522fb52c96eaee8b86  sapifortis-local-1.2.3-win-x64.zip
 c3d2fe4c05a5717f4358ff464e6b41bc48945533e6aec3b0956635e0b18d303f  sapifortis-codex-plugin-1.2.3-win-x64.zip

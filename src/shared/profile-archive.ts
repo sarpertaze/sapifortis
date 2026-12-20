@@ -1,4 +1,4 @@
-export const archiveParts=['bookmarks','history','zoom','settings','tabs','notes','extensions','pdf','addresses','passwords'] as const;
+export const archiveParts=['bookmarks','history','settings','tabs','notes','extensions','addresses','passwords'] as const;
 export type Part=typeof archiveParts[number];
 export function archivePassword(input:unknown):input is string {
   if (typeof input!=='string' || !input.trim() ||
@@ -7,11 +7,10 @@ export function archivePassword(input:unknown):input is string {
   const count=Array.from(input).length;
   return count>=8 && count<=38;
 }
+export const profileActions=['create','update','delete','upload','download'] as const;
+export type ProfileAction=typeof profileActions[number];
 export type ArchiveStatus={
-  file?:string; drive?:{token:string;file:string;exists:boolean};
-  layout?:Record<string,number>;pdfSaved?:boolean; zoomDefault?:number; saved?:number; folder?:string; auto?:number; trusted?:boolean; lastLocal?:number;
-  parts:Part[]; error?:string; done?:string; busy?:boolean;
-  versions?:{id:string;time:number}[];
-  preview?:{token:string; mode:'sync'|'restore';time:number;items:{part:Part;here:number;there:number;removed:number;conflicts:number}[]};
-  devices?:string[]; extensions?:string[];
+  file?:string; saved?:number; trusted?:boolean; drive?:string; error?:string; done?:string;
+  prompt?:'password'|'delete'|'overwrite'|'restore'|'selectDrive'; token?:string; target?:string;
+  zoomDefault?:number;layout?:Record<string,number>; protectedData?:boolean;
 };
