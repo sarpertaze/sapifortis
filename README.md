@@ -2,18 +2,34 @@
 
 # Sapifortis Browser 1.2.3
 
-**A Windows browser for the work that starts after you find a page.**
+**A browser for the work that starts after you find a page.**
 
 A footnote sends you to a second paper. A chart in the appendix raises a question. By the time you find the answer, the most useful thing on your screen is a single sentence buried somewhere in twelve tabs.
 
 Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
 [▶ Watch the Official Sapifortis Browser Trailer in 4K](https://www.youtube.com/watch?v=KhonI85XZkY)
 
-**[Download Sapifortis Browser 1.2.3 for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)** · [Release notes](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Build from source](docs/BUILD-WINDOWS.md)
+**[Download for Windows 11 x64 · Full installer](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)**  |  **[Download for Android 10+ ARM64 · Preview APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.37-arm64-v8a.apk)**
 
-This build includes Bilgeulak v1.0, offline translation data and encrypted profile backups. The Windows installer is unsigned. If you have a previous download under this tag, check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
+[Release notes](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Mobile browser](#sapifortis-mobile-for-android) · [Build for Windows](docs/BUILD-WINDOWS.md)
+
+The Windows build includes Bilgeulak v1.0, offline translation data and encrypted profile backups. The Windows installer is unsigned. If you have a previous download under this tag, check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
 
 **Optional agent downloads** · [MCP executable](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/SapifortisMCP.exe) · [Codex plugin ZIP](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/sapifortis-codex-plugin-1.2.3-win-x64.zip) · [Setup guide](docs/agent/SETUP.md)
+
+## Sapifortis Mobile for Android
+
+[Download Sapifortis Mobile V37](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.37-arm64-v8a.apk) · Android 10 or later · ARM64 (`arm64-v8a`) · 270.30 MiB
+
+Sapifortis Mobile uses Mozilla GeckoView and offers ten interface languages. Open the **⋮** menu on a web page to switch just that tab to **Desktop site**, save a bookmark, or search your bookmark folders. **History**, **Bookmarks** and **Local AI** share the first row of tools. When a site opens a sign-in window, you can close it to return to the original tab.
+
+To bring a Windows profile to Android, open **⋮ → Sync profile → Restore → Restore from file**. Select your encrypted `Sapifortis-Profil.7z`, enter its password and review the categories before you confirm. You can transfer bookmarks and folders, history, open tabs and the theme. Passwords and form data are separate opt-ins. Transfers are manual.
+
+**Preview build.** Version `1.0.0-gecko.37` is signed with a development key and has debugging enabled. Use a test profile. To install, open the APK on your Android device and review the installation prompt. Verify the APK against the checksum below.
+
+```text
+SHA-256  edb49a782aa8a5ade2be331b72cb8b88ab5c5b499f9ab17a458b7670c6e8159d
+```
 
 ## Profile backups
 
