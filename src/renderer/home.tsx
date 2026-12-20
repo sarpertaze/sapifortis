@@ -330,11 +330,11 @@ function Calculator() {
   </form>;
 }
 
-export function Translator() {
+export function Translator({ initialText = "" }: { initialText?: string }) {
   const { t } = useLocale();
   const [source, setSource] = useState("en");
   const [target, setTarget] = useState("tr");
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialText);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);

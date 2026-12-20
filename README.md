@@ -17,6 +17,12 @@ The free, open-source Full installer includes **Bilgeulak v1.0**, the local comm
 
 The browser runs independently. For a standalone MCP client, add the MCP executable. For Codex plugin support, download both optional files.
 
+## Page controls
+
+Right-click an image to copy it, inspect its dimensions or save the original. If the image is also a link, open the **Link** submenu to work with the destination separately. Right-click selected text to search or send it to the offline translation panel. The menu follows the selected interface language, including the seven optional languages.
+
+Use **−** and **+** in the address bar to adjust page zoom from 50% to 250%. Click the percentage to return to 100%. The same setting is available from the browser menu, the page context menu and the keyboard. Each profile remembers the zoom for each web origin and each local HTML file across restarts. Private and guest windows do not save these choices.
+
 ## From a question to a bibliography
 
 1. **Make room for the comparison.** Put a project in its own workspace. Pin the pages you return to, choose a horizontal or vertical tab strip and open two pages side by side. Keep the original claim in view as you read the source.

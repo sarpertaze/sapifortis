@@ -1,4 +1,6 @@
-import { dialogText } from './dialog-copy';
+import { PageZoom, zoomKey } from './page-zoom';
+import { pageMenu } from './page-menu';
+import { dialogLocale, dialogText } from './dialog-copy';
 import { collectGroups, moveTab, setMembership, styleTabs } from './tab-groups';
 import { browserShortcut } from '../../shared/shortcuts';
 import type { PopupHost } from '../services/credential-popup';
@@ -19,16 +21,15 @@ import { profileColors, type ProfileColor } from '../../shared/bridge';
 import { minimumExtensionArea, minimumSplitArea, paneGutter, splitSize } from '../../shared/pane-layout';
 import { appDialogs } from './app-dialog';
 import { BaseWindow, BrowserWindow, clipboard, Menu, screen, session, webFrameMain, WebContentsView } from 'electron';
-import type { DownloadItem, Input, MenuItemConstructorOptions, OnBeforeRequestListenerDetails, Rectangle, Session,
+import type { DownloadItem, Input, OnBeforeRequestListenerDetails, Rectangle, Session,
   WebContents, WebFrameMain, WebPreferences, WindowOpenHandlerResponse } from 'electron';
 import { ExtensionHub } from './extension-hub';
-import { localLabel } from '../../shared/local-ai-copy';
 import { ExtensionContextMenu, matchExtensionUrl } from './extension-context-menu';
 import type { CompatCaller, CompatSidePanelPortSender } from './extension-context-menu';
 import { ExtensionSidePanels } from './extension-side-panel';
 import type { SidePanelWindow } from './extension-side-panel';
 import { ExtensionDebugger } from './extension-debugger';
-import { addressDestination, httpUrl, httpsDecision, searchDestination, sessionNavigationUrl, webStoreListing } from './policy';
+import { addressDestination, httpUrl, httpsDecision, sessionNavigationUrl, webStoreListing } from './policy';
 import type { HttpsMode, SearchProvider } from './policy';
 import { readArticle } from './reader';
 import { SessionRecovery } from './recovery';
@@ -205,6 +206,7 @@ export function createPlatform(options: PlatformOptions) {
 class BrowserPlatform {
   private readonly protection: Protection;
   private readonly db: PlatformState;
+  private readonly pageZoom: PageZoom;
   private readonly recovery: SessionRecovery;
   private readonly performance: AutomaticTabPerformance;
   private readonly extensions: ExtensionHub;
@@ -231,6 +233,7 @@ class BrowserPlatform {
 
   constructor(private readonly options: PlatformOptions) {
     this.db = new PlatformState(options.dataRoot);
+    this.pageZoom = new PageZoom(this.db);
     this.recovery = new SessionRecovery(this.db);
     this.protection = new Protection(this.db, options.dataRoot);
     try {
@@ -2042,7 +2045,14 @@ class BrowserPlatform {
     if (this.options.hiddenTestWindow && contents.isOffscreen()) contents.setFrameRate(60);
     view.setBackgroundColor(colours.page);
     contents.setAudioMuted(tab.muted);
+    let zoomSite = zoomKey(owner, tab);
+    tab.zoom = this.pageZoom.read(zoomSite, tab.zoom);
     contents.setZoomMode('isolated');
+    contents.on('zoom-changed', (_event, direction) => {
+      if (!currentView() || !view.getVisible() || owner.switching) return;
+      this.tabAction(owner, tab, direction === 'in' ? 'zoom-in' : 'zoom-out', {});
+      this.update(owner);
+    });
     contents.setZoomFactor(tab.zoom / 100);
     const extensionId = tab.extensionId;
     if (!owner.privateMode && !tab.isolated && !extensionId) {
@@ -2166,6 +2176,10 @@ class BrowserPlatform {
       this.setSound(owner, tab);
       pendingVisit = { url, status };
       tab.title = (contents.getTitle() || httpUrl(url)?.hostname || tab.title).slice(0, 220);
+      const destination = zoomKey(owner, tab);
+      tab.zoom = this.pageZoom.read(destination, destination === zoomSite ? tab.zoom : 100);
+      zoomSite = destination;
+      contents.setZoomMode('isolated');
       contents.setZoomFactor(tab.zoom / 100);
       this.persist(owner);
       this.update(owner);
@@ -2367,130 +2381,54 @@ class BrowserPlatform {
   }
 
   private async contextMenu(owner: BrowserOwner, tab: Tab, params: Electron.ContextMenuParams) {
-    const contents = tab.view?.webContents;
-    if (!contents || contents.isDestroyed()) return;
-    const link = httpUrl(params.linkURL);
-    const media = httpUrl(params.srcURL);
-    const active = () => !owner.closed && tab.view?.webContents === contents && !contents.isDestroyed();
-    const template: MenuItemConstructorOptions[] = [];
-    if (link) {
-      template.push(
-        {
-          label: 'Open link in a new tab',
-          click: () => {
-            if (active() && owner.tabs.length < maxTabs)
-              this.createTab(owner, link.href, true, undefined, !!tab.isolated);
-          },
-        },
-        {
-          label: 'Open in isolated tab',
-          click: () => {
-            if (active() && owner.tabs.length < maxTabs) this.createTab(owner, link.href, false, undefined, true);
-          },
-        },
-        {
-          label: 'Copy clean link',
-          click: () => {
-            if (active()) this.copyClean(owner, tab, link.href);
-          },
-        },
-        {
-          label: 'Copy link address',
-          click: () => {
-            if (active()) clipboard.writeText(link.href);
-          },
-        },
-      );
-    }
-    const download = link ?? media;
-    if (download)
-      template.push({
-        label: 'Save link or media as…',
-        click: () => {
-          if (!active()) return;
-          if (!tab.isolated && this.options.onDownload)
-            void Promise.resolve(this.options.onDownload(this.scope(owner), { url: download.href })).catch(
-              () => undefined,
-            );
-          else contents.downloadURL(download.href);
-        },
-      });
-    if (params.isEditable)
-      template.push(
-        { role: 'cut', enabled: params.editFlags.canCut },
-        { role: 'copy', enabled: params.editFlags.canCopy },
-        { role: 'paste', enabled: params.editFlags.canPaste },
-      );
-    else if (params.selectionText)
-      template.push(
-        {
-          label: 'Copy',
-          click: () => {
-            if (active()) contents.copy();
-          },
-        },
-        {
-          label: 'Search the web for selection',
-          click: () => {
-            if (active() && owner.tabs.length < maxTabs)
-              this.createTab(
-                owner,
-                searchDestination(params.selectionText.slice(0, 1800), this.policy(owner).search).href,
-                false,
-                undefined,
-                !!tab.isolated,
-              );
-          },
-        },
-      );
-    if (!owner.privateMode && !owner.guestMode && !tab.isolated && !params.isEditable &&
-        owner.activeId === tab.id && httpUrl(tab.url)) {
-      const profileId = owner.profileId;
-      const url = tab.url;
-      const valid = () => active() && !owner.switching && owner.profileId === profileId &&
-        owner.activeId === tab.id && tab.url === url && !tab.isolated;
-      const locale = await this.options.locale?.(profileId).catch(() => 'en-US') ?? 'en-US';
-      if (!valid()) return;
-      const selection = params.selectionText.trim().slice(0, 4001);
-      const tasks = selection ? ['Explain', 'Summarize', 'Rewrite', 'Translate', 'Ask about selection']
-        : ['Summarize', 'Key points', 'Ask about page'];
-      template.push({ label: localLabel(locale, 'Local AI') ?? 'Local AI',
-        submenu: tasks.map(task => ({ label: localLabel(locale, task) ?? task, click: () => {
-          if (valid()) this.options.notify(owner.shell.webContents, 'browser.command',
-            { command: 'local-ai-context', profileId, tabId: tab.id, task, selection });
-        } })) });
-    }
-    if (!owner.privateMode && !tab.isolated) {
-      const items = this.extensionMenus.menuItems(owner.session, contents, params);
-      if (items.length) {
-        if (template.length) template.push({ type: 'separator' });
-        template.push(...items);
-      }
-    }
-    if (template.length) template.push({ type: 'separator' });
-    template.push(
-      {
-        label: 'Back',
-        enabled: contents.navigationHistory.canGoBack(),
-        click: () => {
-          if (active()) contents.navigationHistory.goBack();
-        },
+    const page = tab.view?.webContents;
+    if (!page || page.isDestroyed() || owner.closed || owner.switching) return;
+    const profileId = owner.profileId;
+    const activeId = owner.activeId;
+    const address = page.getURL();
+    const url = tab.url;
+    const access = tab.access;
+    const frame = params.frame;
+    const frameUrl = frame?.url;
+    const valid = () => !owner.closed && !owner.window.isDestroyed() && !owner.switching &&
+      owner.profileId === profileId && owner.activeId === activeId && !tab.parked &&
+      tab.view?.webContents === page && tab.view.getVisible() && !page.isDestroyed() &&
+      tab.access === access && !access?.navigating && tab.url === url && page.getURL() === address &&
+      (!frame || (!frame.isDestroyed() && !frame.detached && frame.url === frameUrl));
+    const locale = dialogLocale(owner.window) ??
+      await this.options.locale?.(owner.localeProfileId ?? profileId).catch(() => undefined) ?? 'en-US';
+    if (!valid()) return;
+    const web = !!httpUrl(address);
+    const regular = !owner.privateMode && !owner.guestMode && !tab.isolated && !tab.extensionId;
+    const template = pageMenu({
+      window: owner.window, page, locale, web, regular, isolated: !!tab.isolated,
+      activeTab: activeId === tab.id, canOpen: owner.tabs.length < maxTabs,
+      canSplit: web && activeId === tab.id && !owner.fullscreenId,
+      search: this.policy(owner).search, zoom: tab.zoom, valid,
+      extensions: regular && web && params.formControlType !== 'input-password'
+        ? this.extensionMenus.menuItems(owner.session, page, params) : [],
+      open: (target, mode) => {
+        if (mode === 'window' || mode === 'private')
+          return this.openWindow({ url: target, privateMode: mode === 'private' || owner.privateMode, empty: true }, owner);
+        if (owner.tabs.length >= maxTabs) return;
+        const next = this.createTab(owner, target, mode === 'background' || mode === 'split',
+          undefined, !!tab.isolated || mode === 'isolated');
+        if (mode === 'split') {
+          this.tabAction(owner, next, 'split', {});
+          this.update(owner);
+        }
       },
-      {
-        label: 'Forward',
-        enabled: contents.navigationHistory.canGoForward(),
-        click: () => {
-          if (active()) contents.navigationHistory.goForward();
-        },
+      copyClean: target => this.copyClean(owner, tab, target),
+      saveLink: target => !tab.isolated && this.options.onDownload
+        ? this.options.onDownload(this.scope(owner), { url: target }) : page.downloadURL(target),
+      command: (command, payload) => this.options.notify(owner.shell.webContents, 'browser.command',
+        { command, profileId, tabId: tab.id, ...payload }),
+      tabAction: action => {
+        this.tabAction(owner, tab, action, {});
+        this.update(owner);
       },
-      {
-        label: 'Reload',
-        click: () => {
-          if (active()) contents.reload();
-        },
-      },
-    );
-    Menu.buildFromTemplate(template).popup({ window: owner.window });
+    }, params);
+    if (template.length) Menu.buildFromTemplate(template).popup({ window: owner.window });
   }
 
   private shortcut(owner: BrowserOwner, event: Electron.Event, input: Input, fromShell = false) {
@@ -2694,11 +2632,26 @@ class BrowserPlatform {
         break;
       case 'zoom-in':
       case 'zoom-out':
-      case 'zoom-reset':
-        tab.zoom =
-          action === 'zoom-reset' ? 100 : Math.max(50, Math.min(250, tab.zoom + (action === 'zoom-in' ? 10 : -10)));
-        contents?.setZoomFactor(tab.zoom / 100);
+      case 'zoom-reset': {
+        const next = action === 'zoom-reset' ? 100 :
+          Math.max(50, Math.min(250, tab.zoom + (action === 'zoom-in' ? 10 : -10)));
+        const key = zoomKey(owner, tab);
+        if (key) this.pageZoom.save(key, next);
+        tab.zoom = next;
+        contents?.setZoomFactor(next / 100);
+        if (key) {
+          for (const other of this.windows.values()) {
+            if (other.closed || other.switching || other.profileId !== owner.profileId) continue;
+            for (const peer of other.tabs) {
+              if (peer === tab || zoomKey(other, peer) !== key) continue;
+              peer.zoom = next;
+              liveContents(peer)?.setZoomFactor(next / 100);
+              if (other !== owner && other.activeId === peer.id) this.update(other);
+            }
+          }
+        }
         break;
+      }
       case 'devtools':
         if (contents && httpUrl(tab.url) && tab.id === owner.activeId) contents.openDevTools({ mode: 'detach' });
         break;

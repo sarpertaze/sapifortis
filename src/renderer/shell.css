@@ -266,7 +266,35 @@ body:has(.app-shell[data-page-overlay="true"]),
 }
 .omnibox:focus-within { border-color: var(--accent); }
 .omnibox .icon { color: var(--muted); }
-.omnibox input { background: transparent; border: 0; outline: none; flex: 1; padding-inline: 0; }
+.address-zoom {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding-inline-start: 5px;
+  border-inline-start: var(--hairline);
+}
+.address-zoom button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  inline-size: 25px;
+  block-size: 26px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 17px;
+}
+.address-zoom button:nth-child(2) {
+  inline-size: 43px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  direction: ltr;
+}
+.address-zoom button:hover:not(:disabled) { background: var(--elevated); color: var(--accent); }
+.omnibox input { min-inline-size: 0; background: transparent; border: 0; outline: none; flex: 1; padding-inline: 0; }
 .omnibox[data-open="true"] {
   border-radius: var(--radius) var(--radius) 0 0;
   border-color: transparent;

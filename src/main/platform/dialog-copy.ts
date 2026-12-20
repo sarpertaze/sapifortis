@@ -2,7 +2,7 @@ import type { BaseWindow } from 'electron';
 
 const languages = new WeakMap<BaseWindow,string>();
 export function setDialogLocale(win:BaseWindow, locale:string) {
-  languages.set(win,locale.split('-')[0]);
+  languages.set(win,locale);
 }
 export function dialogLocale(win?:BaseWindow) { return win && languages.get(win); }
 
@@ -30,6 +30,6 @@ export function dialogLabel(lang:string,label:string) {
   return pair && lang==='tr'?pair[0]:pair && lang==='sv'?pair[1]:label;
 }
 export function dialogText(win:BaseWindow,en:string,tr:string,sv:string) {
-  const lang=dialogLocale(win);
+  const lang=dialogLocale(win)?.split('-')[0];
   return lang==='tr'?tr:lang==='sv'?sv:en;
 }

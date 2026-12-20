@@ -1,3 +1,4 @@
+import { pageZoomLabels } from "../shared/page-zoom-copy";
 import { browserShortcut, shortcutLabels } from "../shared/shortcuts";
 import { groupColor, tabColors, type TabColor } from "../shared/tab-colors";
 import { useTabMotion } from "./tab-motion";
@@ -84,6 +85,8 @@ function App() {
   const [reader, setReader] = useState<ReaderContent | null>(null);
   const [requestedPanel, setRequestedPanel] = useState<{ requestId: string; panel: "settings" | "help" }>();
   const [panelTarget, setPanelTarget] = useState<string>();
+  const [translation, setTranslation] = useState<{ id: number; text: string }>();
+  const translationId = useRef(0);
   const [dockTool, setDockTool] = useState<DockTool | null>(null);
   const previousTool = useRef<DockTool>("bookmarks");
   const [visible, setVisible] = useState(() => !document.hidden);
@@ -280,13 +283,19 @@ function App() {
     }
   }
 
-  async function openDock(tool: DockTool) {
+  useLayoutEffect(() => {
+    setTranslation(undefined);
+  }, [state.profileId, state.activeId]);
+
+  async function openDock(tool: DockTool, selection?: string) {
     if (!await setPanel(null) || !toolAvailable(tool, restricted)) return;
     setMenu(false); setTabMenu(null); setError(""); setSuggesting(false);
+    setTranslation(selection ? { id: ++translationId.current, text: selection } : undefined);
     previousTool.current = tool;
     setDockTool(tool);
   }
   const closeDock = useCallback(() => {
+    setTranslation(undefined);
     setDockTool(null);
     document.querySelector<HTMLButtonElement>(".dock-toggle")?.focus();
   }, []);
@@ -389,8 +398,14 @@ function App() {
   const currentShortcut = useRef(shortcut);
   currentShortcut.current = shortcut;
   useEffect(() => {
-    const remote = receive<{ command: string; bilgeulakId?: string }>("browser.command", ({ command, bilgeulakId }) => {
+    const remote = receive<{ command: string; bilgeulakId?: string; profileId?: string; tabId?: string; selection?: string }>(
+      "browser.command", ({ command, bilgeulakId, profileId, tabId, selection }) => {
       if (confirmationOpen() || command === "local-ai-context") return;
+      if (command === "translate-selection") {
+        if (bootstrapped && !onboard && profileId === state.profileId && tabId === state.activeId && selection)
+          void openDock("translation", selection);
+        return;
+      }
       if (bilgeulakId && (command === "open-help" || command === "open-settings")) {
         if (restricted || !bootstrapped || onboard) return;
         setRequestedPanel({ requestId: bilgeulakId, panel: command === "open-help" ? "help" : "settings" });
@@ -412,7 +427,7 @@ function App() {
     }
     window.addEventListener("keydown", keydown);
     return () => { remote(); window.removeEventListener("keydown", keydown); };
-  }, [onboard, bootstrapped, tabMenu, menu, panel, finding, closeFind, restricted]);
+  }, [onboard, bootstrapped, tabMenu, menu, panel, finding, closeFind, restricted, state.profileId, state.activeId]);
 
   // A dispatched shortcut may be vetoed (for example, by an unsaved PDF).
   useEffect(() => {
@@ -468,6 +483,7 @@ function App() {
             <IconButton icon={active?.loading ? "close" : "reload"} label={t(active?.loading ? "Stop" : "Reload")} disabled={home}
               onClick={() => act(active?.loading ? "browser.stop" : "browser.reload")} />
             <Omnibox addressRef={address} url={home ? "" : state.url || active?.url || ""} tabId={`${state.profileId ?? ""}:${state.activeId ?? ""}`} privateMode={state.privateMode || !!active?.isolated}
+              zoom={state.zoom ?? 100} changeZoom={(action) => active && act("browser.tabAction", { id: active.id, action })}
               prefs={prefs} tabs={state.tabs} active={active} openMedia={() => openPanel("privacy")}
               settings={() => openPanel("settings", "search")} selectTab={selectTab}
               onSuggestions={setSuggesting} navigate={(url) => search(url, false)} />
@@ -552,7 +568,7 @@ function App() {
               recentlyClosed={state.recentlyClosed} restore={id => browser("browser.reopen", { id })} />}
             {dock === "downloads" && <Downloads compact browser={browser} />}
             {(dock === "notes" || dock === "sources") && <ResearchWorkspace state={state} view={dock} close={closeDock} />}
-            {dock === "translation" && <Translator />}
+            {dock === "translation" && <Translator key={translation?.id} initialText={translation?.text} />}
             {dock === "local-ai" && <>
               {!home && <div className="form-row">{["Summarize", "Key points", "Ask about page"].map(task =>
                 <button type="button" key={task} onClick={() => pageDraft(task)}>{t(task)}</button>)}</div>}
@@ -795,7 +811,26 @@ function TabStrip({ state, vertical = false, select, close, context, changeTab }
   </>;
 }
 
-function Omnibox({ addressRef, url, tabId, privateMode, prefs, tabs, active, openMedia, selectTab, settings, onSuggestions, navigate }: {
+type ZoomAction = "zoom-in" | "zoom-out" | "zoom-reset";
+function ZoomControls({ zoom, change, menu, disabled }: {
+  zoom: number; change(action: ZoomAction): void; menu?: boolean; disabled?: boolean;
+}) {
+  const { locale } = useLocale();
+  const labels = pageZoomLabels(locale);
+  const role = menu ? "menuitem" : undefined;
+  return <div className={menu ? "menu-zoom" : "address-zoom"} role="group" aria-label={labels.title}>
+    {menu && <span>{labels.title}</span>}
+    <button type="button" role={role} disabled={disabled || zoom <= 50} aria-label={labels.out}
+      title={labels.out + " (Ctrl+-)"} onClick={() => change("zoom-out")}>{"\u2212"}</button>
+    <button type="button" role={role} disabled={disabled} aria-label={labels.reset} aria-description={zoom + "%"}
+      title={labels.reset + " (Ctrl+0)"} onClick={() => change("zoom-reset")}>{zoom}%</button>
+    <button type="button" role={role} disabled={disabled || zoom >= 250} aria-label={labels.in}
+      title={labels.in + " (Ctrl++)"} onClick={() => change("zoom-in")}>+</button>
+  </div>;
+}
+
+function Omnibox({ zoom, changeZoom, addressRef, url, tabId, privateMode, prefs, tabs, active, openMedia, selectTab, settings, onSuggestions, navigate }: {
+  zoom: number; changeZoom(action: ZoomAction): void;
   addressRef: React.RefObject<HTMLInputElement | null>; url: string; tabId: string | null; privateMode: boolean;
   prefs: Pick<Preferences, "addressSuggestions" | "suggestBookmarks" | "suggestHistory" | "searchEngine">;
   tabs: Tab[]; active?: Tab; openMedia(): void; selectTab(id: string): void; settings(): void;
@@ -945,6 +980,8 @@ function Omnibox({ addressRef, url, tabId, privateMode, prefs, tabs, active, ope
           setSelected((highlighted + offset + count) % count);
         }
       }} />
+    {!visible && active && (webUrl(url) || url.startsWith("file:///")) &&
+      <ZoomControls zoom={zoom} change={changeZoom} />}
     {invalid && <div id="address-error" className="app-error address-error"><ErrorLine error={t(invalid)} /></div>}
     {mediaLabel && <button type="button" className="media-indicator" title={mediaLabel} aria-label={mediaLabel} onClick={openMedia}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -1029,12 +1066,8 @@ function BrowserMenu({ state, active, close, perform: run, openPanel, find, togg
       <Icon name="terminal" />{t("Search the browser")}<kbd>Ctrl+K</kbd>
     </button>
     {button("sidebar", docked ? "Close side panel" : "Open side panel", toggleDock)}
-    <div className="menu-zoom">
-      <span>{t("Site zoom")}</span>
-      <button type="button" role="menuitem" disabled={!active} aria-label={t("Zoom out")} onClick={() => run("browser.tabAction", { id: active?.id, action: "zoom-out" })}>−</button>
-      <button type="button" role="menuitem" disabled={!active} aria-label={t("Reset zoom")} onClick={() => run("browser.tabAction", { id: active?.id, action: "zoom-reset" })}>{Math.round((state.zoom && state.zoom < 10 ? state.zoom * 100 : state.zoom) || 100)}%</button>
-      <button type="button" role="menuitem" disabled={!active} aria-label={t("Zoom in")} onClick={() => run("browser.tabAction", { id: active?.id, action: "zoom-in" })}>+</button>
-    </div>
+    <ZoomControls menu zoom={state.zoom ?? 100} disabled={!active}
+      change={(action) => run("browser.tabAction", { id: active?.id, action })} />
     <hr />
     {names.map((panel) => <button role="menuitem" type="button" key={panel} disabled={state.privateMode && regularPanels.has(panel) ||
       panel === "recovery" && (state.recoveryEnabled === false || !!active?.isolated || !!state.guestMode) ||

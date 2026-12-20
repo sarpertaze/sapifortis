@@ -345,6 +345,7 @@ try {
     await menu();
     await click('.menu-zoom button[aria-label="Zoom in"]');
     await until('110% native page zoom', async () => (await state()).zoom === 110);
+    await until('address bar reflects menu zoom', () => ui(`document.querySelector('.address-zoom button:nth-child(2)')?.textContent === '110%'`));
     const enlarged = await until('larger Chromium device ratio', async () => {
       const ratio = await evaluate(page, 'window.devicePixelRatio');
       return ratio > baseline ? ratio : false;
@@ -364,7 +365,15 @@ try {
     await click('.menu-zoom button[aria-label="Reset zoom"]');
     await until('100% after zoom reset', async () => (await state()).zoom === 100);
     await until('Chromium device ratio restored', async () => Math.abs(await evaluate(page, 'window.devicePixelRatio') - baseline) < 0.001);
-    return { reportedZoomPercents: [100, 110, 100, 90, 100], devicePixelRatios: [baseline, enlarged, reduced, baseline] };
+    await click('.address-zoom button[aria-label="Zoom in"]');
+    await until('address zoom in', async () => (await state()).zoom === 110);
+    await click('.address-zoom button[aria-label="Zoom out"]');
+    await until('address zoom out', async () => (await state()).zoom === 100);
+    await click('.address-zoom button[aria-label="Zoom out"]');
+    await until('address zoom below default', async () => (await state()).zoom === 90);
+    await click('.address-zoom button[aria-label="Reset zoom"]');
+    await until('address zoom reset', async () => (await state()).zoom === 100);
+    return { addressBar: true, reportedZoomPercents: [100, 110, 100, 90, 100], devicePixelRatios: [baseline, enlarged, reduced, baseline] };
   });
 
   await check('History panel searches visits and opens the selected document', async () => {

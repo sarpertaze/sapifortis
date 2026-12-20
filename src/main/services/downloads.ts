@@ -1,4 +1,5 @@
-import { dialogText } from '../platform/dialog-copy';
+import { menuLabel } from '../platform/page-menu-copy';
+import { dialogLocale, dialogText } from '../platform/dialog-copy';
 import { appDialogs } from '../platform/app-dialog';
 import { app, dialog, safeStorage, shell, type BaseWindow, type DownloadItem, type Session, type WebContents } from 'electron';
 import { riskName } from '../platform/security-policy';
@@ -234,7 +235,7 @@ export class DownloadService {
       return this.startChromium(owner, url, 'This address requires the Chromium session.');
     }
     const result = await dialog.showSaveDialog(owner.window, {
-      title: route === 'recovery' ? 'Save with restart recovery' : 'Save download',
+      title: route === 'recovery' ? 'Save with restart recovery' : menuLabel(dialogLocale(owner.window) ?? 'en-US', 'Save download'),
       defaultPath: path.join(app.getPath('downloads'), suggestedFilename(url)),
       properties: ['showOverwriteConfirmation'],
     });
@@ -308,7 +309,7 @@ export class DownloadService {
       try { row.restartUrl = httpUrl(item.getURLChain()[0] ?? item.getURL()).href; } catch { /* Blob or local download. */ }
     }
     row.item = item;
-    item.setSaveDialogOptions({ title: 'Save download', properties: ['showOverwriteConfirmation'] });
+    item.setSaveDialogOptions({ title: menuLabel(dialogLocale(owner.window) ?? 'en-US', 'Save download'), properties: ['showOverwriteConfirmation'] });
     item.on('updated', (_event, state) => {
       if (owner.window.isDestroyed() && owner.privateMode) return;
       const bytes = item.getReceivedBytes();
