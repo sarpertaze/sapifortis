@@ -107,6 +107,31 @@ button[aria-pressed="true"], button[data-active="true"] { border-color: var(--ac
 button.primary { color: var(--inset); background: var(--accent); border-color: var(--accent); font-weight: 650; }
 button.primary:hover:not(:disabled) { color: var(--inset); background: color-mix(in srgb, var(--accent) 88%, var(--panel)); }
 button.danger { color: var(--danger); }
+.app-confirm {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0;
+  inline-size: min(440px, calc(100vw - 32px));
+  max-block-size: calc(100dvh - 32px);
+  box-shadow: 0 18px 56px var(--shadow);
+  overflow-wrap: anywhere;
+}
+.app-confirm::backdrop { background: rgb(6 5 18 / 55%); }
+.app-confirm > header {
+  padding: 14px 22px;
+  background: var(--shell);
+  border-bottom: var(--hairline);
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .16em;
+  color: var(--accent);
+}
+.app-confirm > p { padding: 20px 22px; white-space: pre-line; font-size: 16px; font-weight: 500; }
+.app-confirm > footer { padding: 0 22px 20px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.app-confirm > footer button { min-inline-size: min(86px, 100%); max-inline-size: 100%; }
 button.link-button {
   padding: 2px 0;
   border: 0;
@@ -225,6 +250,8 @@ body:has(.app-shell[data-page-overlay="true"]),
 .nav-row { padding: 5px 10px; min-block-size: 47px; background: var(--surface); border-bottom: var(--hairline); }
 .nav-row .icon-button:hover:not(:disabled) { background: var(--elevated); }
 .nav-row .bookmark-toolbar[aria-pressed="true"] { background: var(--accent); color: var(--inset); }
+.nav-row .meeting-mini { color: var(--accent); }
+.nav-row .meeting-mini[aria-pressed="true"] { background: var(--accent); color: var(--inset); }
 .omnibox {
   min-inline-size: 80px;
   flex: 1 1 auto;

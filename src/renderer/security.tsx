@@ -1,4 +1,5 @@
 import { Disclosure } from "./disclosure";
+import { confirmAction } from "./app-confirm";
 import { useEffect, useState } from "react";
 import { call, receive, type BrowserState, type Extension, type PrivacyStatus, type Transfer } from "./api";
 import { ErrorLine, errorText, Field, Icon, useData, useLocale } from "./ui";
@@ -19,8 +20,8 @@ interface Report {
   updated: number;
   pause?: number;
 }
-const keys = ["microphone", "camera", "sound", "geolocation", "notifications"];
-const labels = ["Microphone", "Camera", "Sound", "Location", "Notifications"];
+const keys = ["microphone", "camera", "speaker-selection", "sound", "geolocation", "notifications"];
+const labels = ["Microphone", "Camera", "Headphone / speaker selection", "Sound", "Location", "Notifications"];
 
 export function ShieldButton({ state, open }: { state: BrowserState; open: () => void }) {
   const { t } = useLocale();
@@ -157,7 +158,7 @@ export function Security({
             ))}
           </div>
           <p className="muted">
-            {t("Screen sharing is unavailable because this engine cannot enforce source selection for every request.")}
+            {t("In Meet, choose a tab, a window or an entire screen. When requested, share tab audio or sound from all apps.")}
           </p>
           <p>{t("Muting a tab does not mute its microphone.")}</p>
           {state.tabs
@@ -184,12 +185,12 @@ export function Security({
           {access.map((tab) => (
             <div className="form-row" key={tab.id}>
               <bdi dir="ltr">{tab.url.split("/")[2]}</bdi>
-              {tab.access?.map((name) => t(labels[keys.indexOf(name)] ?? name)).join(" · ")}
+              {tab.access?.map((name) => t(name === "screen" ? "Screen sharing" : name === "systemAudio" ? "System audio" : name === "tabAudio" ? "Tab audio" : labels[keys.indexOf(name)] ?? name)).join(" · ")}
               {tab.id !== state.activeId ?
                 <button type="button" onClick={() => void call("browser.select", { id: tab.id }).catch(e => fail(errorText(e)))}>{t("Switch to tab")}</button> :
                 tab.access?.length ?
-                  <button type="button" disabled={busy || !site} onClick={() => {
-                    if (window.confirm(t("Reload this page to stop microphone and camera access? Unsaved changes may be lost."))) void run("pauseMedia");
+                  <button type="button" disabled={busy || !site} onClick={async () => {
+                    if (await confirmAction(t("Reload this page to stop microphone and camera access? Unsaved changes may be lost."), t("Stop access and reload"), t("Cancel"))) void run("pauseMedia");
                   }}>{t("Stop access and reload")}</button> :
                   <button type="button" disabled={busy || !site} onClick={() => void run("resumeMedia")}>{t("Resume site permissions")}</button>}
             </div>
@@ -399,8 +400,8 @@ export function Security({
             </label>
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm(t("Clear statistics?"))) void run("erase");
+              onClick={async () => {
+                if (await confirmAction(t("Clear statistics?"), t("Clear statistics"), t("Cancel"))) void run("erase");
               }}
             >
               {t("Clear statistics")}

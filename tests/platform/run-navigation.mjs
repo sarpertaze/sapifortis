@@ -10,12 +10,17 @@ const engine = JSON.parse(await readFile('engine-lock.json', 'utf8'));
 const executable = resolve('.cache', 'electron', engine.electron, 'electron.exe');
 const parent = await realpath(tmpdir());
 const root = await mkdtemp(join(parent, 'sapifortis-navigation-'));
-const scenario = process.argv.includes('--media-access') ? 'media-access' : process.argv.includes('--performance') ? 'performance' :
+const scenario = process.argv.includes('--app-dialog') ? 'app-dialog' :
+  process.argv.includes('--meeting-mini') ? 'meeting-mini' :
+  process.argv.includes('--meeting-screen') ? 'meeting-screen' :
+  process.argv.includes('--media-access') ? 'media-access' : process.argv.includes('--performance') ? 'performance' :
   process.argv.includes('--recovery-restart') ? 'recovery-restart' : 'navigation';
 try {
   const bundle = join(root, scenario + '.cjs');
   await mkdir(join(root, 'Chromium'));
   await writeFile(join(root, 'preload.cjs'), '');
+  if (scenario === 'meeting-screen' || scenario === 'media-access' || scenario === 'meeting-mini') await build({entryPoints:['src/preload/credential-events.ts'], bundle:true,
+    platform:'node',target:'node24',external:['electron'],outfile:join(root,'meeting.cjs')});
   await build({ entryPoints: ['tests/platform/' + scenario + '.electron.ts'], bundle: true,
     platform: 'node', target: 'node24', external: ['electron'], outfile: bundle });
   const env = { ...process.env };

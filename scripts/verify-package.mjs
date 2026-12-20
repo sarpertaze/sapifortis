@@ -154,7 +154,7 @@ if (pins) {
 if (full || manifest.bilgeulak) assert.deepEqual(JSON.parse(extractFile(asar, path.normalize(registryPath))), registry);
 const members = listPackage(asar).map(file => file.replaceAll('\\', '/').replace(/^\//, ''));
 for (const file of members) checkStandardFile(file);
-for (const entry of ['dist/main.cjs', 'dist/preload.cjs', 'dist/credential-events.cjs', 'dist/extension-context-menu.cjs', 'dist/translation-worker.cjs', 'engine-lock.json', 'assets/languages/core/en-US.json', 'assets/languages/core/tr.json', 'assets/languages/core/sv.json']) {
+for (const entry of ['dist/main.cjs', 'dist/preload.cjs', 'dist/html-drop.cjs', 'dist/credential-events.cjs', 'dist/extension-context-menu.cjs', 'dist/translation-worker.cjs', 'engine-lock.json', 'assets/languages/core/en-US.json', 'assets/languages/core/tr.json', 'assets/languages/core/sv.json']) {
   assert.ok(members.includes(entry), `Missing ASAR entry: ${entry}`);
 }
 assert.ok(!members.some(file => /(^assets\/languages\/optional\/|\.gguf$|\.civ5save$|\.key$)/i.test(file)));

@@ -1,19 +1,24 @@
+import { dialogText } from './dialog-copy';
 import { collectGroups, moveTab, setMembership, styleTabs } from './tab-groups';
 import { browserShortcut } from '../../shared/shortcuts';
 import type { PopupHost } from '../services/credential-popup';
-import { app, shell, webContents } from 'electron';
+import { app, dialog, net, shell, webContents } from 'electron';
+import { localDocument, localHtml, localScheme } from './local-html';
 import { AutomaticTabPerformance, processMemory } from './tab-performance';
 import { confirmPdfClose, setPdfDirty } from '../documents';
 import { deviceTest } from './device-test';
+import { bindMeetingScreen } from './meeting-screen';
+import { meetingMini, meetingSite } from './meeting-mini';
 import { siteIcon } from './site-icon';
-import { freshAccess, requestAccess, type Access } from './media-access';
+import { checkMeetingDevices, freshAccess, requestAccess, type Access } from './media-access';
 import { cleanLink, kinds, permissions, unusualHost, verdict, type Permission } from './security-policy';
 import { Protection, totals } from './protection';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { profileColors, type ProfileColor } from '../../shared/bridge';
 import { minimumExtensionArea, minimumSplitArea, paneGutter, splitSize } from '../../shared/pane-layout';
-import { BaseWindow, BrowserWindow, clipboard, dialog, Menu, screen, session, webFrameMain, WebContentsView } from 'electron';
+import { appDialogs } from './app-dialog';
+import { BaseWindow, BrowserWindow, clipboard, Menu, screen, session, webFrameMain, WebContentsView } from 'electron';
 import type { DownloadItem, Input, MenuItemConstructorOptions, OnBeforeRequestListenerDetails, Rectangle, Session,
   WebContents, WebFrameMain, WebPreferences, WindowOpenHandlerResponse } from 'electron';
 import { ExtensionHub } from './extension-hub';
@@ -54,6 +59,7 @@ export interface PlatformOptions {
   onAgentBoundary?(shell:WebContents):void;
   dataRoot: string;
   preloadPath: string;
+  dropPreloadPath?: string;
   credentialPreloadPath?: string;
   watchCredentials?(contents: WebContents, context: () => BrowserContext, hint: (value: string) => void, host: PopupHost): () => void;
   extensionPreloadPath: string;
@@ -70,6 +76,7 @@ export interface PlatformOptions {
 }
 
 interface Tab extends StoredTab {
+  miniDismissed?: boolean;
   dismissCredentials?: () => void;
   homeSourceId?: string;
   closeVetoUntil?: number;
@@ -103,6 +110,8 @@ interface LiveArrangement extends Arrangement {
 }
 
 interface BrowserOwner {
+  mini?: { tab: Tab; win:BrowserWindow; dispose():void };
+  miniTimer?: NodeJS.Timeout;
   agentSelection?:number;
   panelRequest?:number;
   window: BaseWindow;
@@ -674,7 +683,7 @@ class BrowserPlatform {
     return focused && !owner.privateMode && page.protocol === 'https:';
   }
 
-  private accessTarget(contents: WebContents, origin: string) {
+  private accessTarget(contents: WebContents, origin: string, media = false) {
     const site = this.sites.get(contents.id);
     if (!site?.tab || site.tab.parked || site.tab.extensionId || !origin.startsWith('https://')) return;
     const { owner, tab } = site;
@@ -685,24 +694,27 @@ class BrowserPlatform {
     const profile = this.protection.profile(id, ephemeral);
     const rules = profile.rules[origin] ?? {};
     const revision = access.revision;
+    const mini = media && owner.mini?.tab === tab ? owner.mini : undefined;
+    const parent = mini?.win ?? owner.window;
     return {
       access,
-      parent: owner.window,
+      parent,
       ephemeral,
       rules,
       locale: () => this.options.locale?.(owner.profileId) ?? Promise.resolve('en-US'),
-      valid: () =>
+      valid: (picker?: BrowserWindow) =>
         tab.access === access &&
         access.revision === revision &&
         !owner.closed &&
         !owner.switching &&
         !contents.isDestroyed() &&
         tab.view?.webContents === contents &&
-        owner.activeId === tab.id &&
+        (mini ? owner.mini === mini : owner.activeId === tab.id && owner.mini?.tab !== tab) &&
         tab.view.getVisible() &&
-        owner.window.isVisible() &&
-        owner.window.isFocused() &&
-        !contents.isLoadingMainFrame() &&
+        !parent.isDestroyed() && parent.isVisible() &&
+        (parent.isFocused() || !!(picker && !picker.isDestroyed() && picker.isFocused() &&
+          picker.getParentWindow() === parent)) &&
+        (media ? !access.navigating && tab.url === contents.getURL() : !contents.isLoadingMainFrame()) &&
         httpUrl(contents.getURL())?.origin === origin,
       save: (keys: Permission[], value: 'allow' | 'block') => {
         const next = profile.rules[origin] ?? {};
@@ -717,10 +729,11 @@ class BrowserPlatform {
   }
 
   private mediaHandlers(partition: Session) {
-    const find = (wc: WebContents, origin: string) =>
-      wc.session === partition ? this.accessTarget(wc, origin) : undefined;
+    const find = (wc: WebContents, origin: string, permission: string) =>
+      wc.session === partition ? this.accessTarget(wc, origin, permission === 'media' || permission === 'speaker-selection') : undefined;
     // Electron 45 shares one permission for legacy desktop sources and the modern picker.
-    // Deny both until every capture path can enforce an explicit source choice.
+    // Remote pages never get direct desktop access. Only the isolated local
+    // meeting controller can capture a display explicitly selected by the user.
     partition.setDisplayMediaRequestHandler((_request, answer) => answer(null));
     const standard = (wc: WebContents | null, permission: string, origin: string, main: boolean) => {
       const site = wc && this.sites.get(wc.id);
@@ -733,8 +746,8 @@ class BrowserPlatform {
     partition.setPermissionRequestHandler((wc, permission, answer, details) => {
       const origin = httpUrl(details.requestingUrl)?.origin ?? '';
       if (standard(wc, permission, origin, details.isMainFrame)) return answer(true);
-      const target = details.isMainFrame && find(wc, origin);
-      if (!target || !target.valid()) return answer(false);
+      const target = details.isMainFrame && find(wc, origin, permission);
+      if (!target || (!target.access.meetingTask && !target.valid())) return answer(false);
       if (permission === 'display-capture' || (permission === 'media' && target.mediaPaused)) return answer(false);
       if ('securityOrigin' in details && details.securityOrigin && httpUrl(details.securityOrigin)?.origin !== origin)
         return answer(false);
@@ -744,11 +757,15 @@ class BrowserPlatform {
       );
     });
     partition.setPermissionCheckHandler((wc, permission, origin, details) => {
-      if (standard(wc, permission, origin, details.isMainFrame)) return true;
-      const target = wc && details.isMainFrame && find(wc, origin);
+      const normalizedOrigin = httpUrl(origin)?.origin ?? '';
+      if (standard(wc, permission, normalizedOrigin, details.isMainFrame)) return true;
+      const target = wc && details.isMainFrame && find(wc, normalizedOrigin, permission);
       if (!target || !target.valid()) return false;
       const keys = kinds(permission, details.mediaType ? [details.mediaType] : []);
-      if (permission === 'media' && (target.mediaPaused || !keys.every((key) => target.access.granted.has(key)))) return false;
+      if (permission === 'media') {
+        if (target.mediaPaused || !keys.length || !wc || httpUrl(details.requestingUrl)?.origin !== normalizedOrigin)
+          return false;
+      }
       return verdict(keys, target.rules, target.access.once) === 'grant';
     });
   }
@@ -978,7 +995,7 @@ class BrowserPlatform {
                   'Cancel',
                   'Clear site data',
                 ];
-        const choice = await dialog.showMessageBox(owner.window, {
+        const choice = await appDialogs.showMessageBox(owner.window, {
           type: 'warning',
           message: text[0],
           detail: origin + '\nLocal storage · IndexedDB · Service workers' + (cookies ? '\n' + text[1] : ''),
@@ -1369,9 +1386,9 @@ class BrowserPlatform {
   async openWindow(request: WindowRequest = {}, from?: BrowserOwner): Promise<BaseWindow> {
     if (this.disposed) throw new Error('The browser is shutting down.');
     await this.protection.ready;
-    const destination = request.url === undefined ? undefined : httpUrl(request.url);
+    const destination = httpUrl(request.url) ?? localHtml(request.url);
     if (request.url !== undefined && !destination)
-      throw new Error('External browser launches require a valid HTTP or HTTPS URL.');
+      throw new Error('Open a web address or a local HTML file.');
     const guestMode = request.guestMode === true || from?.guestMode === true;
     const privateMode = request.privateMode === true || guestMode;
     const firstWindow = !from && !request.workspaceId &&
@@ -1468,6 +1485,7 @@ class BrowserPlatform {
       else window.destroy();
     });
     shell.webContents.on('before-input-event', (event, input) => this.shortcut(owner, event, input, true));
+    this.bindHtmlDrop(owner, shell.webContents);
     const resize = () => this.layout(owner);
     window.on('resize', resize);
     window.on('enter-full-screen', () => {
@@ -1484,12 +1502,17 @@ class BrowserPlatform {
     });
     window.on('show', () => this.update(owner));
     window.on('hide', () => this.update(owner));
-    window.on('minimize', () => this.update(owner));
+    window.on('minimize', () => { this.update(owner); this.scheduleMini(owner); });
     window.on('focus', () => {
+      clearTimeout(owner.miniTimer);
+      if (owner.mini?.tab.id === owner.activeId) this.endMini(owner);
       if (!this.disposed && !owner.privateMode && !owner.switching) this.rememberWorkspace(owner);
       this.emitWindowFocus(owner.session);
     });
-    window.on('blur', () => setImmediate(() => this.emitWindowFocus(owner.session)));
+    window.on('blur', () => {
+      this.scheduleMini(owner);
+      setImmediate(() => this.emitWindowFocus(owner.session));
+    });
     window.on('close', event => {
       if (!owner.closed && !confirmPdfClose(window)) { event.preventDefault(); return; }
       if (!owner.primary || owner.closed) return;
@@ -1524,6 +1547,8 @@ class BrowserPlatform {
   private closeOwner(owner: BrowserOwner) {
     if (owner.closed) return;
     owner.closed = true;
+    clearTimeout(owner.miniTimer);
+    this.endMini(owner);
     if (!this.disposed) this.recovery.record(owner, 'window');
     this.windows.delete(owner.shell.webContents.id);
     this.emitWindowFocus(owner.session);
@@ -1547,6 +1572,7 @@ class BrowserPlatform {
   }
 
   private releaseTabBindings(owner: BrowserOwner, tab: Tab) {
+    if (owner.mini?.tab === tab) this.endMini(owner);
     if (owner.fullscreenId === tab.id) owner.fullscreenId = undefined;
     clearTimeout(tab.pauseTimer);
     tab.pause = undefined;
@@ -1565,6 +1591,7 @@ class BrowserPlatform {
   }
 
   private releaseIsolated(id: string, partition: Session) {
+    if (partition.protocol.isProtocolHandled(localScheme)) partition.protocol.unhandle(localScheme);
     this.releaseNetwork(partition);
     this.protection.forget(id);
     void partition.clearStorageData().catch(() => undefined);
@@ -1602,6 +1629,7 @@ class BrowserPlatform {
   }
 
   private parkWorkspace(owner: BrowserOwner) {
+    this.endMini(owner);
     // The views stay attached to the same window and profile. Hide both panes before switching.
     this.layout(owner);
     const tabs: Tab[] = [];
@@ -1662,7 +1690,7 @@ class BrowserPlatform {
     const leftWidth = split ? splitSize(viewport.width, owner.splitRatio).value : viewport.width;
     for (const tab of owner.tabs) {
       const view = tab.view;
-      if (!view) continue;
+      if (!view || owner.mini?.tab === tab) continue;
       const left = tab.id === (owner.fullscreenId ?? owner.activeId);
       const right = split && tab.id === owner.splitId;
       const visible = canShow && !!tab.url && !tab.error && Boolean(left || right);
@@ -1714,6 +1742,8 @@ class BrowserPlatform {
         const page = liveContents(tab);
         return {
           isolated: !!tab.isolated,
+          miniAvailable: !!this.miniSite(owner,tab),
+          miniOpen: owner.mini?.tab === tab,
           access: [...(tab.access?.granted ?? [])],
           mediaPaused: !!tab.pausedMediaOrigin && tab.pausedMediaOrigin === tab.access?.origin,
           audible: page?.isCurrentlyAudible() ?? false,
@@ -1753,7 +1783,7 @@ class BrowserPlatform {
       findResult: active.findResult,
       fullscreen: owner.window.isFullScreen(),
       htmlFullscreen: owner.fullscreenId !== undefined,
-      pageVisible: active.view?.getVisible() ?? false,
+      pageVisible: owner.mini?.tab !== active && !!active.view?.getVisible(),
       chromeOverlay: owner.overlay && !owner.fullscreenId && owner.window.contentView.children.at(-1) === owner.shell,
       extensionSidePanel: this.sidePanels.state(this.sidePanelWindow(owner)),
       windowVisible: owner.window.isVisible() && !owner.window.isMinimized(),
@@ -1775,11 +1805,72 @@ class BrowserPlatform {
     }
   }
 
+  private miniSite(owner:BrowserOwner,tab:Tab) {
+    if (owner.privateMode || owner.guestMode || tab.parked || tab.isolated || tab.extensionId ||
+        tab.crashed || tab.error || !tab.view || !tab.url) return;
+    const url=httpUrl(tab.url);
+    if (url?.protocol!=='https:') return;
+    return meetingSite(tab.url) ?? (tab.access?.granted.size ? url.host : undefined);
+  }
+
+  private scheduleMini(owner:BrowserOwner) {
+    clearTimeout(owner.miniTimer);
+    if (owner.closed || owner.mini || owner.switching) return;
+    const id=owner.activeId;
+    owner.miniTimer=setTimeout(()=>{
+      if (owner.closed || owner.switching || owner.window.isDestroyed() || id!==owner.activeId ||
+          (owner.window.isFocused() && !owner.window.isMinimized()) ||
+          owner.window.getChildWindows().some(w=>w.isVisible())) return;
+      if (this.startMini(owner,this.current(owner))) this.update(owner);
+    },350);
+  }
+
+  private endMini(owner:BrowserOwner) {
+    const mini=owner.mini;
+    if (!mini) return;
+    owner.mini=undefined;
+    mini.dispose();
+    if (!owner.closed && !owner.window.isDestroyed() && !owner.switching) {
+      this.layout(owner);
+      this.update(owner);
+    }
+  }
+
+  private startMini(owner:BrowserOwner,tab:Tab,manual=false) {
+    const site=this.miniSite(owner,tab);
+    const page=liveContents(tab);
+    if (!site || !page || !tab.view || owner.mini || owner.closed || owner.switching ||
+        owner.splitId || owner.fullscreenId || tab.access?.pending || tab.access?.navigating ||
+        page.getURL()!==tab.url) return false;
+    if (!manual && (tab.miniDismissed || !meetingSite(tab.url) ||
+        !(tab.access?.granted.has('screen') || page.isCurrentlyAudible() || tab.playing))) return false;
+    tab.dismissCredentials?.();
+    try {
+      const locale=this.options.locale?.(owner.profileId) ?? Promise.resolve(app.getLocale());
+      const mini=meetingMini(owner.window,tab.view,site,locale,!!this.options.hiddenTestWindow,back=>{
+        if (owner.mini?.tab!==tab) return;
+        tab.miniDismissed=!back;
+        this.endMini(owner);
+        if (back && !owner.closed && !owner.switching && owner.tabs.includes(tab)) {
+          this.activateWindow(owner);
+          this.focusTab(owner,tab);
+          this.persist(owner);
+          this.update(owner);
+        }
+      });
+      tab.miniDismissed=false;
+      owner.mini={ tab, win:mini.win, dispose:mini.dispose };
+      return true;
+    } catch { return false; }
+  }
+
   private focusTab(owner: BrowserOwner, tab: Tab) {
+    if (owner.mini?.tab===tab) this.endMini(owner);
     if (tab.id!==owner.activeId) owner.agentSelection=(owner.agentSelection??0)+1;
     const previous = owner.tabs.find(item => item.id === owner.activeId);
     if (previous && previous !== tab && previous.view) this.extensionDebugger.deactivate(previous.view.webContents.id);
     if (owner.fullscreenId && owner.fullscreenId !== tab.id) this.leavePageFullscreen(owner);
+    if (previous && previous!==tab && !owner.mini) this.startMini(owner,previous);
     if (owner.splitId === tab.id) owner.splitId = owner.activeId;
     owner.activeId = tab.id;
     this.ensureView(owner, tab);
@@ -1802,7 +1893,28 @@ class BrowserPlatform {
     return tab;
   }
 
+  private bindHtmlDrop(owner: BrowserOwner, contents: WebContents, tab?: Tab) {
+    contents.ipc.on('sapifortis:html-drop', (event, value: unknown) => {
+      if (owner.closed || owner.switching || event.senderFrame !== contents.mainFrame ||
+          (tab && (liveContents(tab) !== contents || !tab.view?.getVisible()))) return;
+      const file = localHtml(value);
+      if (file && owner.tabs.length < maxTabs) this.ingress(owner, file.href);
+    });
+  }
+
+  private async pickHtml(owner: BrowserOwner) {
+    const { canceled, filePaths } = await dialog.showOpenDialog(owner.window, {
+      properties: ['openFile', 'dontAddToRecent'], filters: [{ name: 'HTML', extensions: ['html', 'htm'] }],
+    });
+    const file = localHtml(filePaths[0]);
+    if (!canceled && file && !owner.closed && !owner.switching) this.ingress(owner, file.href);
+  }
+
   private ingress(owner: BrowserOwner, url: string) {
+    if (localHtml(url)) {
+      this.createTab(owner, url, false, undefined, true);
+      return;
+    }
     const current = this.current(owner);
     if (owner.tabs.length === maxTabs || !current.url) this.navigate(owner, url);
     else this.createTab(owner, url);
@@ -1811,7 +1923,7 @@ class BrowserPlatform {
   private navigate(owner: BrowserOwner, url: string) {
     const tab = this.current(owner);
     tab.homeSourceId = undefined;
-    if (tab.extensionId) {
+    if (tab.extensionId || localHtml(tab.url)) {
       this.destroyTab(owner, tab);
       tab.extensionId = undefined;
     }
@@ -1842,19 +1954,33 @@ class BrowserPlatform {
     contents.on('will-redirect', (event) => { if (event.isMainFrame && !allow(event.url)) event.preventDefault(); });
     contents.on('content-bounds-updated', (event) => event.preventDefault());
     contents.on('will-attach-webview', (event) => event.preventDefault());
-    contents.on('before-input-event', (event, input) => this.shortcut(owner, event, input));
+    contents.on('before-input-event', (event, input) => {
+      // A shortcut in the floating meeting must never close or reload a different tab.
+      if (owner.mini && liveContents(owner.mini.tab)===contents) {
+        if (input.type==='keyDown' && input.control && input.key.toLowerCase()==='w') {
+          event.preventDefault();
+          owner.mini.tab.miniDismissed=true;
+          this.endMini(owner);
+        }
+        return;
+      }
+      this.shortcut(owner, event, input);
+    });
   }
 
   private ensureView(owner: BrowserOwner, tab: Tab, forPanel = false) {
     // Home is rendered by the trusted shell. Give tab-scoped panels a separate, empty
     // web contents ID without loading the shell or navigating the user's new tab.
     const emptyTarget = forPanel && !tab.url && !tab.isolated && !tab.extensionId && !owner.privateMode;
-    if (owner.switching || tab.view || (!emptyTarget && (!tab.url || (!tab.extensionId && !httpUrl(tab.url))))) return;
+    const file = tab.isolated && localHtml(tab.url);
+    const local = file ? localDocument(file) : undefined;
+    if (owner.switching || tab.view || (!emptyTarget && (!tab.url || (!local && !tab.extensionId && !httpUrl(tab.url))))) return;
     if (tab.extensionId && !this.extensions.running(owner.profileId, owner.session, tab.extensionId)) return;
     const partition = tab.isolated
       ? session.fromPartition('isolated-' + randomUUID(), { cache: false })
       : owner.session;
-    if (tab.isolated) {
+    if (local) local.register(partition, net);
+    else if (tab.isolated) {
       this.network(owner, partition, true);
       // Keep downloads out of the regular profile's archive and always ask for a destination.
       partition.on('will-download', (_event, item) =>
@@ -1863,7 +1989,8 @@ class BrowserPlatform {
     }
     const credentialPreload = !owner.privateMode && !tab.isolated && !tab.extensionId && this.options.credentialPreloadPath;
     const preferences = { ...remotePreferences(partition), disableHtmlFullscreenWindowResize: true,
-      ...(credentialPreload ? { preload: credentialPreload } : {}) };
+      ...(!tab.extensionId && this.options.dropPreloadPath ? { preload: this.options.dropPreloadPath } : {}),
+      ...(credentialPreload ? { preload: credentialPreload, enableBlinkFeatures: 'SpeakerSelection' } : {}) };
     const view = new WebContentsView({
       // Background throttling must match regular website views. Disabling it forces
       // pages to stay visible to Chromium and makes lifecycle freeze requests ineffective.
@@ -1886,6 +2013,19 @@ class BrowserPlatform {
         { command: login ? 'manage-passwords' : 'manage-addresses' }),
     });
     this.sites.set(contents.id, { owner, tab, contents });
+    if (!tab.extensionId) this.bindHtmlDrop(owner, contents, tab);
+    if (credentialPreload) contents.ipc.handle('sapifortis:meeting-screen-devices', async event => {
+      if (event.senderFrame !== contents.mainFrame) return;
+      const target = this.accessTarget(contents, 'https://meet.google.com', true);
+      if (target && !target.mediaPaused) await checkMeetingDevices(target, new URL(contents.getURL()));
+    });
+    if (credentialPreload) bindMeetingScreen(contents,
+      () => this.accessTarget(contents, 'https://meet.google.com', true),
+      () => owner.tabs.flatMap(other => {
+        const page = liveContents(other);
+        return page && page !== contents && page.session === partition && !other.isolated && !other.extensionId &&
+          !other.parked && httpUrl(page.getURL()) ? [page] : [];
+      }));
     const contentsId = contents.id;
     contents.once('destroyed', () => {
       this.sites.delete(contentsId);
@@ -1941,11 +2081,11 @@ class BrowserPlatform {
       });
     }
     const allow = (url: string) => currentView() &&
-      (extensionId
+      (local ? !!local.display(url) : extensionId
         ? this.extensions.pageAllowed(owner.profileId, owner.session, extensionId, url)
         : httpUrl(url) !== undefined);
     this.guardContents(owner, contents, allow);
-    contents.setWindowOpenHandler((details) => (extensionId ? { action: 'deny' } : this.popup(owner, tab, details)));
+    contents.setWindowOpenHandler((details) => (extensionId || local ? { action: 'deny' } : this.popup(owner, tab, details)));
     contents.on('context-menu', (_event, params) => {
       if (!owner.closed && tab.view?.getVisible()) void this.contextMenu(owner, tab, params)
         .catch(() => console.warn('Context menu unavailable'));
@@ -1958,19 +2098,29 @@ class BrowserPlatform {
     });
     contents.on('did-start-navigation', (details) => {
       if (!currentView() || !details.isMainFrame || details.isSameDocument) return;
+      if (owner.mini?.tab===tab) this.endMini(owner);
+      tab.miniDismissed=false;
+      tab.playing=false;
+      if (tab.access) {
+        tab.access.navigating = true;
+        tab.access.revision++;
+      }
       tab.closeVetoUntil = undefined;
       tab.error = undefined;
       tab.secureUpgrade = false;
       tab.findResult = undefined;
       tab.lastFind = undefined;
       tab.findRequest = undefined;
-      if (allow(details.url)) tab.url = details.url;
+      if (allow(details.url)) tab.url = local?.display(details.url) ?? details.url;
       this.layout(owner);
       this.update(owner);
     });
     const notify = () => { if (currentView()) this.update(owner); };
     contents.on('did-start-loading', notify);
-    contents.on('did-stop-loading', notify);
+    contents.on('did-stop-loading', () => {
+      if (currentView() && tab.access) tab.access.navigating = false;
+      notify();
+    });
     contents.on('audio-state-changed', notify);
     contents.on('media-started-playing', () => {
       if (tab.view !== view) return;
@@ -2012,7 +2162,7 @@ class BrowserPlatform {
       tab.blocked = 0;
       tab.domains = undefined;
       tab.embedded = undefined;
-      tab.url = url;
+      tab.url = local?.display(url) ?? url;
       this.setSound(owner, tab);
       pendingVisit = { url, status };
       tab.title = (contents.getTitle() || httpUrl(url)?.hostname || tab.title).slice(0, 220);
@@ -2039,7 +2189,8 @@ class BrowserPlatform {
     });
     contents.on('did-navigate-in-page', (_event, url, mainFrame) => {
       if (!mainFrame || !allow(url)) return;
-      tab.url = url;
+      if (owner.mini?.tab===tab && meetingSite(tab.url)!==meetingSite(url)) this.endMini(owner);
+      tab.url = local?.display(url) ?? url;
       this.persist(owner);
       this.update(owner);
     });
@@ -2069,6 +2220,7 @@ class BrowserPlatform {
     });
     contents.on('render-process-gone', () => {
       if (owner.closed || tab.view !== view) return;
+      if (owner.mini?.tab===tab) this.endMini(owner);
       if (tab.parked) return this.discardPage(owner, tab);
       tab.access = undefined;
       tab.crashed = true;
@@ -2104,7 +2256,7 @@ class BrowserPlatform {
       this.update(owner);
     });
     this.layout(owner);
-    if (tab.url) void contents.loadURL(tab.url).catch(() => undefined);
+    if (tab.url) void contents.loadURL(local?.href ?? tab.url).catch(() => undefined);
   }
 
   private visit(owner: BrowserOwner, tab: Tab) {
@@ -2360,6 +2512,7 @@ class BrowserPlatform {
         case 'reload': case 'hard-reload': action = () => this.reload(owner, active, command === 'hard-reload'); break;
         case 'back': case 'forward': action = () => this.go(owner, active, command); break;
         case 'reopen-tab': action = () => this.reopen(owner); break;
+        case 'open-file': action = () => this.pickHtml(owner); break;
         case 'new-tab': action = () => { this.createTab(owner); signal('focus-address')(); }; break;
         case 'close-tab': action = fromShell ? signal(command) : () => this.requestTabClose(owner, active); break;
         case 'close-window': action = () => owner.window.close(); break;
@@ -2421,7 +2574,7 @@ class BrowserPlatform {
         : locale === 'sv'
           ? ['Stäng fliken?', 'Osparade ändringar kan gå förlorade.', 'Avbryt', 'Stäng flik']
           : ['Close this tab?', 'Unsaved changes may be lost.', 'Cancel', 'Close tab'];
-      const { response } = await dialog.showMessageBox(owner.window, {
+      const { response } = await appDialogs.showMessageBox(owner.window, {
         type: 'warning', message: text[0], detail: text[1], buttons: text.slice(2), defaultId: 0, cancelId: 0,
       });
       if (response === 1 && current()) this.closeTab(owner, tab);
@@ -2485,6 +2638,11 @@ class BrowserPlatform {
   private tabAction(owner: BrowserOwner, tab: Tab, action: unknown, args: Record<string, unknown>) {
     const contents = tab.view?.webContents;
     switch (action) {
+      case 'meeting-mini':
+        if (owner.mini?.tab===tab) this.focusTab(owner,tab);
+        else if (tab.id===owner.activeId && owner.tabs.length<maxTabs && this.startMini(owner,tab,true))
+          this.createTab(owner);
+        break;
       case 'duplicate':
         if (tab.extensionId) throw new Error('Open another extension action from Extension Hub.');
         this.createTab(owner, tab.url, false, { ...storedTab(tab), id: randomUUID(), url: tab.url }, !!tab.isolated);
@@ -2702,13 +2860,13 @@ class BrowserPlatform {
       ) {
         throw new Error('Switch every open window to another workspace before removing it.');
       }
-      const { response } = await dialog.showMessageBox(owner.window, {
+      const { response } = await appDialogs.showMessageBox(owner.window, {
         type: 'warning',
         buttons: ['Cancel', 'Remove workspace'],
         defaultId: 0,
         cancelId: 0,
-        message: `Remove “${entry.label}” and its saved tab arrangement?`,
-        detail: 'Profile site data remains in its profile.',
+        message: dialogText(owner.window, `Remove “${entry.label}” and its saved tab arrangement?`, `“${entry.label}” çalışma alanı ve kayıtlı sekme düzeni kaldırılsın mı?`, `Ta bort arbetsytan ”${entry.label}” och dess sparade fliklayout?`),
+        detail: dialogText(owner.window, 'Profile site data remains in its profile.', 'Site verileri profilde kalır.', 'Webbplatsdata finns kvar i profilen.'),
       });
       if (
         response === 1 &&
@@ -3052,9 +3210,12 @@ class BrowserPlatform {
       case 'browser.close':
         await this.requestTabClose(owner, this.tab(owner, args.id));
         break;
-      case 'browser.navigate':
-        this.navigate(owner, addressDestination(args.url, this.policy(owner).search).href);
+      case 'browser.navigate': {
+        const file = localHtml(typeof args.url === 'string' ? args.url.trim() : undefined);
+        if (file) this.ingress(owner, file.href);
+        else this.navigate(owner, addressDestination(args.url, this.policy(owner).search).href);
         break;
+      }
       case 'browser.back':
         this.go(owner, tab, 'back');
         break;

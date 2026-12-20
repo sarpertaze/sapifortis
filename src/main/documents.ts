@@ -1,29 +1,90 @@
-import { dialog, type BaseWindow, type WebContents } from 'electron';
+import { BaseWindow, dialog, type WebContents } from 'electron';
 import { open, copyFile, mkdtemp, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { PDF_EDIT_LIMIT, PDF_VIEW_LIMIT, validPdfRange } from '../shared/pdf';
+import { showAppDialog } from './platform/app-dialog';
 import path from 'node:path';
 
-const unsaved = new WeakMap<BaseWindow, string>();
+type PdfCloseState = { locale: string; pending: boolean; approved: boolean };
+const unsaved = new WeakMap<BaseWindow, PdfCloseState>();
+let askingToQuit = false;
+let quitApproval: Map<BaseWindow, PdfCloseState> | undefined;
 
 export function setPdfDirty(window: BaseWindow, dirty: boolean, locale?: unknown) {
-  if (dirty) unsaved.set(window, locale === 'tr' || locale === 'sv' ? locale : 'en-US');
+  if (dirty) unsaved.set(window, {
+    locale: locale === 'tr' || locale === 'sv' ? locale : 'en-US', pending: false, approved: false,
+  });
   else unsaved.delete(window);
 }
 
-export function confirmPdfClose(window: BaseWindow) {
-  const locale = unsaved.get(window);
-  if (!locale) return true;
+async function discardConfirmed(window: BaseWindow, state: PdfCloseState) {
+  const { locale } = state;
   const [message, keep, discard] = locale === 'tr'
     ? ['PDF’deki kaydedilmemiş değişiklikler silinsin mi?', 'Düzenlemeye devam et', 'Kaydetmeden kapat']
     : locale === 'sv'
       ? ['Vill du kasta osparade ändringar i PDF-filen?', 'Fortsätt redigera', 'Stäng utan att spara']
       : ['Discard unsaved PDF changes?', 'Keep editing', 'Close without saving'];
-  return dialog.showMessageBoxSync(window, {
-    type: 'warning', title: 'Sapifortis', message, buttons: [keep, discard], defaultId: 0, cancelId: 0,
-  }) === 1;
+  const { response } = await showAppDialog(window, {
+    type: 'warning', title: 'Sapifortis', locale, message, buttons: [keep, discard], defaultId: 0, cancelId: 0,
+  });
+  return response === 1 && !window.isDestroyed() && unsaved.get(window) === state;
+}
+
+export function confirmPdfClose(window: BaseWindow) {
+  // Electron requires a synchronous veto. Retry close once, only for the
+  // original dirty document and only after an explicit discard decision.
+  const state = unsaved.get(window);
+  if (!state) return true;
+  if (state.approved) {
+    state.approved = false;
+    return true;
+  }
+  if (state.pending || askingToQuit) return false;
+  state.pending = true;
+  void discardConfirmed(window, state).then(confirmed => {
+    state.pending = false;
+    if (!confirmed || window.isDestroyed() || unsaved.get(window) !== state) return;
+    state.approved = true;
+    window.close();
+  }).catch(() => {
+    state.pending = false;
+    state.approved = false;
+  });
+  return false;
+}
+
+// App disposal destroys windows directly. Collect decisions without closing a
+// single document until all current revisions have received explicit consent.
+export function confirmPdfQuit(retry: () => void): boolean {
+  const dirty = new Map<BaseWindow, PdfCloseState>();
+  for (const window of BaseWindow.getAllWindows()) {
+    const state = unsaved.get(window);
+    if (state) dirty.set(window, state);
+  }
+  if (quitApproval) {
+    const approved = quitApproval;
+    quitApproval = undefined;
+    return [...dirty].every(([window,state]) => approved.get(window) === state);
+  }
+  if (askingToQuit) return false;
+  if (!dirty.size) return true;
+  if ([...dirty.values()].some(state => state.pending || state.approved)) return false;
+  askingToQuit = true;
+  void (async () => {
+    try {
+      for (const [window,state] of dirty) {
+        if (window.isDestroyed() || unsaved.get(window) !== state || !await discardConfirmed(window,state)) return;
+      }
+      quitApproval = dirty;
+      retry();
+    } finally {
+      askingToQuit = false;
+      quitApproval = undefined;
+    }
+  })().catch(() => {}); // Keep every window open if a prompt fails.
+  return false;
 }
 
 type InputFile = { file: FileHandle; size: number; modified: number };

@@ -10,6 +10,10 @@ const palettes = {
 };
 const windowThemes = new Map<BaseWindow, string>();
 
+export function windowTheme(window: BaseWindow) {
+  return windowThemes.get(window) ?? 'midnight';
+}
+
 function captionPalette(theme: string) {
   if (nativeTheme.shouldUseHighContrastColors) {
     return { color: systemPreferences.getColor('window'), symbolColor: systemPreferences.getColor('window-text') };

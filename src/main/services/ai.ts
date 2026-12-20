@@ -1,3 +1,5 @@
+import { dialogText } from '../platform/dialog-copy';
+import { appDialogs } from '../platform/app-dialog';
 import { dialog, safeStorage } from 'electron';
 import { freemem } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
@@ -338,9 +340,9 @@ export class AiService {
       if (action === 'verify') await this.validateInstalled(profile, model, true);
       else {
         if (this.generation || this.active.get(file)?.controller) throw new Error('Stop work before removing this model.');
-        const decision = await dialog.showMessageBox(owner.window, {
-          type: 'warning', message: `Remove ${model.name} from this profile?`,
-          detail: 'The managed artifact for this profile will be deleted.',
+        const decision = await appDialogs.showMessageBox(owner.window, {
+          type: 'warning', message: dialogText(owner.window, `Remove ${model.name} from this profile?`, `${model.name} bu profilden kaldırılsın mı?`, `Ta bort ${model.name} från den här profilen?`),
+          detail: dialogText(owner.window, 'The managed artifact for this profile will be deleted.', 'Bu profile ait model dosyası silinecek.', 'Modellfilen för den här profilen tas bort.'),
           buttons: ['Cancel', 'Remove'], defaultId: 0, cancelId: 0, noLink: true,
         });
         if (decision.response !== 1 || owner.window.isDestroyed()) return this.list(profile);

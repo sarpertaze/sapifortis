@@ -139,7 +139,12 @@ try {
     await when(`control ${text ?? selector}`, `(() => {
       const controls = [...document.querySelectorAll(${JSON.stringify(selector)})];
       const text = ${JSON.stringify(text)};
-      const control = controls.find((item) => text === null || item.textContent.trim() === text);
+      const control = controls.find(item => {
+        if (text === null) return true;
+        const label = item.cloneNode(true);
+        label.querySelectorAll("kbd").forEach(hint => hint.remove());
+        return label.textContent.trim() === text;
+      });
       if (!(control instanceof HTMLElement) || control.matches(":disabled") || control.closest("[inert]")) return false;
       control.click();
       return true;

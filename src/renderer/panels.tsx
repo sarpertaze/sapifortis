@@ -1,4 +1,5 @@
 import { Disclosure } from "./disclosure";
+import { confirmAction } from "./app-confirm";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Inspection, Security } from "./security";
 import { ModelHub } from "./local-ai";
@@ -367,8 +368,8 @@ export function Languages({ prefs, update }: { prefs: Preferences; update: Updat
           <div><strong>{localeLabels[id] ?? entry.label ?? id}</strong><p className="muted" role="status">{t(status)}</p></div>
           <div className="form-row">
             {installed && picked !== id && <button type="button" onClick={() => { void change({ locale: id }); }}>{t("Activate")}</button>}
-            {(installed || repair) && <button type="button" disabled={pending !== null} onClick={() => {
-              if (window.confirm(t("Remove language pack?"))) void packAction("remove", id);
+            {(installed || repair) && <button type="button" disabled={pending !== null} onClick={async () => {
+              if (await confirmAction(t("Remove language pack?"), t("Remove"), t("Cancel"))) void packAction("remove", id);
             }}>{t("Remove")}</button>}
             {(!installed || repair) && <button type="button" disabled={!data.canDownload || pending !== null}
               onClick={() => { void packAction("install", id); }}>{t(repair ? "Repair" : bundled ? "Install" : "Download")}</button>}
@@ -387,8 +388,8 @@ export function Languages({ prefs, update }: { prefs: Preferences; update: Updat
           {!included && <div className="form-row">
             {installed && <button type="button" disabled={pairPending !== null || !translations.data.available}
               onClick={() => { void translationAction("repair", pair); }}>{t("Repair")}</button>}
-            <button type="button" disabled={pairPending !== null || !translations.data.available} onClick={() => {
-              if (!installed || window.confirm(t("Remove translation pack?"))) void translationAction(installed ? "remove" : "install", pair);
+            <button type="button" disabled={pairPending !== null || !translations.data.available} onClick={async () => {
+              if (!installed || await confirmAction(t("Remove translation pack?"), t("Remove"), t("Cancel"))) void translationAction(installed ? "remove" : "install", pair);
             }}>{t(installed ? "Remove" : "Download")}</button>
           </div>}
         </div>;
@@ -751,7 +752,8 @@ export function Extensions({ leave, currentUrl, browser }: { leave: () => void; 
           void invoke("permission", { id: extension.id, mode: extension.enabled ? "off" : "all-sites" });
         }}>{t(extension.enabled ? "Disable" : "Enable")}</button>
         <button type="button" disabled={working} onClick={() => {
-          if (window.confirm(t("Remove extension?"))) void invoke("remove", { id: extension.id });
+          // Extension Hub confirms the exact installed extension in the main process.
+          void invoke("remove", { id: extension.id });
         }}>{t("Remove")}</button>
       </div>
     </article>)}

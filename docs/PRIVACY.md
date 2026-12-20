@@ -1,6 +1,10 @@
 # Sapifortis Browser privacy policy
 
-This notice describes the Windows Full build of Sapifortis Browser 1.2.0. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
+This notice describes the Windows Full build of Sapifortis Browser 1.2.3. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
+
+## Local HTML documents
+
+Opening an HTML file creates a temporary session for that document. The address bar shows the file URL. The document runs without Node.js, the regular profile’s cookies, password autofill or browser extensions. It can load supported assets from its folder and subfolders. Local tabs are excluded from browsing history, session recovery and device sync. The Windows installer adds an Open with option for .html and .htm files and leaves your default browser selection in place.
 
 ## Data on this computer
 

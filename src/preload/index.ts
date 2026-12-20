@@ -1,3 +1,4 @@
+import './html-drop';
 import { contextBridge, ipcRenderer } from 'electron';
 import { isBridgeAction, isBridgeChannel, type SapifortisBridge } from '../shared/bridge';
 

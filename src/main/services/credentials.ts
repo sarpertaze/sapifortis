@@ -1,6 +1,7 @@
 import type { PasswordConsent } from '../windows-consent';
 import { showCredentialPopup, type PopupHost } from './credential-popup';
 import { health } from '../platform/security-policy';
+import { appDialogs } from '../platform/app-dialog';
 import { app, clipboard, ClipboardItem, dialog, safeStorage, type BaseWindow, type WebFrameMain } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -472,7 +473,7 @@ export class CredentialService {
       const language = await this.locale?.(page.profile).catch(() => 'en-US');
       const labels = language === 'tr' || language === 'sv' ? promptText[language] : promptText['en-US'];
       if (!eligible()) return { saved: false };
-      const { response } = await dialog.showMessageBox(owner.window, {
+      const { response } = await appDialogs.showMessageBox(owner.window, {
         type: 'question', title: labels.title,
         message: existing ? labels.updateQuestion : labels.saveQuestion,
         detail: `${page.origin}\n${login.username}`,
@@ -726,7 +727,7 @@ export class CredentialService {
       const language = await this.transferLocale(owner.profileId);
       const labels = csvText[language];
       this.assertTransferScope(owner, context);
-      const warning = await dialog.showMessageBox(owner.window, {
+      const warning = await appDialogs.showMessageBox(owner.window, {
         type: 'warning', title: labels.exportTitle, message: labels.warning, detail: labels.detail,
         buttons: [labels.cancel, labels.export], defaultId: 0, cancelId: 0, noLink: true,
       });

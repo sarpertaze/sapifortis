@@ -1,4 +1,5 @@
 !define SAPIFORTIS_PROGID "SapifortisBrowser.URL"
+!define SAPIFORTIS_HTML "SapifortisBrowser.HTML"
 !define SAPIFORTIS_CLIENT "Software\Clients\StartMenuInternet\SapifortisBrowser"
 !define SAPIFORTIS_CAPABILITIES "${SAPIFORTIS_CLIENT}\Capabilities"
 !define MUI_BGCOLOR "1C1635"
@@ -322,6 +323,14 @@ Var SapifortisOrbitBodyFits
   WriteRegStr HKLM "${SAPIFORTIS_CAPABILITIES}" "ApplicationIcon" '$\"$INSTDIR\Sapifortis.exe$\",0'
   WriteRegStr HKLM "${SAPIFORTIS_CAPABILITIES}\URLAssociations" "http" "${SAPIFORTIS_PROGID}"
   WriteRegStr HKLM "${SAPIFORTIS_CAPABILITIES}\URLAssociations" "https" "${SAPIFORTIS_PROGID}"
+  ; Advertise HTML support without changing the user's default application.
+  WriteRegStr HKLM "${SAPIFORTIS_CAPABILITIES}\FileAssociations" ".html" "${SAPIFORTIS_HTML}"
+  WriteRegStr HKLM "${SAPIFORTIS_CAPABILITIES}\FileAssociations" ".htm" "${SAPIFORTIS_HTML}"
+  WriteRegStr HKLM "Software\Classes\${SAPIFORTIS_HTML}" "" "Sapifortis HTML"
+  WriteRegStr HKLM "Software\Classes\${SAPIFORTIS_HTML}\DefaultIcon" "" '$\"$INSTDIR\Sapifortis.exe$\",0'
+  WriteRegStr HKLM "Software\Classes\${SAPIFORTIS_HTML}\shell\open\command" "" '$\"$INSTDIR\Sapifortis.exe$\" $\"--open=%1$\"'
+  WriteRegStr HKLM "Software\Classes\.html\OpenWithProgids" "${SAPIFORTIS_HTML}" ""
+  WriteRegStr HKLM "Software\Classes\.htm\OpenWithProgids" "${SAPIFORTIS_HTML}" ""
   WriteRegStr HKLM "Software\RegisteredApplications" "Sapifortis Browser" "${SAPIFORTIS_CAPABILITIES}"
   WriteRegStr HKLM "Software\Classes\${SAPIFORTIS_PROGID}" "" "Sapifortis Browser URL"
   WriteRegStr HKLM "Software\Classes\${SAPIFORTIS_PROGID}" "URL Protocol" ""
@@ -348,6 +357,12 @@ Var SapifortisOrbitBodyFits
 
 !macro customUnInstall
   SetRegView 64
+  ReadRegStr $0 HKLM "Software\Classes\${SAPIFORTIS_HTML}\shell\open\command" ""
+  ${If} $0 == '$\"$INSTDIR\Sapifortis.exe$\" $\"--open=%1$\"'
+    DeleteRegValue HKLM "Software\Classes\.html\OpenWithProgids" "${SAPIFORTIS_HTML}"
+    DeleteRegValue HKLM "Software\Classes\.htm\OpenWithProgids" "${SAPIFORTIS_HTML}"
+    DeleteRegKey HKLM "Software\Classes\${SAPIFORTIS_HTML}"
+  ${EndIf}
   ReadRegStr $0 HKLM "Software\Classes\${SAPIFORTIS_PROGID}\shell\open\command" ""
   ${If} $0 == '$\"$INSTDIR\Sapifortis.exe$\" $\"--open=%1$\"'
     DeleteRegKey HKLM "Software\Classes\${SAPIFORTIS_PROGID}"

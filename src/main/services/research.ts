@@ -1,4 +1,5 @@
-import { dialog } from 'electron';
+import { dialogText } from '../platform/dialog-copy';
+import { appDialogs } from '../platform/app-dialog';
 import { createHash, randomUUID } from 'node:crypto';
 import type { BrowserDataStore } from './data-store.js';
 import type { ServiceContext } from './downloads.js';
@@ -166,11 +167,11 @@ export class ResearchService {
       }
     }
     if ((next.mode === 'automatic' && previous.mode !== 'automatic') || (next.searxng && next.searxng !== previous.searxng)) {
-      const result = await dialog.showMessageBox(owner.window, {
-        type: 'warning', message: next.mode === 'automatic' ? 'Enable automatic online research for this profile?'
-          : 'Use this SearXNG server for online research?',
+      const result = await appDialogs.showMessageBox(owner.window, {
+        type: 'warning', message: next.mode === 'automatic' ? dialogText(owner.window, 'Enable automatic online research for this profile?', 'Bu profil için otomatik çevrimiçi araştırma etkinleştirilsin mi?', 'Aktivera automatisk webbsökning för den här profilen?')
+          : dialogText(owner.window, 'Use this SearXNG server for online research?', 'Çevrimiçi araştırmada bu SearXNG sunucusu kullanılsın mı?', 'Använd den här SearXNG-servern för webbsökningar?'),
         detail: next.searxng && next.searxng !== previous.searxng ? next.searxng
-          : 'Research queries go to the chosen public provider. You can switch back to Offline at any time.',
+          : dialogText(owner.window, 'Research queries go to the chosen public provider. You can switch back to Offline at any time.', 'Sorgular seçilen sağlayıcıya gönderilir. İstediğiniz zaman çevrimdışı moda dönebilirsiniz.', 'Sökfrågorna skickas till den valda leverantören. Du kan när som helst återgå till offlineläget.'),
         buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (result.response !== 1 || owner.window.isDestroyed()) return previous;

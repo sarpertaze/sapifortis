@@ -1,5 +1,7 @@
 import { BrowserWindow, session, type BaseWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { mediaStyle } from './media-dialog';
+import { setWindowCaptionTheme, windowCaptionOptions, windowTheme } from './window-caption';
 
 const target = 'https://devices.sapifortis.invalid/';
 export const devicePage = `<!doctype html><meta charset="utf-8"><title>Sapifortis · Device test</title>
@@ -9,7 +11,7 @@ select,button{padding:9px;border:1px solid GrayText;border-radius:8px;font:inher
 select{width:100%;margin:6px 0 10px}button{cursor:pointer}video{width:100%;height:190px;background:#10111c;border-radius:10px}
 meter{display:block;width:100%;height:22px}p{font-size:14px}h2{margin:0}
 </style>
-<h2>Sapifortis</h2><p id="note"></p>
+<p id="note"></p>
 <label><span id="mic"></span><select id="audioinput"></select></label>
 <label><span id="cam"></span><select id="videoinput"></select></label>
 <label id="speaker"><span id="out"></span><select id="audiooutput"></select></label>
@@ -80,16 +82,23 @@ export function deviceTest(parent: BaseWindow, locale: string) {
     parent,
     modal: true,
     width: 560,
-    height: 680,
+    height: 715,
+    ...windowCaptionOptions(),
     autoHideMenuBar: true,
     webPreferences: { session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true, devTools: false },
   });
   const wc = win.webContents;
   const url = target + '#' + (locale === 'tr' || locale === 'sv' ? locale : 'en');
   win.setMenu(null);
+  setWindowCaptionTheme(win,windowTheme(parent));
+  const themed = devicePage.replace('</style>', '</style>'+mediaStyle(parent)+`<style>
+    body{overflow:auto;gap:9px}body:before{z-index:1}p{margin:0;color:var(--muted)}
+    select{padding:8px;margin:4px 0 0;color:var(--text);background:var(--card);border:1px solid var(--line)}
+    video{flex-shrink:0}#stop{color:var(--accent)}[role=status]{color:var(--text)}
+    </style>`);
   ses.protocol.handle('https', (req) =>
     req.url.split('#')[0] === target
-      ? new Response(devicePage, {
+      ? new Response(themed, {
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
             'Content-Security-Policy':

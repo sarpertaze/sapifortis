@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { isBridgeAction, isBridgeChannel } from '../shared/bridge';
 import { checkBrowserUpdates, releasePage } from './browser-updates';
-import { pdfAction, setPdfDirty } from './documents';
+import { confirmPdfQuit, pdfAction, setPdfDirty } from './documents';
 import { createPlatform } from './platform';
+import { localScheme, parseOpen } from './platform/local-html';
 import { setWindowCaptionTheme } from './platform/window-caption';
+import { setDialogLocale } from './platform/dialog-copy';
 import { coreLocales, createPreferences, type Preferences } from './preferences';
 import { createServices } from './services';
 import type { ResearchBrowserSnapshot } from '../shared/research-workspace';
@@ -35,18 +37,10 @@ app.enableSandbox();
 protocol.registerSchemesAsPrivileged([{
   scheme: 'sapifortis',
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+}, {
+  scheme: localScheme,
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
 }]);
-
-function parseOpen(args: string[]) {
-  const value = args.find(arg => arg.startsWith('--open='))?.slice('--open='.length);
-  if (!value || value.length > 8192 || /\p{Cc}/u.test(value)) return undefined;
-  try {
-    const url = new URL(value);
-    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function payloadObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 32) throw new Error('Invalid action payload');
@@ -61,13 +55,14 @@ function syncSession(ses: Session, prefs: Preferences) {
   ses.setSpellCheckerEnabled(prefs.spellcheck.length > 0);
 }
 
-let queuedUrl = parseOpen(process.argv);
+const initialUrl = parseOpen(process.argv);
+const queuedUrls: string[] = [];
 let openLink: ((url: string) => Promise<unknown>) | null = null;
 
 app.on('second-instance', (_event, args) => {
   const url = parseOpen(args);
   if (url && openLink) void openLink(url).catch(error => console.error('Open URL failed:', error.message));
-  else if (url) queuedUrl = url;
+  else if (url) queuedUrls.push(url);
 });
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -139,6 +134,7 @@ async function start() {
       if (platform.owns(shell)) services.releaseLocalAi(platform.context(shell).window.id);
     },
     dataRoot: productRoot, preloadPath: path.join(__dirname, 'preload.cjs'),
+    dropPreloadPath: path.join(__dirname, 'html-drop.cjs'),
     credentialPreloadPath: path.join(__dirname, 'credential-events.cjs'),
     watchCredentials: services.watchCredentials,
     extensionPreloadPath: path.join(__dirname, 'extension-context-menu.cjs'), shellUrl, notify, hiddenTestWindow,
@@ -209,10 +205,12 @@ async function start() {
       case 'prefs.read': {
         const saved = await current();
         setWindowCaptionTheme(context.window, saved.theme);
+        setDialogLocale(context.window, saved.locale ?? initialLocale ?? 'en-US');
         if (context.privateMode && !saved.locale && context.localeProfileId) {
           const { locale } = await preferences.read(context.localeProfileId);
           if (locale) {
             const selected = await preferences.update(context.profileId, { locale }, true);
+            setDialogLocale(context.window, locale);
             return { ...selected, initialLocale: locale };
           }
         }
@@ -234,6 +232,8 @@ async function start() {
         await platform.handle(sender, 'browser.sitePolicy', { search: prefs.searchEngine });
         for (const contents of webContents.getAllWebContents()) {
           if (platform.owns(contents) && platform.context(contents).profileId === context.profileId) {
+            setDialogLocale(platform.context(contents).window, prefs.locale ?? initialLocale ?? 'en-US');
+            setWindowCaptionTheme(platform.context(contents).window, prefs.theme);
             notify(contents, 'prefs.state', prefs);
           }
         }
@@ -286,7 +286,12 @@ async function start() {
 
   // Destroying the last window during disposal also emits window-all-closed.
   let quitting = false;
-  app.once('before-quit', () => {
+  app.on('before-quit', event => {
+    if (quitting) return;
+    if (!confirmPdfQuit(() => app.quit())) {
+      event.preventDefault();
+      return;
+    }
     quitting = true;
     agent.disable();
     ipcMain.removeHandler('sapifortis:invoke');
@@ -299,8 +304,7 @@ async function start() {
   if (temporary && path.dirname(productRoot) === tempParent && path.basename(productRoot).startsWith('sapifortis-run-')) {
     app.on('will-quit', () => { void rm(productRoot, { recursive: true, force: true, maxRetries: 2 }); });
   }
-  const url = queuedUrl;
-  queuedUrl = undefined;
+  await platform.openWindow({ url: initialUrl });
   openLink = link => platform.openWindow({ url: link, reuse: true });
-  await platform.openWindow({ url });
+  for (const link of queuedUrls) void openLink(link).catch(error => console.error('Open URL failed:', error.message));
 }

@@ -1,6 +1,6 @@
 // Both native WebContents and the shell fallback must match the entire chord.
 const bindings = {
-  downloads: "Ctrl+J", history: "Ctrl+H", bookmarks: "Ctrl+Shift+O", bookmark: "Ctrl+D",
+  downloads: "Ctrl+J", history: "Ctrl+H", bookmarks: "Ctrl+Shift+O", bookmark: "Ctrl+D", "open-file": "Ctrl+O",
   find: "Ctrl+F", "find-next": "Ctrl+G", "find-previous": "Ctrl+Shift+G",
   location: "Ctrl+L", "command-palette": "Ctrl+K", "search-tabs": "Ctrl+Shift+A",
   "new-tab": "Ctrl+T", "close-tab": "Ctrl+W", "reopen-tab": "Ctrl+Shift+T",

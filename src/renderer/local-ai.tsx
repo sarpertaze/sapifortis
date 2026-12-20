@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { call, perform, receive, type AiResult, type AiStatus, type Model, type Panel } from "./api";
+import { confirmAction } from "./app-confirm";
 import type { ModelImportProgress } from "../shared/bridge";
 import { byteLabel, coreLocales, localeLabels, webUrl } from "./logic";
 import { ErrorLine, errorText, Field, Icon, IconButton, useLocale, useWindowVisible } from "./ui";
@@ -256,7 +257,7 @@ function ChatHistory({ session }: { session: Session }) {
         <button type="button" dir="auto" disabled={!!live} aria-pressed={chat.id === entry.id}
           onClick={() => { switchChat(entry); setOpen(false); }}>{entry.turns[0]?.prompt.slice(0, 100)}</button>
         <button type="button" disabled={!!live} onClick={async () => {
-          if (!window.confirm(t("Delete this chat?"))) return;
+          if (!await confirmAction(t("Delete this chat?"), t("Delete chat"), t("Cancel"))) return;
           try {
             setSaved(await call<Chat[]>("ai.deleteChat", { id: entry.id, profileId: session.profileId }));
             if (chat.id === entry.id) switchChat(emptyChat());

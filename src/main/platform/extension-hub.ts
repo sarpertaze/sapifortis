@@ -1,7 +1,9 @@
+import { dialogText } from './dialog-copy';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { appDialogs } from './app-dialog';
 import { dialog } from 'electron';
 import type { BaseWindow, Session } from 'electron';
 import { extensionId, packageDigest, readCrx, readPackageFile, readPackageFolder, readZip, shaHex } from './extension-archive';
@@ -564,14 +566,14 @@ export class ExtensionHub {
       ...manifest.optionalPermissions.map((item) => `Optional API ${item}`), ...manifest.optionalHosts.map((item) => `Optional host ${item}`),
       ...manifest.external.map((item) => `External connection ${item}`)];
     const short = authority.slice(0, 12).map((item) => item.slice(0, 200));
-    const { response } = await dialog.showMessageBox(owner.window, {
+    const { response } = await appDialogs.showMessageBox(owner.window, {
       type: 'warning', title: 'Extension permissions', defaultId: 0, cancelId: 0,
       buttons: [update ? 'Keep current version' : 'Cancel', 'Allow all declared sites'],
       message: `${manifest.name} ${manifest.version}`,
       detail: [displayName(record.source), `ID ${record.id}`, `Profile ${owner.profileId}`, `SHA-256 ${record.revision}`,
-        update?.length ? 'The package requests expanded or changed authority. Review its complete declaration before approving.' : '',
-        ...short, authority.length > short.length ? `Review all ${authority.length} declarations in Extension Hub.` : '',
-        ...manifest.warnings, 'The publisher’s code can access data on its declared sites while enabled.'].filter(Boolean).join('\n'),
+        update?.length ? dialogText(owner.window, 'The package requests expanded or changed authority. Review its complete declaration before approving.', 'Paket yeni veya farklı izinler istiyor. Onaylamadan önce tüm izinleri inceleyin.', 'Paketet begär utökade eller ändrade behörigheter. Granska alla behörigheter innan du godkänner.') : '',
+        ...short, authority.length > short.length ? dialogText(owner.window, `Review all ${authority.length} declarations in Extension Hub.`, `Eklenti merkezinde ${authority.length} bildirimin tamamını inceleyin.`, `Granska alla ${authority.length} poster i tilläggshubben.`) : '',
+        ...manifest.warnings, dialogText(owner.window, 'The publisher’s code can access data on its declared sites while enabled.', 'Eklenti açıkken yayıncının kodu listedeki sitelerin verilerine erişebilir.', 'När tillägget är aktivt kan utgivarens kod läsa data på de angivna webbplatserna.')].filter(Boolean).join('\n'),
     });
     this.assertOwner(owner);
     return response === 1;
@@ -668,8 +670,8 @@ export class ExtensionHub {
     const list = this.installed(profileId);
     const entry = list.get(id);
     if (!entry) throw new Error('This extension is not installed in the selected profile.');
-    const { response } = await dialog.showMessageBox(owner.window, { type: 'warning', title: 'Remove extension',
-      defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Remove extension'], message: `Remove ${entry.record.name} from this profile?` });
+    const { response } = await appDialogs.showMessageBox(owner.window, { type: 'warning', title: 'Remove extension',
+      defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Remove extension'], message: dialogText(owner.window, `Remove ${entry.record.name} from this profile?`, `${entry.record.name} bu profilden kaldırılsın mı?`, `Ta bort ${entry.record.name} från den här profilen?`) });
     this.assertOwner(owner);
     if (response === 1) {
       this.unload(owner, id);

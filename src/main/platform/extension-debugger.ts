@@ -1,4 +1,4 @@
-import { dialog } from 'electron';
+import { appDialogs } from './app-dialog';
 import type { BaseWindow, Session, WebContents } from 'electron';
 import { fields } from './workspaces';
 import { documentState, transition, webDestination } from './agent-navigation';
@@ -182,7 +182,7 @@ export class ExtensionDebugger {
     this.pending.set(tabId,pending);
     try {
       const response = prior ? {response: prior === 'control' ? 2 : 1, checkboxChecked: false}
-        : await dialog.showMessageBox(window, {
+        : await appDialogs.showMessageBox(window, {
           type: 'warning', title: 'Extension debugger',
           ...prompt(await this.host.locale(caller),extension.name,origin),
           checkboxChecked: false, defaultId: 0, cancelId: 0, noLink: true,
@@ -266,7 +266,7 @@ export class ExtensionDebugger {
       if (destination.origin!==entry.origin && !access.grants.has(destination.origin)) {
         const locale=await this.host.locale(caller);
         const buttons=locale==='tr'?['İptal','Siteyi aç']:locale==='sv'?['Avbryt','Öppna webbplats']:['Cancel','Open site'];
-        const choice=await dialog.showMessageBox(target.window,{type:'question',title:'Sapifortis Browser',
+        const choice=await appDialogs.showMessageBox(target.window,{type:'question',title:'Sapifortis Browser',
           message:caller.session.extensions.getExtension(caller.extensionId)?.name ?? 'Extension',
           detail:entry.origin+' → '+destination.origin,buttons,defaultId:0,cancelId:0,noLink:true});
         if (choice.response!==1) throw Error('Navigation denied.');

@@ -33,6 +33,7 @@ import { RecoveryCenter } from "./recovery";
 import { ResearchWorkspace } from "./research-workspace";
 import { ErrorLine, errorText, Field, Icon, IconButton, LocaleContext, useData, useLocale, WindowVisibleContext, type IconName } from "./ui";
 import { useWindowCaption } from "./window-caption";
+import { cancelConfirmation, confirmationOpen, useConfirmationOpen } from "./app-confirm";
 import type { PdfActions } from "./pdf-studio";
 import "./shell.css";
 
@@ -67,8 +68,11 @@ function App() {
   const caption = useWindowCaption(Boolean(state.fullscreen));
   const [panel, showPanel] = useState<Panel | null>(null);
   const pdfActions = useRef<PdfActions | null>(null);
-  const setPanel = useCallback((next: Panel | null) => {
-    if (next !== "pdf" && pdfActions.current && !pdfActions.current.canClose()) return false;
+  const confirming = useConfirmationOpen();
+  const setPanel = useCallback(async (next: Panel | null) => {
+    if (confirmationOpen()) return false;
+    const pdf = pdfActions.current;
+    if (next !== "pdf" && pdf && (!await pdf.canClose() || pdfActions.current !== pdf)) return false;
     showPanel(next);
     return true;
   }, []);
@@ -94,6 +98,8 @@ function App() {
   const reduced = useSystemMedia("(prefers-reduced-motion: reduce)");
   const forced = useSystemMedia("(forced-colors: active)");
   const active = state.tabs.find(({ id }) => id === state.activeId);
+  const floating = state.tabs.find(tab=>tab.miniOpen);
+  const miniLabel = floating ? "Return to meeting" : "Open meeting in a mini window";
   // Only reuse icons seen in this window and profile. Opening Home never contacts recommended sites.
   const icons = useMemo(() => new Map<string, string>(), [state.profileId]);
   useEffect(() => {
@@ -114,6 +120,7 @@ function App() {
   const finding = findText !== null && !home;
   const credentialUrl = home ? "" : state.url || active?.url || "";
   const credentialKey = JSON.stringify([state.profileId, state.activeId, credentialUrl]);
+  useLayoutEffect(() => cancelConfirmation, [privacyKey, credentialKey, panel]);
   const credentialOpen = credentialKey === credentialContext && !menu && !panel && !tabMenu && !finding && !suggesting;
   const locale = prefs.locale === "en" ? "en-US" : prefs.locale ?? initialLocale;
   const theme = prefs.theme;
@@ -127,16 +134,22 @@ function App() {
   const modalPanel = Boolean(panel) && !isSettingsPage(panel) && panel !== "history" && !profileQuick;
   const palette = panel === "commands";
   const pageCovered = !bootstrapped || onboard || (Boolean(panel) && !historyQuick && !profileQuick && !palette);
-  const pageOverlay = !home && !pageCovered && (menu || Boolean(tabMenu) || suggesting || credentialOpen || historyQuick || profileQuick || palette);
+  const pageOverlay = !pageCovered && (confirming || (!home && (menu || Boolean(tabMenu) || suggesting || credentialOpen || historyQuick || profileQuick || palette)));
   const closePanel = useCallback(() => setPanel(null), []);
   const previousActiveId = useRef(state.activeId);
   useLayoutEffect(() => {
     const previous = previousActiveId.current;
     previousActiveId.current = state.activeId;
+    // Native file opens can arrive while Settings or another panel covers the page.
+    if (previous !== state.activeId && state.url?.startsWith("file:///")) {
+      setMenu(false); setTabMenu(null); setSuggesting(false);
+      if (panel) void closePanel();
+      return;
+    }
     // Wait for an actual close. A page can veto closing via beforeunload.
     if (isSettingsPage(panel) && previous && previous !== state.activeId &&
         !state.tabs.some(tab => tab.id === previous)) closePanel();
-  }, [state.activeId, state.tabs, panel, closePanel]);
+  }, [state.activeId, state.tabs, state.url, panel, closePanel]);
 
   useLayoutEffect(() => {
     setHistoryView(undefined);
@@ -252,7 +265,7 @@ function App() {
     void browser(action, payload).catch(() => {});
   }
 
-  function openPanel(picked: Panel | null, topic?: string) {
+  async function openPanel(picked: Panel | null, topic?: string) {
     setMenu(false); setTabMenu(null); setSuggesting(false); setError(""); setPanelTarget(topic);
     if (picked === "recovery" && !recoveryEnabled || (picked === "research" || picked === "ai" || picked === "ai-models" || picked === "local-ai" || picked === "local-models") && restricted) return;
     if (picked && state.privateMode && regularPanels.has(picked)) {
@@ -260,15 +273,15 @@ function App() {
       return;
     }
     setHistoryFull(false);
-    if (!setPanel((picked === "history" && historyQuick || picked === "profiles" && profileQuick) ? null : picked)) return;
+    if (!await setPanel((picked === "history" && historyQuick || picked === "profiles" && profileQuick) ? null : picked)) return;
     if (picked === "reader") {
       setReader(null);
       void call("browser.reader").then(setReader, (failure: unknown) => setError(errorText(failure)));
     }
   }
 
-  function openDock(tool: DockTool) {
-    if (!setPanel(null) || !toolAvailable(tool, restricted)) return;
+  async function openDock(tool: DockTool) {
+    if (!await setPanel(null) || !toolAvailable(tool, restricted)) return;
     setMenu(false); setTabMenu(null); setError(""); setSuggesting(false);
     previousTool.current = tool;
     setDockTool(tool);
@@ -285,17 +298,17 @@ function App() {
 
   async function search(query: string, newTab: boolean) {
     if (!query.trim()) return;
-    if (!setPanel(null)) return;
+    if (!await setPanel(null)) return;
     setMenu(false); setSuggesting(false); setError("");
     await perform(newTab ? "browser.open" : "browser.navigate", { url: query });
   }
 
   function openUrl(url: string) { void search(url, true).catch((failure: unknown) => setError(errorText(failure))); }
-  function showFind() {
+  async function showFind() {
     if (pdfActions.current) { pdfActions.current.find(); return; }
     const search = document.querySelector<HTMLInputElement>(".panel-downloads .download-tools input, .panel-settings .settings-catalog-search input, .history-search input");
     if (search) { search.focus(); search.select(); return; }
-    if (home || !setPanel(null)) return;
+    if (home || !await setPanel(null)) return;
     setMenu(false);
     setFindText((current) => current ?? "");
     window.requestAnimationFrame(() => {
@@ -304,11 +317,12 @@ function App() {
     });
   }
 
-  const shortcut = (key: string) => {
+  const shortcut = async (key: string) => {
+    if (confirmationOpen()) return;
     if (/^tab-[1-9]$/.test(key)) {
       const position = Number(key.at(-1));
       const tab = position === 9 ? state.tabs.at(-1) : state.tabs[position - 1];
-      if (tab && setPanel(null)) act("browser.select", { id: tab.id });
+      if (tab && await setPanel(null)) act("browser.select", { id: tab.id });
       return;
     }
     switch (key) {
@@ -324,15 +338,15 @@ function App() {
           input?.focus(); input?.select();
         } else openPanel("commands");
         break;
-      case "location": if (!setPanel(null)) return; setMenu(false); window.requestAnimationFrame(() => {
+      case "location": if (!await setPanel(null)) return; setMenu(false); window.requestAnimationFrame(() => {
         address.current?.focus(); address.current?.select();
       }); break;
-      case "new-tab": if (!setPanel(null)) return; setMenu(false); act("browser.open"); window.requestAnimationFrame(() => address.current?.focus()); break;
+      case "new-tab": if (!await setPanel(null)) return; setMenu(false); act("browser.open"); window.requestAnimationFrame(() => address.current?.focus()); break;
       case "close-tab":
         if (isSettingsPage(panel)) setPanel(null);
-        else if (active && setPanel(null)) act("browser.close", { id: active.id });
+        else if (active && await setPanel(null)) act("browser.close", { id: active.id });
         break;
-      case "reopen-tab": if (setPanel(null)) act("browser.reopen"); break;
+      case "reopen-tab": if (await setPanel(null)) act("browser.reopen"); break;
       case "new-window": act("browser.window"); break;
       case "private-window": act("browser.window", { privateMode: true }); break;
       case "find": showFind(); break;
@@ -341,7 +355,7 @@ function App() {
         else showFind();
         break;
       case "menu":
-        if (setPanel(null)) { setTabMenu(null); setSuggesting(false); setMenu(!menu); }
+        if (await setPanel(null)) { setTabMenu(null); setSuggesting(false); setMenu(!menu); }
         break;
       case "bookmarks": openPanel("bookmarks"); break;
       case "reader": if (webUrl(active?.url)) openPanel(panel === "reader" ? null : "reader"); break;
@@ -367,7 +381,7 @@ function App() {
         if (state.tabs.length < 2) break;
         const index = state.tabs.findIndex(({ id }) => id === state.activeId);
         const target = state.tabs[(index + state.tabs.length + (key === "next-tab" ? 1 : -1)) % state.tabs.length];
-        if (target && setPanel(null)) act("browser.select", { id: target.id });
+        if (target && await setPanel(null)) act("browser.select", { id: target.id });
         break;
       }
     }
@@ -376,7 +390,7 @@ function App() {
   currentShortcut.current = shortcut;
   useEffect(() => {
     const remote = receive<{ command: string; bilgeulakId?: string }>("browser.command", ({ command, bilgeulakId }) => {
-      if (command === "local-ai-context") return;
+      if (confirmationOpen() || command === "local-ai-context") return;
       if (bilgeulakId && (command === "open-help" || command === "open-settings")) {
         if (restricted || !bootstrapped || onboard) return;
         setRequestedPanel({ requestId: bilgeulakId, panel: command === "open-help" ? "help" : "settings" });
@@ -384,7 +398,7 @@ function App() {
       currentShortcut.current(command === "focus-address" ? "location" : command);
     });
     function keydown(event: KeyboardEvent) {
-      if (event.isComposing || !bootstrapped || onboard) return;
+      if (confirmationOpen() || event.isComposing || !bootstrapped || onboard) return;
       if (event.key === "Escape") {
         if (tabMenu) setTabMenu(null);
         else if (menu) setMenu(false);
@@ -420,8 +434,9 @@ function App() {
   const currentProfile = state.profiles?.find(({ id }) => id === state.profileId);
   const currentProfileLabel = profileLabel(currentProfile, t);
   const profiles = !state.privateMode && <Profiles profiles={state.profiles ?? []} activeId={state.profileId} action={browser} />;
-  const tabsPanel = <TabList key={privacyKey} state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
-    close={(id) => act("browser.close", { id })} context={(id) => { setPanel(null); setTabMenu(id); }} />;
+  const selectTab = async (id:string) => { if (await setPanel(null)) act("browser.select", { id }); };
+  const tabsPanel = <TabList key={privacyKey} state={state} select={selectTab}
+    close={(id) => act("browser.close", { id })} context={async (id) => { if (await setPanel(null)) setTabMenu(id); }} />;
 
   return <LocaleContext.Provider value={{ locale, t }}>
     <SceneMotion.Provider value={animate && visible}>
@@ -437,8 +452,8 @@ function App() {
         <div className="chrome" inert={onboard || modalPanel}>
           <div className="tab-band" data-window-caption={caption} data-window-fullscreen={Boolean(state.fullscreen)}>
             <button type="button" className="brand-button" title={t("Home")} aria-label={t("Home")}
-              onClick={() => { setPanel(null); act("browser.home"); }}><BrandMark theme={theme} /></button>
-            {!state.vertical && <TabStrip changeTab={changeTab} state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
+              onClick={async () => { if (await setPanel(null)) act("browser.home"); }}><BrandMark theme={theme} /></button>
+            {!state.vertical && <TabStrip changeTab={changeTab} state={state} select={selectTab}
               close={(id) => act("browser.close", { id })} context={setTabMenu} />}
             <IconButton icon="plus" label={t("New tab")} onClick={() => shortcut("new-tab")} />
             <span className="drag-space" aria-hidden="true" />
@@ -454,8 +469,16 @@ function App() {
               onClick={() => act(active?.loading ? "browser.stop" : "browser.reload")} />
             <Omnibox addressRef={address} url={home ? "" : state.url || active?.url || ""} tabId={`${state.profileId ?? ""}:${state.activeId ?? ""}`} privateMode={state.privateMode || !!active?.isolated}
               prefs={prefs} tabs={state.tabs} active={active} openMedia={() => openPanel("privacy")}
-              settings={() => openPanel("settings", "search")} selectTab={id => { if (setPanel(null)) act("browser.select", { id }); }}
+              settings={() => openPanel("settings", "search")} selectTab={selectTab}
               onSuggestions={setSuggesting} navigate={(url) => search(url, false)} />
+            {(floating || (active?.miniAvailable && !state.splitId)) &&
+              <button type="button" className="icon-button meeting-mini" title={t(miniLabel)} aria-label={t(miniLabel)}
+                aria-pressed={!!floating} onClick={()=>act("browser.tabAction",{id:floating?.id ?? active?.id,action:"meeting-mini"})}>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="4" width="20" height="16" rx="3"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/>
+                  <path d={floating?"M10 12 6 8m0 4V8h4":"M6 8l4 4m-4 0h4V8"}/>
+                </svg>
+              </button>}
             <IconButton icon="bookmark" className="bookmark-toolbar" label={t(bookmarked ? "Edit bookmark" : "Bookmark this page")}
               aria-pressed={bookmarked} disabled={!webUrl(active?.url)} onClick={() => shortcut("bookmark")} />
             <CredentialFill privateMode={state.privateMode || !!active?.isolated} url={credentialUrl} contextKey={credentialKey}
@@ -497,7 +520,7 @@ function App() {
           {state.vertical && <aside className="vertical-rail">
             <button className="workspace-switch" type="button" disabled={state.privateMode} onClick={() => openPanel("workspaces")}>
               <Icon name="workspace" /><span>{selectedWorkspace?.label || t("Workspaces")}</span></button>
-            <TabStrip vertical changeTab={changeTab} state={state} select={(id) => { setPanel(null); act("browser.select", { id }); }}
+            <TabStrip vertical changeTab={changeTab} state={state} select={selectTab}
               close={(id) => act("browser.close", { id })} context={setTabMenu} />
             <button type="button" className="new-rail-tab" onClick={() => shortcut("new-tab")}><Icon name="plus" />{t("New tab")}</button>
           </aside>}
@@ -505,6 +528,10 @@ function App() {
             {showHome && <Home icons={restricted ? undefined : icons} key={state.profileId} profile={state.profileId ?? ""} privateMode={restricted} prefs={prefs} theme={theme} update={changePreferences}
               openPanel={(picked) => openPanel(picked, picked === "help" ? "browser-commands" : undefined)}
               onSearch={search} showError={setError} localAi={<LocalAiComposer openPanel={openPanel} />} ai={<AiComposer openPanel={openPanel} />} />}
+            {active?.miniOpen && <div className="page-message">
+              <h2>{t("Meeting in mini window")}</h2>
+              <button type="button" className="primary" onClick={()=>act("browser.tabAction",{id:active.id,action:"meeting-mini"})}>{t("Return to meeting")}</button>
+            </div>}
             {!home && state.error && <div className="page-message">
               <h2>{t(active?.crashed ? "The tab stopped responding." : "The page could not be loaded.")}</h2>
               <ErrorLine error={t(state.error.replace(/\(ERR_[A-Z0-9_]+\)\.$/, "({code})."),
@@ -754,7 +781,7 @@ function TabStrip({ state, vertical = false, select, close, context, changeTab }
           {tab.isolated && <span className="tab-access" title={t("Isolated tab")}>◇</span>}
           <span dir="auto" className="tab-label">{label}</span>
           {vertical && tab.group && tab.pinned && <small className="tab-group-name" dir="auto">{tab.group}</small>}
-          {!!tab.access?.length && <span className="tab-access" title={t("Media access granted")}>{tab.access.map(k=>k==="microphone"?"MIC":k==="camera"?"CAM":k==="screen"?"SCR":"SYS").join("·")}</span>}
+          {!!tab.access?.length && <span className="tab-access" title={t("Media access granted")}>{tab.access.map(k=>k==="microphone"?"MIC":k==="camera"?"CAM":k==="screen"?"SCR":k==="tabAudio"?"TAB":"SYS").join("·")}</span>}
           {tab.audible && !tab.muted && <span aria-label={t("Sound")}>♫</span>}{tab.muted && <span aria-label={t("Muted")}>◌</span>}
         </button>
         <IconButton icon="close" className="tab-close" label={`${t("Close tab")} · ${label}`} tabIndex={-1}

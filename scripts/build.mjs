@@ -25,7 +25,8 @@ await writeFile(path.join(dist, 'locale-catalog.json'), JSON.stringify({ version
 await Promise.all([
   compile({
     absWorkingDir: root,
-    entryPoints: { 'credential-events': 'src/preload/credential-events.ts', main: 'src/main/index.ts', preload: 'src/preload/index.ts', 'translation-worker': 'src/main/translation-worker.ts' },
+    entryPoints: { 'credential-events': 'src/preload/credential-events.ts', 'html-drop': 'src/preload/html-drop.ts',
+      main: 'src/main/index.ts', preload: 'src/preload/index.ts', 'translation-worker': 'src/main/translation-worker.ts' },
     bundle: true,
     define: { __BILGEULAK_BUILD_TRUST__: integrated ? JSON.stringify(integrated.trust) : 'undefined' },
     platform: 'node',

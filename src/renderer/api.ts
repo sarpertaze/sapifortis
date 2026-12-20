@@ -62,6 +62,8 @@ export interface Tab {
   isolated?: boolean;
   access?: string[];
   mediaPaused?: boolean;
+  miniAvailable?: boolean;
+  miniOpen?: boolean;
   audible?: boolean;
   pinned?: boolean;
   muted?: boolean;

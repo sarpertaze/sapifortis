@@ -1,3 +1,5 @@
+import { dialogText } from '../platform/dialog-copy';
+import { appDialogs } from '../platform/app-dialog';
 import { app, dialog, safeStorage, shell, type BaseWindow, type DownloadItem, type Session, type WebContents } from 'electron';
 import { riskName } from '../platform/security-policy';
 import { inspectDownload } from './download-inspection';
@@ -149,7 +151,7 @@ export class DownloadService {
         if (!before.isFile() || before.size !== summary.receivedBytes) throw new Error('Download file has changed.');
         const tr = input.locale === 'tr', sv = input.locale === 'sv';
         const message = tr ? 'Dosya Geri Dönüşüm Kutusu’na taşınsın mı?' : sv ? 'Flytta filen till papperskorgen?' : 'Move this file to the Recycle Bin?';
-        const { response } = await dialog.showMessageBox(owner.window, {
+        const { response } = await appDialogs.showMessageBox(owner.window, {
           type: 'warning', message, detail: file.replace(/[‪-‮⁦-⁩]/gu, ''),
           buttons: tr ? ['İptal', 'Taşı'] : sv ? ['Avbryt', 'Flytta'] : ['Cancel', 'Move'],
           defaultId: 0, cancelId: 0, noLink: true,
@@ -173,10 +175,15 @@ export class DownloadService {
         if (action === 'reveal') shell.showItemInFolder(file);
         else {
           const risk = riskName(path.basename(file));
-          const result = await dialog.showMessageBox(owner.window, {
-            type: 'warning', message: `Open ${path.basename(file).replace(/[\u202a-\u202e\u2066-\u2069]/gu,'')}?`,
-            detail: (risk.misleading ? 'Misleading filename. ' : '') + (risk.executable ? 'This file can run code. ' : '') +
-              'Extension: ' + path.extname(file) + '. Open files only when you trust their source.',
+          const filename = path.basename(file).replace(/[\u202a-\u202e\u2066-\u2069]/gu,'');
+          const ext = path.extname(file);
+          const result = await appDialogs.showMessageBox(owner.window, {
+            type: 'warning', message: dialogText(owner.window, `Open ${filename}?`, `${filename} açılsın mı?`, `Öppna ${filename}?`),
+            detail: (risk.misleading ? dialogText(owner.window,'Misleading filename. ','Yanıltıcı dosya adı. ','Vilseledande filnamn. ') : '') +
+              (risk.executable ? dialogText(owner.window,'This file can run code. ','Bu dosya kod çalıştırabilir. ','Filen kan köra kod. ') : '') +
+              dialogText(owner.window,`Extension: ${ext}. Open files only when you trust their source.`,
+                `Uzantı: ${ext}. Yalnızca kaynağına güvendiğiniz dosyaları açın.`,
+                `Filändelse: ${ext}. Öppna bara filer från källor du litar på.`),
             buttons: ['Cancel', 'Open file'], defaultId: 0, cancelId: 0, noLink: true,
           });
           if (result.response === 1 && !owner.window.isDestroyed()) {

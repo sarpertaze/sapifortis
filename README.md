@@ -26,6 +26,10 @@ The browser runs independently. For a standalone MCP client, add the MCP executa
 
 ## Read across pages, files and languages
 
+Open a local HTML page with **Ctrl+O**, drop an .html or .htm file onto the window, or paste a file:/// address into the address bar. Windows can also open these files with Sapifortis. Each document opens in a separate temporary tab, including when the browser is already running.
+
+Self-contained maps, simulations and videos work offline. The viewer also supports local scripts, styles, images and media in the document folder and its subfolders. It blocks remote resources and access to the rest of the file system. For projects that depend on a remote service or a CDN, use a local development server.
+
 Use **Reader Mode** for a long article and switch back to inspect the original layout. Translate text offline between English and Turkish or Swedish. Open a local document in **PDF Studio** to search, highlight, add text, draw, rotate, reorder or extract pages. Save a separate copy to keep the source document intact.
 
 The browser has ten interface languages. English, Turkish and Swedish are built in, and the Full installer includes seven more interface packs for offline activation. Interface language, page translation and Bilgeulak commands have separate coverage.

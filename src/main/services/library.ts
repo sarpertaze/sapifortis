@@ -1,3 +1,5 @@
+import { dialogText } from '../platform/dialog-copy';
+import { appDialogs } from '../platform/app-dialog';
 import { app, dialog } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -69,8 +71,8 @@ export class Library {
       return this.data.removeHistory(profile, input.entries);
     }
     if (action === 'clearHistory') {
-      const result = await dialog.showMessageBox(owner.window, {
-        type: 'warning', message: 'Clear this profile’s browsing history?',
+      const result = await appDialogs.showMessageBox(owner.window, {
+        type: 'warning', message: dialogText(owner.window, 'Clear this profile’s browsing history?', 'Bu profilin tarama geçmişi temizlensin mi?', 'Rensa webbhistoriken för den här profilen?'),
         buttons: ['Cancel', 'Clear history'], defaultId: 0, cancelId: 0, noLink: true,
       });
       return result.response === 1 && !owner.window.isDestroyed() ? this.data.clearHistory(profile) : 0;
@@ -134,9 +136,9 @@ export class Library {
         throw new Error('Preview the backup again before restoring it.');
       }
       this.tickets.delete(token);
-      const approval = await dialog.showMessageBox(owner.window, {
-        type: 'warning', message: 'Restore this profile’s library?',
-        detail: 'Bookmarks and history in this profile will be replaced. The current library will remain available for rollback.',
+      const approval = await appDialogs.showMessageBox(owner.window, {
+        type: 'warning', message: dialogText(owner.window, 'Restore this profile’s library?', 'Bu profilin kitaplığı geri yüklensin mi?', 'Återställ biblioteket för den här profilen?'),
+        detail: dialogText(owner.window, 'Bookmarks and history in this profile will be replaced. The current library will remain available for rollback.', 'Bu profildeki yer imleri ve geçmiş değiştirilecek. İsterseniz mevcut kitaplığa geri dönebilirsiniz.', 'Profilens bokmärken och historik ersätts. Du kan återgå till det nuvarande biblioteket.'),
         buttons: ['Cancel', 'Restore library'], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (approval.response !== 1 || owner.window.isDestroyed()) return null;
@@ -147,8 +149,8 @@ export class Library {
       return { restored: true, bookmarks: backup.data.bookmarks.length, history: backup.data.history.length };
     }
     if (action === 'rollback') {
-      const result = await dialog.showMessageBox(owner.window, {
-        type: 'warning', message: 'Roll back the last library restore?',
+      const result = await appDialogs.showMessageBox(owner.window, {
+        type: 'warning', message: dialogText(owner.window, 'Roll back the last library restore?', 'Kitaplığın son geri yükleme işlemi geri alınsın mı?', 'Ångra den senaste återställningen av biblioteket?'),
         buttons: ['Cancel', 'Roll back'], defaultId: 0, cancelId: 0, noLink: true,
       });
       return result.response === 1 && !owner.window.isDestroyed() && this.data.rollback(profile);
@@ -176,8 +178,8 @@ export class Library {
       const selected = await readBoundedFile(file, MAX_BOOKMARK_FILE_BYTES);
       const bookmarks = readBookmarks(selected.buffer, sourceFolder);
       if (owner.window.isDestroyed()) return null;
-      const confirmed = await dialog.showMessageBox(owner.window, {
-        type: 'question', message: `Import ${bookmarks.bookmarks.length} bookmarks and ${bookmarks.folders.length} folders?`,
+      const confirmed = await appDialogs.showMessageBox(owner.window, {
+        type: 'question', message: dialogText(owner.window, `Import ${bookmarks.bookmarks.length} bookmarks and ${bookmarks.folders.length} folders?`, `${bookmarks.bookmarks.length} yer imi ve ${bookmarks.folders.length} klasör içe aktarılsın mı?`, `Importera ${bookmarks.bookmarks.length} bokmärken och ${bookmarks.folders.length} mappar?`),
         detail: sourceFolder ?? path.basename(file), buttons: ['Cancel', 'Import bookmarks'], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (confirmed.response !== 1 || owner.window.isDestroyed()) return null;

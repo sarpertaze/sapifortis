@@ -1,7 +1,7 @@
 import { domainToUnicode } from 'node:url';
 import { httpUrl } from './policy';
 
-export const permissions = ['microphone', 'camera', 'geolocation', 'notifications', 'sound', 'cookies'] as const;
+export const permissions = ['microphone', 'camera', 'speaker-selection', 'geolocation', 'notifications', 'sound', 'cookies'] as const;
 export type Permission = (typeof permissions)[number];
 export type Rules = Partial<Record<Permission, 'allow' | 'block'>>;
 export function kinds(permission: string, media?: string[]): Permission[] {
@@ -9,7 +9,7 @@ export function kinds(permission: string, media?: string[]): Permission[] {
     if (!media?.length || media.some((type) => type !== 'audio' && type !== 'video')) return [];
     return [...new Set(media.map((type) => (type === 'audio' ? ('microphone' as const) : ('camera' as const))))];
   }
-  return permission === 'notifications' || permission === 'geolocation' ? [permission] : [];
+  return permission === 'speaker-selection' || permission === 'notifications' || permission === 'geolocation' ? [permission] : [];
 }
 
 export function verdict(keys: Permission[], rules: Rules, once: Set<string>) {

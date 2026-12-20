@@ -1,4 +1,5 @@
 import { Disclosure, SectionVisible } from "./disclosure";
+import { confirmAction } from "./app-confirm";
 import { useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { call, receive, type BrowserProfile } from "./api";
 import { PasswordTransfer } from "./browser-transfer";
@@ -283,8 +284,8 @@ export function CredentialSettings({ section, privateMode, profile }: {
             <button type="button" disabled={pending} aria-label={t("Edit login for {site}", { site: entry.origin })}
               onClick={() => { setShown(undefined); setPasswordEditor(entry); }}>{t("Edit")}</button>
             <button type="button" disabled={pending} aria-label={t("Remove login for {site}", { site: entry.origin })}
-              onClick={() => {
-                if (window.confirm(t("Remove the saved login for {site}?", { site: entry.origin }))) {
+              onClick={async () => {
+                if (await confirmAction(t("Remove the saved login for {site}?", { site: entry.origin }), t("Remove"), t("Cancel"))) {
                   void change("credentials.removePassword", { id: entry.id }, () => {
                     if (editingPassword?.id === entry.id) setPasswordEditor(undefined);
                   });
@@ -322,8 +323,8 @@ export function CredentialSettings({ section, privateMode, profile }: {
             <button type="button" disabled={pending} aria-label={t("Edit address for {name}", { name: entry.name })}
               onClick={() => setAddressEditor(entry)}>{t("Edit")}</button>
             <button type="button" disabled={pending} aria-label={t("Remove address for {name}", { name: entry.name })}
-              onClick={() => {
-                if (window.confirm(t("Remove the saved address for {name}?", { name: entry.name }))) {
+              onClick={async () => {
+                if (await confirmAction(t("Remove the saved address for {name}?", { name: entry.name }), t("Remove"), t("Cancel"))) {
                   void change("credentials.removeAddress", { id: entry.id }, () => {
                     if (editingAddress?.id === entry.id) setAddressEditor(undefined);
                   });

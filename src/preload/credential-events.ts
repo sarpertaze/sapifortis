@@ -1,6 +1,10 @@
+import './html-drop';
 import { ipcRenderer, webFrame } from 'electron';
 import { operationCode } from '../main/agent/page';
 import { credentialForm } from '../main/services/credential-form';
+import { installMeetingScreen } from './meeting-screen';
+
+installMeetingScreen();
 
 // No page-facing API. The browser sends only an approved read name, never code.
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {

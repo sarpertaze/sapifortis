@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { PDF_EDIT_LIMIT } from '../shared/pdf';
+import { confirmAction, confirmationOpen } from './app-confirm';
 import { openRanges, closePdf, readBytes, saveBlocks } from './pdf-ranges';
 import { GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -26,7 +27,7 @@ const hints = {
 const palette = ['#181e33', '#2159ce', '#da3549', '#108366', '#9040bc', '#ffcf26'];
 const zooms = [25, 50, 75, 100, 125, 150, 175, 200, 250, 300];
 type Source = PdfContent & { pdf: PDFDocumentProxy; readOnly: boolean; form: boolean; dispose: () => void };
-export type PdfActions = { canClose: () => boolean; find: () => void };
+export type PdfActions = { canClose: () => Promise<boolean>; find: () => void };
 
 async function loadFile(selected: PdfContent, onError: (message: string) => void): Promise<Source> {
   const task = openRanges(selected, error => onError(errorText(error)));
@@ -112,13 +113,18 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
   const needle = localizedSearch(query, locale);
   const matches = needle ? localizedSearch(currentText, locale).split(needle).length - 1 : 0;
 
-  function canClose() { return !busy && (!dirty || window.confirm(t('Discard unsaved PDF changes?'))); }
-  useImperativeHandle(actions, () => ({ canClose, find: () => setFind(true) }));
+  async function canClose() {
+    return !busy && (!dirty || await confirmAction(t('Discard unsaved PDF changes?'), t('Discard changes'), t('Cancel')));
+  }
+  useImperativeHandle(actions, () => ({ canClose, find: () => setFind(true) }), [busy, dirty, pages, locale, t]);
   useLayoutEffect(() => {
     if (!dirty) return;
     void call('documents.pdfDirty', { dirty: true, locale }).catch(error => setError(errorText(error)));
+  }, [dirty, locale, pages]);
+  useLayoutEffect(() => {
+    if (!dirty) return;
     return () => { void call('documents.pdfDirty', { dirty: false }).catch(() => {}); };
-  }, [dirty, locale]);
+  }, [dirty]);
   useEffect(() => { void document.fonts.load('18px "Studio Sans"').catch(() => setError('The PDF font could not be loaded.')); }, []);
   useEffect(() => () => { sources.current.forEach(file => file.dispose()); }, []);
   useEffect(() => {
@@ -191,7 +197,7 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
   }
 
   async function chooseFile(insert = false) {
-    if (busy || (!insert && !canClose())) return;
+    if (busy || (!insert && !await canClose())) return;
     setBusy(true); setError(''); setStatus('');
     try {
       const selectedFile = await call('documents.openPdf');
@@ -224,7 +230,7 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
     if (!sheet || busy || first.size > PDF_EDIT_LIMIT) return;
     const output = single ? [sheet] : pages;
     const intact = originalOrder(output, first.pdf.numPages);
-    if (!intact && !window.confirm(t('This copy contains the selected pages. Document bookmarks and attachments may be lost. Continue?'))) return;
+    if (!intact && !await confirmAction(t('This copy contains the selected pages. Document bookmarks and attachments may be lost. Continue?'), t('Continue'), t('Cancel'))) return;
     setBusy(true); setError(''); setStatus('');
     try {
       const original = intact && pages.every(item => !item.turn && !item.marks.length);
@@ -242,7 +248,7 @@ export function PdfStudio({ actions, localAi }: { actions: RefObject<PdfActions 
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if (event.isComposing || !sheet || busy) return;
+      if (confirmationOpen() || event.isComposing || !sheet || busy) return;
       const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement;
       const key = event.key.toLowerCase();
       const ctrl = event.ctrlKey || event.metaKey;
