@@ -218,7 +218,11 @@ try {
 
   await check('Profile archive password and manual transfer controls', async () => {
     await click('.profile-toolbar');
-    await click('.profiles-quick .profile-backup button','Back up now');
+    await click('.profiles-quick .profile-backup button','Link existing file');
+    await when('link password', 'document.querySelectorAll(".profiles-quick .profile-backup input[type=password]").length===1');
+    await click('.profiles-quick .profile-backup button','Cancel');
+    await when('Drive destination offered', 'document.querySelector(".profiles-quick .profile-backup").innerText.includes("Find Google Drive folder")');
+    await click('.profiles-quick .profile-backup button','Create profile file');
     const scope='.profiles-quick .profile-backup ';
     const inputs=scope+'input[type=password]';
     await when('two password inputs', 'document.querySelectorAll(".profiles-quick .profile-backup input[type=password]").length===2');

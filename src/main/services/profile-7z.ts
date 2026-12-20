@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { argon2idAsync } from '@noble/hashes/argon2';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile, open, realpath } from 'node:fs/promises';
+import { constants, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { archivePassword, type Part } from '../../shared/profile-archive';
 import type { SyncRow } from '../../shared/cloud-sync';
@@ -156,16 +156,28 @@ export async function decodeArchive(root:string,bytes:Buffer,password:string,all
     }finally{key.fill(0);}
   });
 }
+// Profiles share the main process. Serialize commits for the same destination
+// even when two windows have different profile IDs.
+const writing=new Set<string>();
 export async function writeArchive(file:string,bytes:Buffer,expected:string|undefined,guard:()=>void) {
+  const key=path.resolve(file).toLowerCase();
+  if(writing.has(key))throw Error('busy');
+  writing.add(key);
+  try{await commitArchive(file,bytes,expected,guard);}finally{writing.delete(key);}
+}
+async function commitArchive(file:string,bytes:Buffer,expected:string|undefined,guard:()=>void) {
   const temp=path.join(path.dirname(file),'.sapifortis-'+randomUUID()+'.tmp');
   try{
     const h=await open(temp,'wx',0o600);
     try {await h.writeFile(bytes);await h.sync();}finally{await h.close();}
     if(!(await readArchive(temp)).equals(bytes))throw Error('storage');
+    if(await realpath(path.dirname(file))!==path.dirname(file))throw Error('changed');
     const prior=await readArchive(file).catch(e=>{if(e.code!=='ENOENT')throw e;});
     if((prior&&hash(prior))!==expected) throw Error('changed');
     guard();
-    await rename(temp,file);
+    // Creation must never overwrite a file that appeared after the picker closed.
+    if(expected===undefined)await copyFile(temp,file,constants.COPYFILE_EXCL);
+    else await rename(temp,file);
     if(!(await readArchive(file)).equals(bytes))throw Error('storage');
   }finally{await rm(temp,{force:true}).catch(()=>undefined);}
 }

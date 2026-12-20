@@ -1,3 +1,4 @@
+import { archiveName, driveDestination, findDriveRoots } from './profile-drive';
 import { dialog, safeStorage, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -15,20 +16,21 @@ import { hash, type LocalView } from './sync-local';
 import { decodeArchive, encodeArchive, readArchive, writeArchive, type ProfileImage } from './profile-7z';
 
 export type ArchiveHost={
+  driveRoots?:()=>Promise<string[]>;
   preferences:(profile:string)=>Promise<object>;
   update:(profile:string,prefs:object,old:object,guard:()=>void)=>Promise<void>;
   sessions:(profile:string)=>SyncRow[];
   restoreSessions:(profile:string,rows:SyncRow[],apply:boolean)=>void;
   inventory:(profile:string)=>SyncRow[];
 };
-type Config={folder?:string;device:string;parts:Part[];saved?:number;local?:number;digest?:string;trusted?:string;devices?:string[]};
+type Config={file?:string;revision?:string;folder?:string;device:string;parts:Part[];saved?:number;local?:number;digest?:string;trusted?:string;devices?:string[]};
 type Guard=()=>void;
 type Input=Record<string,unknown>;
 type Review={owner:number;token:string;expires:number;path:string;digest:string;parts:Part[];mode:'restore'|'sync'};
 const setting='profile.archive.1';
 const defaults:Part[]=['bookmarks','history','zoom','settings','tabs','extensions'];
 const version=/^(\d{13})-([a-f0-9]{64})\.7z$/;
-const safeErrors=['length','invalid','changed','install','storage','cancelled','consent','quota','conflict','part','busy','rollback'];
+const safeErrors=['stale','legacy','exists','length','invalid','changed','install','storage','cancelled','consent','quota','conflict','part','busy','rollback'];
 const equal=(a:unknown,b:unknown)=>isDeepStrictEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)));
 function panes(values:unknown){
   const sizes:Record<string,number>={};
@@ -113,11 +115,12 @@ function safeAi(key:string,obj:Input){
   return filtered;
 }
 export class ProfileArchive {
+  private drives=new Map<string,{root:string;token:string;owner:number;expires:number}>();
   private reviews=new Map<string,Review>();
   private pdfDirs=new Map<string,string>();
   private failures=new Set<string>();
   constructor(private root:string,private db:BrowserDataStore,private host:ArchiveHost,private stores:(p:string)=>LocalStores){}
-  clear(p:string){this.reviews.delete(p);}
+  clear(p:string){this.reviews.delete(p);this.drives.delete(p);}
   private config(p:string):Config{
     return this.db.setting<Config>(p,setting)??{device:randomUUID(),parts:defaults};
   }
@@ -203,7 +206,7 @@ export class ProfileArchive {
       const versions=(await this.history(p)).slice(0,10).map(id=>({id,time:Number(id.slice(0,13))}));
       guard();
       const zoomDefault=(await this.stores(p).view('zoom')).rows.find(r=>r.id===defaultZoomId)?.value.level as number|undefined;
-      return {zoomDefault:zoomDefault??100,parts:c.parts,saved:c.saved,lastLocal:c.local,folder:c.folder&&path.basename(c.folder),
+      return {file:c.file,zoomDefault:zoomDefault??100,parts:c.parts,saved:c.saved,lastLocal:c.local,folder:c.folder&&path.basename(c.folder),
         devices:c.devices,trusted:!!c.trusted,auto:minutes,versions,error:this.failures.has(p)?'storage':undefined,...extra};
     };
     try{
@@ -224,39 +227,92 @@ export class ProfileArchive {
         if(!dir||await shell.openPath(dir))throw Error('storage');
         return await status();
       }
-      if(op==='folder'||(op==='save'&&!c.folder)){
-        const dir=(await dialog.showOpenDialog(owner.window,{properties:['openDirectory','createDirectory']})).filePaths[0];
-        guard();if(!dir)throw Error('cancelled');
-        const actual=await realpath(dir);
-        if(!path.isAbsolute(actual)||actual.toLowerCase().startsWith((await realpath(this.root)).toLowerCase()+path.sep))throw Error('storage');
-        c.folder=actual;
-        if(op==='folder'){this.save(p,c);return await status();}
+      if(op==='drive'){
+        this.drives.delete(p);
+        const roots=await (this.host.driveRoots??findDriveRoots)();
+        guard();
+        const selected=roots.length===1?roots[0]:(await dialog.showOpenDialog(owner.window,{
+          title:'Google Drive',defaultPath:roots[0],properties:['openDirectory']})).filePaths[0];
+        guard();if(!selected)throw Error('cancelled');
+        const root=await realpath(selected);
+        const file=await driveDestination(root,false);
+        const exists=!!await lstat(file).catch(e=>{if(e.code!=='ENOENT')throw e;});
+        const token=randomUUID();
+        guard();
+        this.drives.set(p,{root,token,owner:owner.window.id,expires:Date.now()+300000});
+        return await status({drive:{token,file,exists}});
       }
-      if(op==='save'){
-        const parts=selection(input.parts);
-        const reuse=c.trusted&&input.reuse===true;
+      if(op==='save'||op==='link'||op==='update'||op==='change'){
+        const reuse=op==='update'&&c.trusted&&input.reuse===true;
         const pass=reuse?(await safeStorage.decryptStringAsync(Buffer.from(c.trusted!,'base64'))).result:input.password;
-        if(!archivePassword(pass)||(!reuse&&input.repeat!==pass))throw Error('length');
-        if(parts.includes('passwords')||parts.includes('addresses'))await consent();
+        if(!archivePassword(pass)||(op==='save'&&input.repeat!==pass))throw Error('length');
+        const next=op==='change'?input.next:pass;
+        if(!archivePassword(next)||(op==='change'&&next!==input.repeat))throw Error('length');
+        const parts=op==='save'||op==='update'?selection(input.parts):c.parts;
+        if((op==='save'||op==='update')&&(parts.includes('passwords')||parts.includes('addresses')))await consent();
         guard();
-        const image=await this.image(p,c,parts,guard);
-        if(image.parts.settings&&Object.keys(panes(input.layout)).length)
-          image.parts.settings.push({id:'panes',value:panes(input.layout)});
-        if(parts.includes('pdf')) image.parts.pdf=await choosePdfs(owner,guard);
+        let file=c.file;
+        const drive=input.drive!==undefined?this.drives.get(p):undefined;
+        if(input.drive!==undefined){
+          if(!drive||drive.token!==input.drive||drive.expires<Date.now()||drive.owner!==owner.window.id||
+            (op!=='save'&&op!=='link'))throw Error('changed');
+          file=await driveDestination(drive.root,false);
+        }else if(op==='save'){
+          file=(await dialog.showSaveDialog(owner.window,{defaultPath:path.join(c.folder??'',archiveName),
+            filters:[{name:'Sapifortis',extensions:['7z']}]})).filePath;
+        }else if(op==='link'){
+          file=(await dialog.showOpenDialog(owner.window,{defaultPath:c.folder,properties:['openFile'],
+            filters:[{name:'Sapifortis',extensions:['7z']}]})).filePaths[0];
+        }
+        guard();if(!file)throw Error('cancelled');
+        if(!path.isAbsolute(file)||path.extname(file).toLowerCase()!=='.7z'||path.basename(file).includes(':'))throw Error('invalid');
+        const internal=(await realpath(this.root)).toLowerCase()+path.sep;
+        if(file.toLowerCase().startsWith(internal))throw Error('storage');
+        if(drive&&op==='save')await driveDestination(drive.root,true);
+        const dir=await realpath(path.dirname(file));
+        if(dir.toLowerCase().startsWith(internal)||dir.toLowerCase()+path.sep===internal)throw Error('storage');
+        file=path.join(dir,path.basename(file));
+        if((op==='change'||op==='update')&&file!==c.file)throw Error('changed');
+        let previous:ProfileImage|undefined,prior:Buffer|undefined;
+        if(op!=='save'){
+          prior=await readArchive(file);
+          if(op!=='link'&&hash(prior)!==c.revision)throw Error('stale');
+          previous=await decodeArchive(this.root,prior,pass).catch(e=>{if(e.message==='verifyLegacy')throw Error('legacy');throw e;});
+          if(!archiveParts.some(k=>Object.hasOwn(previous!.parts,k)))throw Error('invalid');
+          guard();
+        }else if(await lstat(file).catch(e=>{if(e.code!=='ENOENT')throw e;}))throw Error('exists');
+        const secret=!reuse&&input.trust===true?await safeStorage.encryptStringAsync(next):undefined;
         guard();
-        const bytes=await encodeArchive(this.root,image,pass);
-        const secret=!reuse&&input.trust===true?await safeStorage.encryptStringAsync(pass):undefined;
+        let bytes:Buffer;
+        if(op==='link'){
+          bytes=prior!;
+          c.parts=archiveParts.filter(k=>Object.hasOwn(previous!.parts,k));
+          c.saved=previous!.time;
+        }else{
+          const image=op==='change'?previous!:await this.image(p,c,parts,guard);
+          if(op!=='change'){
+            if(image.parts.settings&&Object.keys(panes(input.layout)).length)
+              image.parts.settings.push({id:'panes',value:panes(input.layout)});
+            if(parts.includes('pdf'))image.parts.pdf=await choosePdfs(owner,guard);
+            // A partial update must not discard other categories from a linked archive.
+            if(previous)image.parts={...previous.parts,...image.parts};
+          }
+          guard();
+          bytes=await encodeArchive(this.root,image,next);
+          guard();
+          if(await realpath(dir)!==dir)throw Error('changed');
+          if(prior&&op==='update'&&minutes)await this.local(p,c,prior,guard);
+          await writeArchive(file,bytes,prior?hash(prior):undefined,guard);
+          c.saved=image.time;c.parts=parts;
+        }
         guard();
-        if(!c.folder || await realpath(c.folder)!==c.folder)throw Error('storage');
-        const file=path.join(c.folder,'Sapifortis-'+new Date(image.time).toISOString().replace(/[:.]/g,'-')+'.7z');
-        await writeArchive(file,bytes,undefined,guard);
-        guard();
-        c.saved=image.time;c.parts=parts;
+        c.folder=dir;c.file=file;c.revision=hash(bytes);
         if(!reuse){c.trusted=secret?.toString('base64');delete c.digest;}
+        this.clear(p);
         this.save(p,c);
-        await this.local(p,c,bytes,guard);
+        if(op==='save'&&minutes)await this.local(p,c,bytes,guard);
         guard();this.save(p,c);this.failures.delete(p);
-        return await status({done:'saved'});
+        return await status({done:op==='link'?'linked':op==='change'?'changedPassword':'saved'});
       }
       const review=this.reviews.get(p);
       const confirm=op==='apply';
@@ -269,17 +325,22 @@ export class ProfileArchive {
       if(confirm)file=review!.path;
       else if(typeof input.version==='string'&&version.test(input.version)&&mode==='restore'){
         file=path.join(await this.directory(p),input.version);
+      }else if(c.file&&input.other!==true){
+        file=c.file;
       }else{
+        if(mode==='sync')throw Error('invalid');
         file=(await dialog.showOpenDialog(owner.window,{defaultPath:c.folder,properties:['openFile'],filters:[{name:'Sapifortis',extensions:['7z']}]})).filePaths[0];
       }
       guard();
       if(!file)throw Error('cancelled');
       if(path.extname(file).toLowerCase()!=='.7z')throw Error('invalid');
+      if(mode==='sync'&&(file!==c.file||await realpath(path.dirname(file))!==c.folder))throw Error('changed');
       const bytes=await readArchive(file);
       let verified=false;
       const verify=async()=>{if(!verified){await consent();guard();verified=true;}};
       const incoming=await decodeArchive(this.root,bytes,pass).catch(async e=>{
         if(e.message!=='verifyLegacy')throw e;
+        if(mode==='sync')throw Error('legacy');
         await verify();return decodeArchive(this.root,bytes,pass,true);
       });
       guard();
@@ -353,9 +414,9 @@ export class ProfileArchive {
         const tabs=plans.get('tabs');
         if(tabs&&!equal(current.parts.tabs,tabs)){guard();this.host.restoreSessions(p,tabs,true);}
         if(output){
-          const target=path.join(path.dirname(file),'Sapifortis-'+new Date(merged.time).toISOString().replace(/[:.]/g,'-')+'.7z');
-          await writeArchive(target,output,undefined,guard);
-          c.saved=merged.time;
+          if(await realpath(path.dirname(file))!==c.folder)throw Error('changed');
+          await writeArchive(file,output,hash(bytes),guard);
+          c.revision=hash(output);c.saved=merged.time;
         }
       }catch(e){
         for(const part of applied.reverse()){
@@ -366,6 +427,8 @@ export class ProfileArchive {
         throw e;
       }
       guard();
+      if(mode==='restore'&&file===c.file&&archiveParts.every(k=>!Object.hasOwn(incoming.parts,k)||parts.includes(k)))
+        c.revision=hash(bytes);
       c.devices=[...new Set([incoming.device,...(c.devices??[])])].filter(id=>id!==c.device&&/^[a-zA-Z0-9.-]{1,64}$/.test(id)).slice(0,12);
       this.save(p,c);
       const extensions=plans.get('extensions')?.map(row=>String(row.value.name??'').slice(0,90)).filter(Boolean).slice(0,100);

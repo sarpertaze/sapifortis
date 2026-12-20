@@ -2,33 +2,33 @@
 
 ![Sapifortis Browser](../../assets/branding/sapifortis-icon-48.png)
 
-Use Sapifortis Browser 1.3.0 and the matching Windows x64 plugin. The 53 tools include 40 browser and session tools plus 13 Bilgeulak tools. A clean build can change the MCP executable even at the same version. Compare the browser and plugin helpers by SHA-256 before pairing. The plugin runs locally and has separate permissions from the ChatGPT sidebar.
+Use Sapifortis Browser 1.2.3 and the matching Windows x64 plugin. The 53 tools include 40 browser and session tools plus 13 Bilgeulak tools. A clean build can change the MCP executable even at the same version. Compare the browser and plugin helpers by SHA-256 before pairing. The plugin runs locally and has separate permissions from the ChatGPT sidebar.
 
 ## Install the browser first
 
 1. Save your work and close Sapifortis before installing the matching Windows build. Check the installer and ZIP hashes against the supplied SHA-256 inventory before running either. Follow Windows verification prompts. Do not bypass signing, operating system or organizational restrictions.
-2. For local agent access, download the separate `SapifortisMCP.exe` from the [same release](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3). Verify its SHA-256 against the release. With the browser closed, create `resources\agent` beside `Sapifortis.exe` and copy the verified file there. Windows may require administrator approval. Repeat after upgrading. Adjust the paths below for a custom installation.
+2. For local agent access, download the separate `SapifortisMCP.exe` from the [matching release](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3). Verify its SHA-256 against the release. With the browser closed, create `resources\agent` beside `Sapifortis.exe` and copy the verified file there. Windows may require administrator approval. Repeat after upgrading. Adjust the paths below for a custom installation.
 3. Start Sapifortis in the intended regular profile. Open **Settings → AI & Integrations → Agent Control → Connected applications**. Choose **Enable local access**. Confirm **Waiting for a client** in the correct window. Keep that window available to review prompts. Private browsing is excluded.
 
 ## Install the local Codex plugin
 
-Use **sapifortis-codex-plugin-1.3.0-win-x64.zip**. The ZIP contains the local marketplace and plugin. The steps below copy the separately installed MCP executable into the plugin before registration.
+Use **sapifortis-codex-plugin-1.2.3-win-x64.zip**. The ZIP contains the local marketplace and plugin. The steps below copy the separately installed MCP executable into the plugin before registration.
 
 From PowerShell in the folder containing the ZIP, run the following after checking the hash. Use a new private destination under your own account. For an upgrade, keep the previous extracted folder. Check that the registered marketplace contains only this plugin. After verifying the new files, run `codex plugin marketplace remove sapifortis-local` immediately before adding the new source. This switches the dedicated marketplace without revoking browser permissions. If registration fails, add the saved source and reinstall the previous plugin.
 
 ```powershell
-$zip = (Resolve-Path -LiteralPath '.\sapifortis-codex-plugin-1.3.0-win-x64.zip').Path
+$zip = (Resolve-Path -LiteralPath '.\sapifortis-codex-plugin-1.2.3-win-x64.zip').Path
 Get-FileHash -Algorithm SHA256 -LiteralPath $zip
 ```
 
 ```powershell
-$market = Join-Path $env:LOCALAPPDATA 'Sapifortis Agent\1.3.0'
+$market = Join-Path $env:LOCALAPPDATA 'Sapifortis Agent\1.2.3'
 if (Test-Path -LiteralPath $market) { throw 'Choose a fresh installation folder.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($zip, $market)
 $client = Join-Path $market 'plugins\sapifortis-browser\bin\SapifortisMCP.exe'
 $browser = Join-Path $env:ProgramFiles 'Sapifortis\resources\agent\SapifortisMCP.exe'
-if ((Get-FileHash -LiteralPath $browser).Hash -ne '4cdbceb73f7b8710fc79af9db11c0707b5023472160e927b084381a58fb328e4') { throw 'Unexpected MCP build.' }
+if ((Get-FileHash -LiteralPath $browser).Hash -ne '2b95e1242bd087dd3fe31175d89367a7e0fa48b8d99f93bfa8aa0faa760fdcf7') { throw 'Unexpected MCP build.' }
 New-Item -ItemType Directory -Path (Split-Path $client) -ErrorAction Stop | Out-Null
 Copy-Item -LiteralPath $browser -Destination $client -ErrorAction Stop
 if ((Get-FileHash -LiteralPath $client).Hash -ne (Get-FileHash -LiteralPath $browser).Hash) {
@@ -40,7 +40,7 @@ codex plugin add sapifortis-browser@sapifortis-local
 codex plugin list --marketplace sapifortis-local --json
 ```
 
-Confirm the installed entry has version `1.3.0` and `enabled: true`. Keep the extracted marketplace in place. Restart the desktop client and open a new conversation. Select **Sapifortis Browser** where the client exposes the plugin. Its local ID is `sapifortis-browser@sapifortis-local`. Its MCP server name is `sapifortis`. A native browser picker entry, a tab mention and an `@Sapifortis` shortcut remain unverified.
+Confirm the installed entry has version `1.2.3` and `enabled: true`. Keep the extracted marketplace in place. Restart the desktop client and open a new conversation. Select **Sapifortis Browser** where the client exposes the plugin. Its local ID is `sapifortis-browser@sapifortis-local`. Its MCP server name is `sapifortis`. A native browser picker entry, a tab mention and an `@Sapifortis` shortcut remain unverified.
 
 ### ChatGPT desktop
 

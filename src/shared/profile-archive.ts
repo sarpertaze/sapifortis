@@ -8,6 +8,7 @@ export function archivePassword(input:unknown):input is string {
   return count>=8 && count<=38;
 }
 export type ArchiveStatus={
+  file?:string; drive?:{token:string;file:string;exists:boolean};
   layout?:Record<string,number>;pdfSaved?:boolean; zoomDefault?:number; saved?:number; folder?:string; auto?:number; trusted?:boolean; lastLocal?:number;
   parts:Part[]; error?:string; done?:string; busy?:boolean;
   versions?:{id:string;time:number}[];

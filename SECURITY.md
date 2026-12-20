@@ -15,6 +15,6 @@ See the [Windows build instructions](docs/BUILD-WINDOWS.md) for the pinned toolc
 
 ## Optional local agents
 
-Starting with Sapifortis 1.2.3, the Windows installer excludes the MCP executable and Codex plugin. Verify each download against [SHA256SUMS.txt](SHA256SUMS.txt) for the matching release before installation. The 1.3.0 executables are unsigned.
+Starting with Sapifortis 1.2.3, the Windows installer excludes the MCP executable and Codex plugin. Verify each download against [SHA256SUMS.txt](SHA256SUMS.txt) for the matching release before installation. The 1.2.3 executables are unsigned.
 
 Follow the [pairing guide](docs/agent/SETUP.md). Check the requesting application and active profile before pairing. Review each requested scope separately. If the MCP copies differ, stop and verify the download before reconnecting.

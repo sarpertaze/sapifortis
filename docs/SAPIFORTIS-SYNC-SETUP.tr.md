@@ -1,16 +1,32 @@
-# Sapifortis · Windows'ta elle eşitleme
+# Sapifortis 1.2.3 · Tek dosyayla profil yedeği
 
-**20 Aralık 2026 · İki bilgisayar için kurulum ve kullanım**
+Windows x64 sürümünde arşiv işlemleri standart klasörüne kurulmuş 64 bit 7-Zip gerektirir. Dosya adı önceki 1.2.3 paketleriyle aynıdır. Kurulumdan önce bu paketin SHA-256 değerini kontrol et. Kurulum dosyası dijital imzasızdır.
 
-**1.3.0** sürümü GitHub’da önceki `v1.2.3` etiketi altında yayımlandı. İmzasız `Sapifortis-Full-Setup-1.3.0-x64.exe` dosyasının SHA-256 değerini kontrol et.
+## İlk kullanım
 
-`90b0c7244792740b2804733c9c6327f53d54cef240f839d383926e57e526e6aa`
+Profil menüsünü aç ve hedefi seç.
 
-## Tek dosyayla yedekleme
+- **Google Drive klasörünü bul** masaüstü uygulamasının bağlı klasörünü arar. Birden çok hesap varsa veya klasör bulunamazsa doğru Drive klasörünü seç. Ekranda gösterilen yolu kontrol et. **Yeni profil dosyası oluştur** ile onayladığında `Sapifortis Yedekleri\Sapifortis-Profil.7z` oluşturulur. Aynı dosya varsa **Mevcut dosyayı bağla** ile bağlanır.
+- **Yeni profil dosyası oluştur** yerel disk veya USB için bir konum ve ad seçmeni sağlar. Var olan bir dosyanın üzerine yazmaz.
+- **Mevcut dosyayı bağla** önceki sürümde oluşturduğun tek dosyalı Sapifortis yedeğini de kabul eder. Bağlamak, dosyayı ya da profili değiştirmez. Eski ikili arşivler için **Geri yükle** seçeneğini kullan.
 
-Standart konuma 64 bit 7-Zip kur. Profil menüsünde **Şimdi yedekle** seçeneğini aç. 8–38 karakterlik parolanı iki kez gir. Noktalama kullanabilirsin. Emoji kabul edilmez. Dosya için bir klasör seç.
+Yeni dosya için 8–38 karakterlik parolanı iki kez gir. Noktalama kullanabilirsin. Emoji kabul edilmez. İstersen parolayı bu bilgisayarda hatırlat. Yeni arşivler için ayrı bir kurtarma anahtarı gerekmez. Parolanın güvenli bir kopyasını arşivden ayrı sakla.
 
-**Geri yükle** ile aynı parolayı girip arşivi seç ve önizlemeyi kontrol et. Yeni `.7z` yedeği için ayrıca anahtar gerekmez. Parolayı kaybedersen arşive erişimi kaybedebilirsin. **Şimdi eşitle** seçeneğiyle iki sürümü elle birleştirebilirsin. Otomatik yerel kopyalar yalnızca bilgisayarda tutulur. Drive veya OneDrive klasörüne elle kaydettiğin dosyayı ilgili masaüstü uygulaması yükleyebilir.
+## Günlük kullanım
+
+**Dosyayı güncelle** bu bilgisayardaki seçili verileri aynı dosyaya yazar. Seçmediğin kategoriler arşivde kalır. Hatırlanan parola, yedekleme sırasında parola girişini atlamanı sağlar. Kayıtlı parolalar ve form bilgileri için Windows doğrulaması, PDF için dosya seçimi gerekebilir.
+
+**Şimdi eşitle** bağlı dosyayı ve bilgisayardaki verileri karşılaştırır. Önizlemeyi kontrol et, varsa çakışmalarda hangi kopyanın kalacağını seç ve onayla. Sonuç aynı dosyaya yazılır. Başka bir bilgisayar dosyayı değiştirdiyse doğrudan güncelleme durur. Önce eşitle. Aynı anda iki bilgisayardan düzenleme yapma.
+
+**Geri yükle** arşivden seçilen verileri bilgisayara getirir. İkinci bir bilgisayarda önce dosyayı bağla, ardından geri yükle. Doğrudan güncelleme yaparsan o bilgisayarın verileri arşive yazılır.
+
+**Yedek ayarları → Parolayı değiştir** için mevcut parolayı ve yeni parolayı gir. Önceki kopyalar eski parolayla açılır.
+
+Sapifortis otomatik eşitleme yapmaz. İsteğe bağlı otomatik kayıtlar yalnızca bu bilgisayarda kalır. Drive klasöründeki dosyayı Google Drive masaüstü uygulaması kendi ayarlarına göre buluta aktarır. Başka bilgisayara geçmeden önce aktarımın tamamlandığını Drive’dan kontrol et. Sapifortis bulut hesabı, API anahtarı veya OAuth kaydı istemez.
+
+Kurulum dosyasının SHA-256 değeri
+
+`8af877502fb877d92ff0c8d3e3bc582c6c7cf9b21936252a44b7fa8ddde61f6d`
 
 ## Önceki eşitleme dosyalarını kullanma
 

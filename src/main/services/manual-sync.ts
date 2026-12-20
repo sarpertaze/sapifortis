@@ -141,7 +141,7 @@ export class ManualSync {
     try {
       const result=await job;
       guard();
-      if(input.op==='save'||input.op==='forget')this.schedule(p);
+      if(['save','link','update','change','forget'].includes(String(input.op)))this.schedule(p);
       return result;
     }finally{this.writes.delete(p);}
   }

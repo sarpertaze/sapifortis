@@ -6,7 +6,7 @@ import {archiveLabel} from './archive-copy';
 import {syncLabels} from './local-version-copy';
 import './profile-archive.css';
 
-type Mode='save'|'restore'|'sync';
+type Mode='save'|'restore'|'sync'|'link'|'change'|'update';
 export function ProfileArchivePanel({profile}:{profile:string}){
   const {locale,t:base}=useLocale();
   const t=syncLabels(locale,base);
@@ -29,6 +29,8 @@ export function ProfileArchivePanel({profile}:{profile:string}){
   const [version,setVersion]=useState<string>();
   const [parts,choose]=useState<Part[]>([]);
   const [pass,password]=useState('');
+  const [next,newPassword]=useState('');
+  const [drive,setDrive]=useState<ArchiveStatus['drive']>();
   const [repeat,again]=useState('');
   const [remember,trust]=useState(false);
   const [busy,wait]=useState(false);
@@ -37,7 +39,7 @@ export function ProfileArchivePanel({profile}:{profile:string}){
   const serial=useRef(0);
   const when=(n?:number)=>n?new Date(n).toLocaleString(locale,{dateStyle:'short',timeStyle:'short'}):t('None yet');
   function reset(){
-    password('');again('');resolve('');setVersion(undefined);setMode(undefined);
+    password('');newPassword('');again('');setDrive(undefined);resolve('');setVersion(undefined);setMode(undefined);
   }
   async function run(op:string,extra:Record<string,unknown>={}){
     const request=++serial.current;
@@ -58,6 +60,9 @@ export function ProfileArchivePanel({profile}:{profile:string}){
       if(!result.preview){
         choose(result.parts);
         reset();trust(!!result.trusted);
+        if(result.drive){
+          setDrive(result.drive);setMode(result.drive.exists?'link':'save');trust(false);
+        }
       }
     }catch{if(request===serial.current)fail('busy');}
     finally{if(request===serial.current)wait(false);}
@@ -68,8 +73,11 @@ export function ProfileArchivePanel({profile}:{profile:string}){
   const start=(target:Mode,id?:string)=>{
     reset();setMode(target);setVersion(id);fail('');
     setState(old=>old&&({...old,done:undefined,extensions:undefined}));
-    choose(target==='save'?state?.parts??[]:archiveParts.filter(p=>!['passwords','addresses','pdf'].includes(p)||state?.parts.includes(p)));
+    trust(target==='save'||target==='link'?false:!!state?.trusted);
+    choose(target==='save'||target==='update'?state?.parts??[]:archiveParts.filter(p=>!['passwords','addresses','pdf'].includes(p)||state?.parts.includes(p)));
   };
+  const repeatRequired=mode==='save'||mode==='change';
+  const repeated=mode==='change'?next:pass;
   const problem=error||state?.error;
   const messages:Record<string,string>={
     busy:t('The folder is busy. Wait for the desktop app and try again.'),
@@ -85,20 +93,31 @@ export function ProfileArchivePanel({profile}:{profile:string}){
     {busy&&<div role="status">{t('Working…')}</div>}
     <fieldset disabled={busy}>
     {!mode&&<>
-      <small>{state?.folder||t('Storage location')} · {when(state?.saved)}</small>
+      <small dir="auto">{state?.file||t('Storage location')} · {when(state?.saved)}</small>
+      {!state?.file&&<small>{label('driveHint')}</small>}
       <div className="archive-actions">
-        <button type="button" className="primary" disabled={!state} onClick={()=>state?.trusted&&state.folder?
-          void run('save',{parts:state.parts,reuse:true}):start('save')}>{label('save')}</button>
-        <button type="button" onClick={()=>start('restore')}>{label('restore')}</button>
-        <button type="button" onClick={()=>start('sync')}>{label('sync')}</button>
+        {state?.file?<button type="button" className="primary" onClick={()=>state.trusted?
+          void run('update',{parts:state.parts,reuse:true}):start('update')}>{label('update')}</button>:
+          <button type="button" className="primary" disabled={!state} onClick={()=>start('save')}>{label('save')}</button>}
+        {!state?.file&&<button type="button" disabled={!state} onClick={()=>start('link')}>{label('link')}</button>}
+        {!state?.file&&<button type="button" disabled={!state} onClick={()=>void run('drive')}>{label('drive')}</button>}
+        <button type="button" disabled={!state} onClick={()=>start('restore')}>{label('restore')}</button>
+        {state?.file&&<button type="button" onClick={()=>start('sync')}>{label('sync')}</button>}
       </div>
+      {state?.file&&<small>{label('replace')}</small>}
       <details>
         <summary>{label('options')}</summary>
         <p>{label('where')}</p>
         <div className="archive-actions">
-          <button type="button" onClick={()=>void run('folder')}>{label('folder')}</button>
+          {state?.file&&<>
+            <button type="button" onClick={()=>start('change')}>{label('change')}</button>
+            <button type="button" onClick={()=>start('update')}>{label('update')} · {label('options')}</button>
+            <button type="button" onClick={()=>start('link')}>{label('link')}</button>
+            <button type="button" onClick={()=>start('save')}>{label('save')}</button>
+            <button type="button" onClick={()=>void run('drive')}>{label('drive')}</button>
+            <button type="button" onClick={()=>start('restore','other')}>{label('other')}</button>
+          </>}
           {state?.folder&&<button type="button" onClick={()=>void run('show')}>{t('Open folder')}</button>}
-          <button type="button" onClick={()=>start('save')}>{state?.trusted?label('change'):label('save')}</button>
           {state?.trusted&&<button type="button" onClick={()=>void run('forget')}>{label('forget')}</button>}
         </div>
         <label>{label('zoomDefault')}
@@ -124,25 +143,33 @@ export function ProfileArchivePanel({profile}:{profile:string}){
     </>}
     {mode&&!preview&&<>
       <strong>{label(mode)}</strong>
-      {mode==='save'&&<small>{state?.folder||label('where')}</small>}
+      {drive?<><small dir="auto">{drive.file}</small><small>{label('where')}</small></>:
+        mode==='save'?<small>{label('where')}</small>:
+        mode!=='link'&&!version&&state?.file?<small dir="auto">{state.file}</small>:null}
+      {mode==='update'&&<small>{label('replace')}</small>}
+      {mode==='change'&&<small>{label('rotateNote')}</small>}
       <label>{label('password')}<input type="password" value={pass} autoComplete="off" spellCheck={false}
         onChange={e=>password(e.target.value)} /></label>
       <small data-error={!!pass&&!archivePassword(pass)}>{label('length')}</small>
-      {mode==='save'&&<>
+      {mode==='change'&&<label>{label('next')}<input type="password" value={next} autoComplete="new-password"
+        onChange={e=>newPassword(e.target.value)}/></label>}
+      {repeatRequired&&<>
         <label>{label('repeat')}<input type="password" value={repeat} autoComplete="new-password" onChange={e=>again(e.target.value)}/></label>
-        {!!repeat&&pass!==repeat&&<small role="alert">{label('mismatch')}</small>}
+        {!!repeat&&repeated!==repeat&&<small role="alert">{label('mismatch')}</small>}
+      </>}
+      {mode!=='restore'&&mode!=='sync'&&<>
         <label className="check"><input type="checkbox" checked={remember} onChange={e=>trust(e.target.checked)}/>{label('trust')}</label>
       </>}
-      <details open={mode!=='save'}>
+      {mode!=='link'&&mode!=='change'&&<details open={mode!=='save'}>
         <summary>{label('options')} · {parts.length}</summary>
         {archiveParts.map(p=><label key={p} className="check">
           <input type="checkbox" value={p} checked={parts.includes(p)} onChange={e=>choose(e.target.checked?[...parts,p]:parts.filter(k=>k!==p))}/>{partName(p)}
         </label>)}
-      </details>
+      </details>}
       <div className="archive-actions">
-        <button type="button" disabled={!parts.length||!archivePassword(pass)||(mode==='save'&&pass!==repeat)}
-          className="primary" onClick={()=>void run(mode,{password:pass,repeat,parts,trust:remember,version})}>
-          {label(mode==='save'?'save':version?'restore':'preview')}</button>
+        <button type="button" disabled={!parts.length||!archivePassword(pass)||(repeatRequired&&(!archivePassword(repeated)||repeated!==repeat))}
+          className="primary" onClick={()=>void run(mode,{password:pass,next,repeat,parts,trust:remember,version,other:version==='other',drive:drive?.token})}>
+          {label(mode==='restore'||mode==='sync'?'preview':mode)}</button>
         <button type="button" onClick={()=>{reset();fail('');}}>{t('Cancel')}</button>
       </div>
     </>}
