@@ -32,7 +32,8 @@ import { ExtensionDebugger } from './extension-debugger';
 import { addressDestination, httpUrl, httpsDecision, sessionNavigationUrl, webStoreListing } from './policy';
 import type { HttpsMode, SearchProvider } from './policy';
 import { readArticle } from './reader';
-import { SessionRecovery } from './recovery';
+import { safePage, SessionRecovery, type RecoveryEntry } from './recovery';
+import type { SyncRow } from '../../shared/cloud-sync';
 import { PlatformState } from './state-db';
 import { keepEmbeddedContentClickable, windowCaptionOptions } from './window-caption';
 import { addWorkspace, blankTab, dbWorkspaces, fields, integer, labelValue, loadArrangement, maxClosed, sharedProfile,
@@ -201,6 +202,9 @@ export function createPlatform(options: PlatformOptions) {
     zoomRows: (profile:string) => platform.pageZoom.rows(profile),
     setZoomRows: platform.setZoomRows.bind(platform),
     syncTabs: (profile:string) => platform.syncTabs(profile),
+    profileSessions: (profile:string)=>platform.profileSessions(profile),
+    restoreSessions: platform.restoreSessions.bind(platform),
+    inventory: (profile:string)=>platform.inventory(profile),
     agentPage: (sender:WebContents) => platform.agentPage(sender),
     dispose: () => platform.dispose(),
   };
@@ -602,6 +606,56 @@ class BrowserPlatform {
       }
       this.update(owner);
     }
+  }
+
+  inventory(profile:string) {return this.extensions.inventory(profile);}
+
+  profileSessions(profile:string):SyncRow[] {
+    const result:SyncRow[]=[];
+    const workspaces=this.workspaces.filter(w=>w.profileId===profile);
+    for(const w of workspaces){
+      const tabs=loadArrangement(this.db,w.id).tabs.flatMap(t=>safePage(t)??[]);
+      const owners=[...this.windows.values()].filter(o=>!o.closed && !o.privateMode && o.profileId===profile && o.workspaceId===w.id);
+      const active=owners.flatMap(o=>o.tabs.flatMap(t=>t.isolated||t.extensionId?[]:safePage(t)??[]));
+      result.push({id:'workspace-'+w.id,value:{name:w.label,tabs:(owners.length?active:tabs).slice(0,maxTabs),vertical:owners[0]?.vertical??loadArrangement(this.db,w.id).vertical}});
+    }
+    for(const item of this.recovery.list(profile).filter(e=>e.kind==='saved')) {
+      result.push({id:item.id,value:{name:item.name,tabs:item.tabs,workspace:workspaces.find(w=>w.id===item.workspaceId)?.label,active:item.active,savedAt:item.savedAt}});
+    }
+    return result;
+  }
+
+  restoreSessions(profile:string,rows:SyncRow[],apply:boolean){
+    const next=[...this.workspaces];
+    const primary=next.find(w=>w.profileId===profile);
+    if(!primary) throw Error('invalid');
+    const incoming:RecoveryEntry[]=[];
+    const changes:[string,unknown][]=[];
+    for(const {id,value} of rows){
+      const name=labelValue(value.name??value.title??'Sapifortis');
+      const source=Array.isArray(value.tabs)?value.tabs:[value];
+      if(source.length>maxTabs)throw Error('quota');
+      const tabs=source.map(t=>{const p=t&&safePage(t);if(!p)throw Error('invalid'); return p;});
+      const workspace=id.startsWith('workspace-');
+      const match=next.find(w=>w.profileId===profile && w.label===(workspace?name:value.workspace));
+      if(workspace && !match) {
+        const w=addWorkspace(next,name,false,profile);
+        next.push(w);
+        changes.push(['tabs:'+w.id,{tabs:tabs.map(page=>({...blankTab(),...page,title:new URL(page.url).hostname})),recent:[],vertical:value.vertical===true}]);
+        continue;
+      }
+      if(!tabs.length)continue;
+      // Active workspaces stay open. Imported pages require an explicit session restore.
+      const saved=typeof value.savedAt==='number' && /^[a-f0-9-]{36}$/.test(id);
+      if(!saved && this.recovery.list(profile).some(e=>e.kind==='saved' && e.name===name && JSON.stringify(e.tabs)===JSON.stringify(tabs)))continue;
+      incoming.push({id:saved?id:randomUUID(),kind:'saved',workspaceId:(match??primary).id,name,tabs,
+        active:saved?Number(value.active):0,savedAt:saved?Number(value.savedAt):Date.now()});
+    }
+    this.recovery.importSaved(profile,incoming,false);
+    if(!apply)return;
+    if(changes.length){this.db.write([['workspaces',next],...changes]);this.workspaces=next;}
+    this.recovery.importSaved(profile,incoming,true);
+    for(const o of this.windows.values()) if(!o.closed&&!o.privateMode&&o.profileId===profile)this.update(o);
   }
 
   syncTabs(profile: string) {

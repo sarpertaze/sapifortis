@@ -23,6 +23,7 @@ export function zoomKey(profile: Profile, page: Page) {
 }
 
 type Key = ReturnType<typeof zoomKey>;
+export const defaultZoomId=createHash('sha256').update('sapifortis:default-zoom').digest('hex');
 const valid = (id: unknown, level: unknown) => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id) &&
   typeof level === 'number' && Number.isInteger(level) && level >= 50 && level <= 250;
 
@@ -66,7 +67,7 @@ export class PageZoom {
     const previous = this.levels.get(key.legacy);
     const level = this.forProfile(key.profile).get(key.id);
     if (previous !== undefined) this.save(key, level ?? previous);
-    return level ?? previous ?? fallback;
+    return level ?? previous ?? this.forProfile(key.profile).get(defaultZoomId) ?? fallback;
   }
 
   save(key: NonNullable<Key>, percent: number) {

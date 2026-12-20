@@ -4,7 +4,7 @@ Use Windows 11 x64, Git, Node.js 24.14 or newer in the 24.x series, npm 11, Pyth
 
 ## Install dependencies and prepare the runtime
 
-Download the [v1.2.3 ZIP](https://github.com/sarpertaze/sapifortis/archive/refs/tags/v1.2.3.zip) or [tar.gz](https://github.com/sarpertaze/sapifortis/archive/refs/tags/v1.2.3.tar.gz) from GitHub and extract it into an empty directory. Run the commands below from the extracted project root. Alternatively, clone the release tag.
+The v1.2.3 tag now contains build 1.3.0. Install 64-bit 7-Zip in its standard path for profile backups and the archive test. Download the [v1.2.3 ZIP](https://github.com/sarpertaze/sapifortis/archive/refs/tags/v1.2.3.zip) or [tar.gz](https://github.com/sarpertaze/sapifortis/archive/refs/tags/v1.2.3.tar.gz) from GitHub and extract it into an empty directory. Run the commands below from the extracted project root. Alternatively, clone the release tag.
 
 ```powershell
 git clone --branch v1.2.3 --single-branch https://github.com/sarpertaze/sapifortis.git sapifortis-123
@@ -26,7 +26,7 @@ pwsh -NoProfile -File tests/services/provision-llama.ps1
 pwsh -NoProfile -File tests/services/provision-llama.ps1 -Vulkan
 ```
 
-The installer excludes the optional MCP executable and Codex plugin. Packaging writes these separately under the distribution’s `agent/` folder. Use `SapifortisMCP.exe` and `sapifortis-codex-plugin-1.2.3-win-x64.zip` for the split distribution. The MCP helper uses the Windows x64 .NET Framework compiler. The Bilgeulak worker build uses pinned llama.cpp headers and the MSVC x64 toolchain. Packaging checks its binary against `training/bilgeulak/worker.lock.json`. Compiler versions can affect the result. See [plugin build and setup](agent/SETUP.md).
+The installer excludes the optional MCP executable and Codex plugin. Packaging writes these separately under the distribution’s `agent/` folder. Use `SapifortisMCP.exe` and `sapifortis-codex-plugin-1.3.0-win-x64.zip` for the split distribution. The MCP helper uses the Windows x64 .NET Framework compiler. The Bilgeulak worker build uses pinned llama.cpp headers and the MSVC x64 toolchain. Packaging checks its binary against `training/bilgeulak/worker.lock.json`. Compiler versions can affect the result. See [plugin build and setup](agent/SETUP.md).
 
 The CPU worker is required for packaging. The Vulkan worker is optional. The integrated installer uses the tracked weights in `models/bilgeulak-v1/`. The build verifies them against the pinned hashes before packaging.
 

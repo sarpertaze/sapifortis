@@ -4,7 +4,7 @@ import { httpUrl, websiteDisplayUrl } from './policy';
 import { blankTab, labelValue, maxTabs, type StoredTab } from './workspaces';
 
 type Kind = 'session' | 'window' | 'workspace' | 'interrupted' | 'saved';
-type Page = Pick<StoredTab, 'url' | 'pinned' | 'muted' | 'zoom'>;
+type Page = Pick<StoredTab, 'url' | 'pinned' | 'muted' | 'zoom' | 'group'>;
 export interface RecoveryEntry {
   id: string;
   kind: Kind;
@@ -38,7 +38,7 @@ const unavailable = 'This recovery entry is no longer available.';
 const full = 'Remove an older saved session to make room.';
 
 // Recovery records contain no document titles, history state, form data, query or fragment.
-function safePage(page: Partial<Page>): Page | undefined {
+export function safePage(page: Partial<Page>): Page | undefined {
   const url = httpUrl(page.url);
   if (!url || url.href.length > 4096) return;
   let path: string;
@@ -55,6 +55,7 @@ function safePage(page: Partial<Page>): Page | undefined {
   if (!address || address.length > 1024) return;
   return {
     url: address,
+    ...(typeof page.group==='string' && page.group.trim() && page.group.length<=64 && !/[\x00-\x1f\x7f]/u.test(page.group) ? {group:page.group}:{}),
     pinned: page.pinned === true,
     muted: page.muted === true,
     zoom: typeof page.zoom === 'number' && Number.isInteger(page.zoom) && page.zoom >= 50 && page.zoom <= 250 ? page.zoom : 100,
@@ -178,6 +179,17 @@ export class SessionRecovery {
     }
     if (entry) profile.entries = bounded([entry, ...profile.entries]);
     this.write(owner.profileId, profile);
+  }
+
+  importSaved(id:string,rows:RecoveryEntry[],apply:boolean) {
+    const profile=this.profile(id);
+    const incoming=readEntries(rows);
+    if(incoming.length!==rows.length || incoming.some(entry=>entry.kind!=='saved')) throw Error('invalid');
+    const merged=new Map(profile.entries.filter(e=>e.kind==='saved').map(e=>[e.id,e]));
+    for(const record of incoming) merged.set(record.id,record);
+    const next=bounded([...merged.values(),...profile.entries.filter(e=>e.kind!=='saved')]);
+    if(next.filter(e=>e.kind==='saved').length!==merged.size)throw Error('quota');
+    if(apply){this.write(id,{...profile,entries:next});profile.entries=next;}
   }
 
   list(id: string) {

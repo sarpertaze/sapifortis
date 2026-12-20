@@ -70,6 +70,7 @@ export function createServices(options: ServicesOptions) {
       if (closed || owner.window.isDestroyed()) throw new Error('This browser context is closed.');
       const [service, command, extra] = action.split('.');
       if (!command || extra) throw new Error('Invalid service action.');
+      if (action==='sync.archive') return manual.archive(owner,input,context);
       if (service === 'sync') return manual.handle(owner,command,input,context);
       if (action === 'widgets.note') {
         if (owner.privateMode || input.profile !== owner.profileId) throw new Error('Profile unavailable');

@@ -9,7 +9,7 @@ Use the local sapifortis MCP server. Check its advertised tools and connection f
 
 Start with `session_status`. A connected MCP server only proves that the helper started. For a status check, stop here. On an unavailable or busy result, check that local access is enabled in the intended regular window and another client is not using it. For an incompatible peer, compare the plugin helper with the browser's resources/agent/SapifortisMCP.exe by SHA-256. This release advertises 53 tools including 13 Bilgeulak tools. A stale catalog may require a new client session after updating.
 
-Check the returned browser version and toolCount against this 1.2.3 package and the host's advertised tools. If an existing conversation still shows 40 tools, open a fresh client session after the local update. Never kill another conversation's MCP process.
+Check the returned browser version and toolCount against this 1.3.0 package and the host's advertised tools. If an existing conversation still shows 40 tools, open a fresh client session after the local update. Never kill another conversation's MCP process.
 
 When the user wants to connect, call `session_connect` and wait for browser approval. For tab work, use `tabs_list` and choose a returned target. For a new tab, call `tabs_create` then `browser_navigate` with its target and an approved HTTPS URL. Read with `page_snapshot` using the new target from navigation. Generate a unique `operationId` for every operation requiring one. A stale target requires a fresh lookup. Protected browser pages, PDF viewer content and screenshots are outside this interface.
 

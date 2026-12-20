@@ -216,6 +216,29 @@ try {
     return { windowVisible: false, locale: (await inspect('prefs.read')).locale };
   });
 
+  await check('Profile archive password and manual transfer controls', async () => {
+    await click('.profile-toolbar');
+    await click('.profiles-quick .profile-backup button','Back up now');
+    const scope='.profiles-quick .profile-backup ';
+    const inputs=scope+'input[type=password]';
+    await when('two password inputs', 'document.querySelectorAll(".profiles-quick .profile-backup input[type=password]").length===2');
+    for(const [n,value,valid] of [[7,'ABC123!',false],[8,'abcdefg!',true],[8,'abcdefg\u{1f31f}',false],[38,'A'.repeat(36)+'!?',true],[39,'B'.repeat(38)+'!',false]]){
+      await ui(`[...document.querySelectorAll('${inputs}')].forEach(input=>{
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      })`);
+      await delay(80);
+      assert.equal(await ui(`!document.querySelector('${scope}button.primary').disabled`),valid,String(n));
+    }
+    await click(scope+'button','Cancel');
+    await click(scope+'button','Restore');
+    await when('archive unlock', 'document.querySelectorAll(".profiles-quick .profile-backup input[type=password]").length===1');
+    await click(scope+'button','Cancel');
+    assert.equal(await ui(`document.querySelector('${scope}fieldset').scrollWidth<=document.querySelector('${scope}fieldset').clientWidth+2`),true);
+    await click('.profile-toolbar');
+    return {passwordLimits:[8,38],emojiAccepted:false,manualOnly:true};
+  });
+
   await check('Bilgeulak and Local AI remain separate, without loading models', async () => {
     assert.equal(await ui('document.querySelectorAll(".home-modes button").length'), 4);
     await click('.home-modes button', 'Sapifortis Bilgeulak');

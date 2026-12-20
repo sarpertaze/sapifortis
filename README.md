@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/branding/sapifortis-icon-128.png" width="88" alt="Sapifortis"></p>
 
-# Sapifortis Browser 1.2.3
+# Sapifortis Browser 1.3.0
 
 **A Windows browser for the work that starts after you find a page.**
 
@@ -9,13 +9,21 @@ A footnote sends you to a second paper. A chart in the appendix raises a questio
 Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
 [▶ Watch the Official Sapifortis Browser Trailer in 4K](https://www.youtube.com/watch?v=KhonI85XZkY)
 
-**[Download for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)** · [Verify your download](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Build from source](docs/BUILD-WINDOWS.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md)
+**[Download for Windows 11 x64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.3.0-x64.exe)** · [Verify your download](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Build from source](docs/BUILD-WINDOWS.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md)
 
-The free, open-source Full installer includes **Bilgeulak v1.0**, the local command model, and offline translation data. The 1.2.3 installer is **unsigned**. Windows may display a warning. Check the SHA-256 on the release page before installing.
+The free, open-source Full installer includes **Bilgeulak v1.0**, the local command model, and offline translation data. The 1.3.0 installer is **unsigned**. Windows may display a warning. Check the SHA-256 on the release page before installing.
 
-**Optional agent downloads** · [MCP executable](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/SapifortisMCP.exe) · [Codex plugin ZIP](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/sapifortis-codex-plugin-1.2.3-win-x64.zip) · [Installation guide](docs/agent/SETUP.md)
+**Optional agent downloads** · [MCP executable](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/SapifortisMCP.exe) · [Codex plugin ZIP](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/sapifortis-codex-plugin-1.3.0-win-x64.zip) · [Installation guide](docs/agent/SETUP.md)
 
 The browser runs independently. For a standalone MCP client, add the MCP executable. For Codex plugin support, download both optional files.
+
+## Profile backups
+
+The **v1.2.3** release tag now points to **1.3.0**. Download a fresh copy of the installer and matching plugins.
+
+Install 64-bit 7-Zip in its standard Windows location. Open **Profiles → Back up now** and enter a password of 8–38 characters twice. Punctuation is allowed. Emoji are excluded. Select a folder on your computer, a USB drive or a desktop cloud drive. Choose **Restore** to preview the archive with the same password. Keep the password safe.
+
+Use **Sync now** to merge changes manually. Optional automatic versions stay on the PC. Your desktop storage client may upload files you save to a synced folder. [Setup guide in Turkish](docs/SAPIFORTIS-SYNC-SETUP.tr.md)
 
 ## Page controls
 

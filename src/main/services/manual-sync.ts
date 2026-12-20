@@ -1,3 +1,4 @@
+import { ProfileArchive, type ArchiveHost } from './profile-archive';
 import { LocalVersions } from './local-versions';
 import { dialog, safeStorage, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +16,7 @@ import { webFileStore } from './sync-web-file';
 import { type Binding, type LocalStores, newBinding, planTransfer } from './sync-transfer';
 
 export type SyncHost = {
+  archive?:ArchiveHost;
   zoom?:(profile:string)=>SyncRow[];
   setZoom?:(profile:string,previous:SyncRow[],rows:SyncRow[])=>void;
   tabs:(profile:string)=>{title:string;url:string}[];
@@ -102,14 +104,52 @@ export class ManualSync {
   private readonly sessions = new Map<string,Session>();
   private closed = false;
   private readonly versions?: LocalVersions;
+  private readonly archives?:ProfileArchive;
   private readonly timers = new Map<string,NodeJS.Timeout>();
   private readonly writes = new Map<string,Promise<void>>();
   private readonly localState = new Map<string,NonNullable<SyncStatus['local']>>();
   private readonly closedTabs = new Map<string,ReturnType<SyncHost['tabs']>>();
   private quitting = false;
+  async archive(owner:Owner,input:Record<string,unknown>,context:()=>Owner) {
+    const p=owner.profileId;
+    const guard=()=>{
+      const now=context();
+      if(this.closed||this.quitting||owner.window.isDestroyed()||p!==input.profile||p!==now.profileId||
+        now.window!==owner.window||now.session!==owner.session||owner.privateMode||now.privateMode||
+        owner.localAiRestricted||now.localAiRestricted)throw Error('changed');
+    };
+    guard();
+    if(!this.archives)throw Error('storage');
+    await this.writes.get(p);
+    guard();
+    const session=this.sessions.get(p);
+    if(this.writes.has(p)||session?.job||session?.review)throw Error('busy');
+    if(input.op==='interval'){
+      const minutes=input.minutes;
+      if(typeof minutes!=='number'||![0,1,5,15,30].includes(minutes))throw Error('invalid');
+      this.data.saveSetting(p,'local-versions.interval',minutes);
+      this.local(p).minutes=minutes;
+      this.schedule(p);
+    }
+    const job=this.archives.handle(owner,input,guard,async()=>{
+      const locale=await this.options.credentialLocale?.(p)??'en';
+      guard();
+      if(!await this.options.credentialConsent?.(owner,locale,'restore'))throw Error('consent');
+      guard();
+    },this.local(p).minutes);
+    this.writes.set(p,job.then(()=>{},()=>{}));
+    try {
+      const result=await job;
+      guard();
+      if(input.op==='save'||input.op==='forget')this.schedule(p);
+      return result;
+    }finally{this.writes.delete(p);}
+  }
 
   constructor(private data:BrowserDataStore, private credentials:CredentialService, private options:Opts) {
     if (options.dataRoot) this.versions=new LocalVersions(options.dataRoot);
+    if(options.dataRoot&&options.syncHost?.archive)
+      this.archives=new ProfileArchive(options.dataRoot,data,options.syncHost.archive,p=>this.stores(p));
   }
 
   private local(profile:string) {
@@ -131,7 +171,7 @@ export class ManualSync {
   private schedule(profile:string) {
     clearInterval(this.timers.get(profile));
     this.timers.delete(profile);
-    if (!this.versions || this.closed || this.quitting || !this.data.setting(profile,setting)) return;
+    if (!this.versions || this.closed || this.quitting || (!this.data.setting(profile,setting)&&!this.archives?.active(profile))) return;
     const {minutes}=this.local(profile);
     if (minutes) this.timers.set(profile,setInterval(()=>void this.checkpoint(profile),minutes*60000).unref());
   }
@@ -144,6 +184,7 @@ export class ManualSync {
       const state=this.local(profile);
       const guard=()=>{if(this.closed || this.sessions.get(profile)?.job) throw Error('changed');};
       try {
+        await this.archives?.checkpoint(profile,guard);
         const binding=await this.load(profile);
         guard();
         if (!binding) return;
@@ -184,7 +225,7 @@ export class ManualSync {
   }
 
 
-  private stores(profile:string):LocalStores {
+  stores(profile:string):LocalStores {
     const {syncHost:host,notify} = this.options;
     return {
       tabs:()=>host!.tabs(profile),
@@ -236,6 +277,7 @@ export class ManualSync {
   }
 
   boundary(profile:string) {
+    this.archives?.clear(profile);
     const session=this.sessions.get(profile);
     session?.job?.abort();
     this.sessions.delete(profile);

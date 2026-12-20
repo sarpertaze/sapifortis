@@ -1,6 +1,6 @@
 # Sapifortis Browser privacy policy
 
-This notice describes the Windows Full build of Sapifortis Browser 1.2.3. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
+This notice describes the Windows Full build of Sapifortis Browser 1.3.0. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
 
 ## Local HTML documents
 
@@ -30,3 +30,8 @@ Local AI runs optional chat models on this computer. Ordinary chats are encrypte
 Review permissions and clear unwanted history and site data in the browser. Delete exported documents and backups separately. Clearing local data does not delete records held by external services. Their policies govern retention and requests to access or remove data.
 
 For privacy questions, contact [Sarper Hikmet Taze](https://github.com/sarpertaze) through a private channel. Follow the [security guidance](../SECURITY.md) for suspected vulnerabilities. Do not post sensitive browsing data in public issues.
+
+
+## Profile archives
+
+A manual archive can include passwords and form information after Windows verification. These categories and selected PDFs are excluded from automatic local copies. Remembering an archive password is optional and uses Windows-protected storage. A desktop cloud client may transfer a file saved in its folder. Keep your archive password separate from the file.

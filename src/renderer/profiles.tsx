@@ -3,6 +3,7 @@ import { profileColors, type ProfileColor } from "../shared/bridge";
 import type { BrowserProfile } from "./api";
 import { ErrorLine, errorText, Field, Icon, IconButton, useLocale } from "./ui";
 import "./profiles.css";
+import { ProfileArchivePanel } from "./profile-archive";
 
 type ProfileAction = (action: string, values: Record<string, unknown>) => Promise<void>;
 const colorLabels: Record<ProfileColor, string> = { blue: "Blue", violet: "Violet", green: "Green", amber: "Amber", rose: "Rose" };
@@ -87,6 +88,7 @@ export function Profiles({ profiles, activeId, action, quick = false, close, man
       {quick && <IconButton icon="close" label={t("Close")} onClick={close} />}
       {!quick && active && <button type="button" disabled={pending} onClick={() => rename(active)}>{t("Edit profile")}</button>}
     </header>
+    {active && <ProfileArchivePanel key={active.id} profile={active.id} />}
     {!quick && <Field label={t("Profile at startup")}>
       <select value={startup} disabled={pending} onChange={(event) => { void run("startup", { id: event.currentTarget.value || null }); }}>
         <option value="">{t("Last used profile")}</option>

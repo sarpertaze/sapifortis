@@ -4,6 +4,10 @@
 
 The desktop storage client may independently copy files in the selected directory according to its own settings. Sapifortis can verify an encrypted file on the local filesystem only. That does not establish upload, availability on a second PC or import there. Check the desktop client's progress before switching PCs. Existing storage limits still apply.
 
+## Password-protected profile archives in 1.3.0
+
+The new standalone .7z file contains Sapifortis.sfp with a version marker, salt and encrypted profile data. The archive requires the same password for preview and restore. A merge writes a separate timestamped file. The desktop 7-Zip program must be installed in the standard 64-bit Windows location. Automatic snapshots stay in ProfileArchives and exclude passwords, form information and PDFs. The linked-folder format below remains available for existing profiles.
+
 ## Local versions
 
 A linked profile can write encrypted snapshots to a separate managed directory under LocalProfiles. Its independent writer reuses unchanged encrypted records. Periodic saves and shutdown only affect local history. They never open the provider store or advance its sync checkpoints. The latest snapshot and up to nine predecessors are retained. Restoring a category requires a new preview check and records a local edit for the next explicit transfer.

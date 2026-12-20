@@ -8,6 +8,7 @@ export interface ModelImportProgress {
 }
 
 const actionNames = [
+  'sync.archive',
   'sync.localSettings', 'sync.saveLocal', 'sync.restoreLocal', 'sync.showLocal',
   'sync.status', 'sync.connect', 'sync.confirm', 'sync.cancel', 'sync.verify',
   'sync.now', 'sync.disconnect', 'sync.select', 'sync.resolve', 'sync.recover',

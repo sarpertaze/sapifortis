@@ -430,6 +430,10 @@ export class ExtensionHub {
       launchCommand: command && entry.manifest?.commands.includes(command) ? command : undefined };
   }
 
+  inventory(profileId:string) {
+    return [...this.installed(profileId).values()].map(({record})=>({id:record.id,value:{name:record.name}}));
+  }
+
   private list(profileId: string, session: Session) {
     return [...this.installed(profileId).values()].map(({ record, manifest, compatibility, error }) => ({
       debuggerGrants: [...(this.debuggerAccess(profileId, session, record.id)?.grants ?? [])],

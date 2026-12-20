@@ -96,6 +96,27 @@ async function start() {
     credentialLocale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
     credentialConsent: createPasswordConsent(native),
     syncHost: {
+      archive:{
+        preferences:profile=>preferences.read(profile),
+        sessions:profile=>platform.profileSessions(profile),
+        restoreSessions:(profile,rows,apply)=>platform.restoreSessions(profile,rows,apply),
+        inventory:profile=>platform.inventory(profile),
+        async update(profile,values,old,guard){
+          const prefs=await preferences.update(profile,values,false,current=>{
+            guard();
+            if(JSON.stringify(current)!==JSON.stringify(old))throw Error('changed');
+          });
+          for(const contents of webContents.getAllWebContents()){
+            if(!platform.owns(contents))continue;
+            const owner=platform.context(contents);
+            if(owner.profileId!==profile||owner.privateMode)continue;
+            syncSession(owner.session,prefs);
+            setWindowCaptionTheme(owner.window,prefs.theme);
+            setDialogLocale(owner.window,prefs.locale??'en-US');
+            notify(contents,'prefs.state',prefs);
+          }
+        }
+      },
       tabs: profile => platform.syncTabs(profile),
       zoom: profile => platform.zoomRows(profile),
       setZoom: (profile, previous, rows) => platform.setZoomRows(profile, previous, rows),

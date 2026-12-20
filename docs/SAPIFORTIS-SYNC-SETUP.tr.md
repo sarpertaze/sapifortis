@@ -2,9 +2,17 @@
 
 **20 Aralık 2026 · İki bilgisayar için kurulum ve kullanım**
 
-Windows x64 için elle eşitleme, **Sapifortis Browser** ana kurulum paketinde bulunur. Kurulu tarayıcı da 1.2.3 olarak görünebilir. Bu derlemeyi ayırt etmek için `Sapifortis-Full-Setup-1.2.3-x64.exe` dosyasının SHA-256 değerini kontrol et. Bu yerel paketin dijital imzası yok.
+**1.3.0** sürümü GitHub’da önceki `v1.2.3` etiketi altında yayımlandı. İmzasız `Sapifortis-Full-Setup-1.3.0-x64.exe` dosyasının SHA-256 değerini kontrol et.
 
-`95874914c678fe0a151a3826117b971d603bd7190d3c2c8a4b9048408da0c75a`
+`90b0c7244792740b2804733c9c6327f53d54cef240f839d383926e57e526e6aa`
+
+## Tek dosyayla yedekleme
+
+Standart konuma 64 bit 7-Zip kur. Profil menüsünde **Şimdi yedekle** seçeneğini aç. 8–38 karakterlik parolanı iki kez gir. Noktalama kullanabilirsin. Emoji kabul edilmez. Dosya için bir klasör seç.
+
+**Geri yükle** ile aynı parolayı girip arşivi seç ve önizlemeyi kontrol et. Yeni `.7z` yedeği için ayrıca anahtar gerekmez. Parolayı kaybedersen arşive erişimi kaybedebilirsin. **Şimdi eşitle** seçeneğiyle iki sürümü elle birleştirebilirsin. Otomatik yerel kopyalar yalnızca bilgisayarda tutulur. Drive veya OneDrive klasörüne elle kaydettiğin dosyayı ilgili masaüstü uygulaması yükleyebilir.
+
+## Önceki eşitleme dosyalarını kullanma
 
 1. Açık çalışmalarını kaydet ve Sapifortis Browser'ı kapat. Önemli verilerinin bağımsız bir yedeğini al.
 2. Ana kurulum paketini çalıştır. Mevcut kurulum dizinini koru. Tüm kullanıcılar için kurulum Windows yönetici onayı gerektirir.
