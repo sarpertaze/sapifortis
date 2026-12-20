@@ -1,3 +1,4 @@
+import { syncLabels } from "./local-version-copy";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Collection, Provider, SyncIssue, SyncStatus } from "../shared/cloud-sync";
 import { isWebProvider } from "../shared/cloud-sync";
@@ -12,7 +13,7 @@ const providers = { google: "Google Drive", microsoft: "Microsoft OneDrive", loc
   googleWeb: "Google Drive Web", microsoftWeb: "OneDrive Web" };
 const labels: Record<Collection, string> = {
   bookmarks: "Bookmarks and folders", history: "History", passwords: "Passwords", addresses: "Form information",
-  tabs: "Open tabs", appearance: "Theme", reading: "Reading queue",
+  tabs: "Open tabs", appearance: "Theme", zoom: "Site zoom", reading: "Reading queue",
 };
 const issues: Partial<Record<SyncIssue, string>> = {
   quota: "Check the available space on this PC and in your cloud storage.",
@@ -32,14 +33,16 @@ type Props = { profileId: string; profile?: BrowserProfile; open: (url: string) 
 type Confirmation = { action: "disconnect" } | { action: "resolve"; collection: Collection; choice: "local" | "remote" };
 
 export function CloudSync(props: Props) {
-  const { t } = useLocale();
+  const { t: base, locale } = useLocale();
+  const t = syncLabels(locale,base);
   return <Disclosure className="settings-card cloud-sync" sectionId="cloud-sync" initial={false} title={t("Devices and sync")}>
     <SyncPanel {...props} />
   </Disclosure>;
 }
 
 function SyncPanel({ profileId, profile, open }: Props) {
-  const { t, locale } = useLocale();
+  const { t: base, locale } = useLocale();
+  const t = syncLabels(locale,base);
   const expanded = useContext(SectionVisible);
   const visible = useWindowVisible();
   const [state, setState] = useState<SyncStatus>();
@@ -91,6 +94,8 @@ function SyncPanel({ profileId, profile, open }: Props) {
   useEffect(() => {
     if (!visible || !expanded) return;
     void invoke("status");
+    const timer = window.setInterval(() => { if (!running.current && !verification.current) void invoke("status"); }, 30000);
+    return () => window.clearInterval(timer);
   }, [visible, expanded, invoke]);
   const failure = <div className="sync-actions">
     <span role="alert">{t("Could not read sync status. Reopen this profile and try again.")}</span>
@@ -111,7 +116,7 @@ function SyncPanel({ profileId, profile, open }: Props) {
   return <>
     <header className="sync-heading">
       <TransferDestination profile={profile} />
-      <span role="status">{!off && t(providers[provider]) + " · "}{t(busy ? "Working…" : states[state.phase])}</span>
+      <span role="status">{!off && t(providers[provider]) + " · "}{t(busy ? "Working…" : state.local?.restoring ? "Preview restore" : states[state.phase])}</span>
     </header>
     <p className="muted">{t("Manual sync only. No API key or paid subscription is required.")}</p>
     <p className="muted">{t(web
@@ -127,7 +132,7 @@ function SyncPanel({ profileId, profile, open }: Props) {
       {!off && !preview && !changed && <button type="button" disabled={busy} onClick={() => void invoke("now", { download: true })}>{t("Preview latest download")}</button>}
     </div>}
     {state.issue && <ErrorLine error={t(web && ["invalid","key","missing"].includes(state.issue)
-      ? "Check the latest .sapisync file and its matching offline .sapikey in a separate folder."
+      ? "Check that the .sapisync and .sapikey files belong to the same backup."
       : issues[state.issue] ?? "Check the selected folder and try again.")} />}
     {busy && <div className="sync-actions">{cancel}
       {!operation && <button type="button" onClick={() => void invoke("status")}>{t("Refresh status")}</button>}
@@ -150,20 +155,53 @@ function SyncPanel({ profileId, profile, open }: Props) {
         <button type="button" disabled={busy} aria-pressed={mode === "join"} onClick={() => setMode("join")}>{t("Open existing vault")}</button>
       </div>
       <p className="muted">{t(!mode ? "First choose whether to create a vault or open an existing one."
-        : web && mode === "join" ? "Choose the downloaded .sapisync file, then the original .sapikey from a separate offline folder."
+        : web && mode === "join" ? "Choose .sapisync. A single matching .sapikey in the same local folder is used automatically. Otherwise, select the key when prompted."
         : mode === "join"
         ? "Choose the same offline folder and open the .sapikey file from your first PC."
         : "Save .sapikey offline outside all synced folders. Losing it and every trusted PC means losing access to the vault.")}</p>
     </>}
+    {state.local && !off && !preview && <fieldset className="local-versions" disabled={busy}>
+      <legend>{t("Local profile file")}</legend>
+      <p>{t("Save changes on this PC at intervals and on exit. Sync only when you choose.")}</p>
+      <label className="sync-heading">
+        {t("Automatic local save")}
+        <select value={state.local.minutes} onChange={e => void invoke("localSettings", { minutes: Number(e.currentTarget.value) })}>
+          {[0,1,5,15,30].map(minutes => <option key={minutes} value={minutes}>{minutes ?
+            new Intl.NumberFormat(locale, {style:"unit",unit:"minute",unitDisplay:"long"}).format(minutes) : t("Off")}</option>)}
+        </select>
+      </label>
+      <span className="muted" role="status">{t("Last local save")} · {state.local.saved ?
+        new Date(state.local.saved).toLocaleString(locale) : t("None yet")}</span>
+      {state.selected.includes("passwords") && <small>{t("Passwords use the last copy confirmed with Windows.")}</small>}
+      {state.local.failed && <ErrorLine error={t("Local save failed. Check disk space and try again.")} />}
+      <div className="sync-actions">
+        <button type="button" disabled={state.pending} onClick={()=>void invoke("saveLocal")}>{t("Save locally now")}</button>
+        <button type="button" onClick={()=>void invoke("showLocal")}>{t("Open folder")}</button>
+      </div>
+      {!!state.local.versions.length && <details>
+        <summary>{t("Local versions")} · {state.local.versions.length}</summary>
+        {state.local.versions.map(version => <div key={version.id} className="local-version-row">
+          <strong>{new Date(version.time).toLocaleString(locale)}</strong>
+          <div className="sync-actions">
+            {version.categories.map(collection=><button type="button" key={collection} disabled={state.pending}
+              onClick={()=>void invoke("restoreLocal",{id:version.id,collection})}>
+              {t(labels[collection])} · {t(collection==="tabs"?"Show saved tabs":"Preview restore")}
+            </button>)}
+          </div>
+        </div>)}
+      </details>}
+    </fieldset>}
     {preview ? <>
-      {web && <p>{t("Confirmation updates the selected local file. Previously synced categories may remain in it.")}</p>}
-      <p>{t("Review changes before merging. Conflicts require a separate decision.")}</p>
+      {web && !state.local?.restoring && <p>{t("Confirmation updates the selected local file. Previously synced categories may remain in it.")}</p>}
+      <p>{t(state.local?.restoring ? (state.preview?.[0]?.collection==="tabs" ? "Show saved tabs" :
+        "Only the selected category will be replaced on this PC. Other devices will not change.") :
+        "Review changes before merging. Conflicts require a separate decision.")}</p>
       <ul className="sync-preview">{state.preview?.map(row => <li key={row.collection}>
         <strong>{t(labels[row.collection])}</strong>
         <span>{t("{local} local · {incoming} incoming · {removed} removals · {conflicts} conflicts", { ...row, removed: row.removed ?? 0 })}</span>
       </li>)}</ul>
       {!busy && <div className="sync-actions">
-        <button type="button" disabled={!state.preview?.length} className="primary" onClick={() => void invoke("confirm")}>{t("Confirm sync")}</button>
+        <button type="button" disabled={!state.preview?.length} className="primary" onClick={() => void invoke("confirm")}>{t(state.local?.restoring ? (state.preview?.[0]?.collection==="tabs"?"Show saved tabs":"Restore on this PC") : "Confirm sync")}</button>
         {cancel}
       </div>}
     </> : <>
@@ -207,8 +245,8 @@ function SyncPanel({ profileId, profile, open }: Props) {
               {t(choice === "local" ? "Keep local versions" : "Keep folder versions")}
             </button>)}</div>
         </div>)}
-        {!!state.tabs?.length && state.selected.includes("tabs") && <details>
-          <summary>{t("Tabs from other PCs")}</summary>
+        {!!state.tabs?.length && state.selected.includes("tabs") && <details open={state.local?.restoredTabs || undefined}>
+          <summary>{t(state.local?.restoredTabs?"Saved tabs":"Tabs from other PCs")}</summary>
           {[...new Set(state.tabs.map(item => item.device))].map(device =>
             <div key={device} className="sync-tabs"><strong>{device.slice(0, 8)}</strong>
               {state.tabs?.filter(item => item.device === device).map(({ url, title }, i) => {

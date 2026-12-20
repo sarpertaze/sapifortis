@@ -488,7 +488,7 @@ export class BrowserDataStore {
           for (const item of safe.folders) this.putFolder(profile, item);
           for (const item of safe.bookmarks) this.putBookmark(profile, item);
         }
-        this.syncJournal(profile).save(point);
+        if (point) this.syncJournal(profile).save(point);
       });
     } };
   }

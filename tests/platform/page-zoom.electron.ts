@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { app, protocol, session, webContents } from 'electron';
 import { createPlatform } from '../../src/main/platform';
 import { localScheme } from '../../src/main/platform/local-html';
-import { zoomKey } from '../../src/main/platform/page-zoom';
+import { PageZoom, zoomKey } from '../../src/main/platform/page-zoom';
+import { PlatformState } from '../../src/main/platform/state-db';
 import type { BrowserState } from '../../src/renderer/api';
 
 async function run() {
@@ -42,10 +43,28 @@ async function run() {
   await writeFile(portFile, String(address.port));
   const site = 'http://127.0.0.1:' + address.port;
   const profile = { profileId: 'one', privateMode: false };
-  assert.notEqual(zoomKey(profile, { url: site }), zoomKey({ ...profile, profileId: 'two' }, { url: site }));
+  const firstProfile = zoomKey(profile, { url: site })!;
+  const secondProfile = zoomKey({ ...profile, profileId: 'two' }, { url: site })!;
+  assert.notEqual(firstProfile.legacy,secondProfile.legacy);
+  assert.equal(firstProfile.id,secondProfile.id);
+  const migration=new PlatformState(join(__dirname,'migration-'+phase));
+  try {
+    migration.set('page-zoom',[[firstProfile.legacy,125],[secondProfile.legacy,150]]);
+    const levels=new PageZoom(migration);
+    assert.deepEqual(levels.rows('one'),[]);
+    assert.equal(levels.read(firstProfile,100),125);
+    assert.deepEqual(migration.get('page-zoom'),[[secondProfile.legacy,150]]);
+    levels.replace('two',[],levels.rows('one'));
+    assert.equal(levels.read(secondProfile,100),125);
+    assert.deepEqual(migration.get('page-zoom'),[]);
+    levels.save(firstProfile,135);
+    assert.equal(new PageZoom(migration).read(secondProfile,100),125);
+    assert.throws(()=>levels.replace('one',[],[]),/changed/);
+    assert.throws(()=>levels.replace('two',levels.rows('two'),[{id:firstProfile.id,value:{level:301}}]),/invalid/);
+  } finally { migration.close(); }
   assert.equal(zoomKey({ ...profile, privateMode: true }, { url: site }), undefined);
   assert.equal(zoomKey(profile, { url: site, isolated: 'ephemeral' }), undefined);
-  assert.notEqual(zoomKey(profile, { url: site }), zoomKey(profile, { url: 'https://example.org' }));
+  assert.notEqual(firstProfile.id, zoomKey(profile,{url:'https://example.org'})?.id);
   const platform = createPlatform({
     dataRoot: __dirname,
     hiddenTestWindow: true,

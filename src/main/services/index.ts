@@ -38,6 +38,8 @@ export function createServices(options: ServicesOptions) {
   const privacy = createPrivacyShield({ nativeRoot: options.assetRoot, rulesFile: options.filterRulesPath, dataRoot: options.dataRoot });
   let closed = false;
   return {
+    flushLocal: () => manual.flush(),
+    closingProfile: manual.closing.bind(manual),
     syncBoundary: (profile:string) => manual.boundary(profile),
     releaseLocalAi: (windowId: number) => ai.releaseWindow(windowId),
     bilgeulakSettings(profile:string, value?:Settings) {
@@ -46,7 +48,10 @@ export function createServices(options: ServicesOptions) {
       if (value) data.saveSetting(profile, key, value);
       return data.setting<Settings>(profile, key);
     },
-    configureSession: (session: Session, owner: ServiceContext) => downloads.configure(session, owner),
+    configureSession: (session: Session, owner: ServiceContext) => {
+      downloads.configure(session, owner);
+      if (!owner.privateMode) manual.start(owner.profileId);
+    },
     watchCredentials: credentials.watch.bind(credentials),
     recordVisit: (visit: Parameters<BrowserDataStore['recordVisit']>[0]) => {
       if (closed || visit.privateMode) return;

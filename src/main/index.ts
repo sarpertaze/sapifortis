@@ -97,6 +97,8 @@ async function start() {
     credentialConsent: createPasswordConsent(native),
     syncHost: {
       tabs: profile => platform.syncTabs(profile),
+      zoom: profile => platform.zoomRows(profile),
+      setZoom: (profile, previous, rows) => platform.setZoomRows(profile, previous, rows),
       theme: async profile => (await preferences.read(profile)).theme,
       async setTheme(profile, old, theme, guard) {
         const prefs = await preferences.update(profile, {theme}, false, current => {
@@ -139,6 +141,7 @@ async function start() {
     watchCredentials: services.watchCredentials,
     extensionPreloadPath: path.join(__dirname, 'extension-context-menu.cjs'), shellUrl, notify, hiddenTestWindow,
     locale: async profileId => (await preferences.read(profileId)).locale ?? initialLocale ?? 'en-US',
+    onLastProfileWindow: services.closingProfile,
     onVisit: visit => services.recordVisit(visit),
     async initializeProfile(profileId, sourceProfileId) {
       const language = (await preferences.read(sourceProfileId)).locale;
@@ -286,19 +289,26 @@ async function start() {
 
   // Destroying the last window during disposal also emits window-all-closed.
   let quitting = false;
+  let flushing = false;
   app.on('before-quit', event => {
     if (quitting) return;
+    if (flushing) { event.preventDefault(); return; }
     if (!confirmPdfQuit(() => app.quit())) {
       event.preventDefault();
       return;
     }
-    quitting = true;
+    event.preventDefault();
+    flushing = true;
     agent.disable();
     ipcMain.removeHandler('sapifortis:invoke');
-    assistant.dispose();
-    translation.dispose();
-    platform.dispose();
-    services.dispose();
+    void services.flushLocal().finally(() => {
+      quitting = true;
+      assistant.dispose();
+      translation.dispose();
+      platform.dispose();
+      services.dispose();
+      app.quit();
+    });
   });
   app.on('window-all-closed', () => { if (!quitting) app.quit(); });
   if (temporary && path.dirname(productRoot) === tempParent && path.basename(productRoot).startsWith('sapifortis-run-')) {

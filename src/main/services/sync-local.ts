@@ -5,7 +5,7 @@ import type { SyncRow } from '../../shared/cloud-sync';
 export const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 export type Checkpoint = { bytes: Buffer; pending: boolean };
 export type SavePoint = { name: string; bytes: Buffer; conflict?: Buffer };
-export type LocalView = { rows: SyncRow[]; commit: (rows: SyncRow[], point: SavePoint, guard: () => void) => Promise<void> };
+export type LocalView = { rows: SyncRow[]; commit: (rows: SyncRow[], point: SavePoint | undefined, guard: () => void) => Promise<void> };
 
 // The encrypted checkpoint doubles as the durable outbox. Store it in the
 // same SQLite transaction as the corresponding library or vault mutation.

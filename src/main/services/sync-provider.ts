@@ -6,7 +6,7 @@ import type { CloudFile, CloudStore } from '../../shared/cloud-sync';
 
 const maxFile = 16 * 1024 * 1024;
 const maxFiles = 256;
-export const fileName = /^sf1-[a-f0-9]{32}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}-(?:vault|bookmarks|history|passwords|addresses|appearance|tabs)\.bin$/;
+export const fileName = /^sf1-[a-f0-9]{32}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}-(?:vault|bookmarks|history|passwords|addresses|appearance|zoom|tabs)\.bin$/;
 type Failure = 'changed' | 'conflict' | 'missing' | 'storage' | 'quota' | 'invalid' | 'cancelled';
 class FolderError extends Error {
   constructor(readonly code: Failure) { super(code); }

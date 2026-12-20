@@ -11,7 +11,7 @@ const context = 'sapifortis/web-file/index/v1';
 const maxSize = 64 * 1024 * 1024;
 type Entry = {name:string; size:number; version:string};
 
-function pack(key:string, records:Map<string,Buffer>) {
+export function pack(key:string, records:Map<string,Buffer>) {
   const index = Array.from(records, ([name,data]) => ({name,size:data.length,version:hash(data)}));
   const encrypted = seal(key,context,index);
   const prefix = Buffer.alloc(8);
@@ -21,7 +21,7 @@ function pack(key:string, records:Map<string,Buffer>) {
   return Buffer.concat([prefix,encrypted,...records.values()]);
 }
 
-function unpack(key:string, bytes:Buffer) {
+export function unpack(key:string, bytes:Buffer) {
   if (bytes.length<8 || bytes.toString('latin1',0,4)!=='SFW1') throw Error('invalid');
   let pos = 8+bytes.readUInt32LE(4);
   if (pos>bytes.length || pos>128*1024) throw Error('invalid');
@@ -134,5 +134,5 @@ export async function webFileStore(file:string,key:string,creating:boolean,guard
       }
     },
   };
-  return {store,fingerprint:version??'new'};
+  return {store,fingerprint:version??'new',original:initial};
 }

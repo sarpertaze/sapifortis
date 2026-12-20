@@ -559,7 +559,7 @@ export class CredentialService {
           if (db.prepare('SELECT 1 FROM autofill WHERE profile=? AND id=? AND kind<>?').get(profile,item.id,kind)) throw Error('conflict');
           this.put(profile,kind,item.id,item.origin,item.metadata,item.secret);
         }
-        this.syncJournal(profile).save(point);
+        if (point) this.syncJournal(profile).save(point);
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');

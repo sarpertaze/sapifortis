@@ -23,6 +23,12 @@ Right-click an image to copy it, inspect its dimensions or save the original. If
 
 Use **−** and **+** in the address bar to adjust page zoom from 50% to 250%. Click the percentage to return to 100%. The same setting is available from the browser menu, the page context menu and the keyboard. Each profile remembers the zoom for each web origin and each local HTML file across restarts. Private and guest windows do not save these choices.
 
+## Local profile history and manual sync
+
+In **Settings → Profiles → Devices and sync**, a linked profile can keep up to ten encrypted local versions. Changes are saved every five minutes by default and on exit. You can change the interval, turn it off, save immediately or preview a category before restoring it. Password snapshots reuse the last Windows-approved copy.
+
+To transfer zoom preferences, select **Site zoom** and review the changes on both updated PCs. Older zoom preferences become available as you revisit each site or local HTML file. Transfers start only when you request them. See the [Windows setup guide](docs/SAPIFORTIS-SYNC-SETUP.tr.md) and [sync format](docs/SAPIFORTIS-SYNC-PROTOCOL.en.md).
+
 ## From a question to a bibliography
 
 1. **Make room for the comparison.** Put a project in its own workspace. Pin the pages you return to, choose a horizontal or vertical tab strip and open two pages side by side. Keep the original claim in view as you read the source.

@@ -10,12 +10,12 @@ const labels: Record<string, [string, string]> = {
   "After confirmation, upload the updated .sapisync file yourself. Never upload .sapikey.": [
     "Onaydan sonra güncellenen .sapisync dosyasını kendiniz yükleyin. .sapikey dosyasını asla yüklemeyin.",
     "Ladda själv upp den uppdaterade .sapisync-filen efter bekräftelsen. Ladda aldrig upp .sapikey-filen."],
-  "Check the latest .sapisync file and its matching offline .sapikey in a separate folder.": [
-    "En son .sapisync dosyasını ve ayrı bir çevrimdışı klasördeki eşleşen .sapikey dosyasını kontrol edin.",
-    "Kontrollera den senaste .sapisync-filen och motsvarande .sapikey-fil i en separat offlinemapp."],
-  "Choose the downloaded .sapisync file, then the original .sapikey from a separate offline folder.": [
-    "İndirdiğiniz .sapisync dosyasını, ardından ayrı bir çevrimdışı klasördeki ilk .sapikey dosyasını seçin.",
-    "Välj den hämtade .sapisync-filen och sedan den ursprungliga .sapikey-filen från en separat offlinemapp."],
+  "Check that the .sapisync and .sapikey files belong to the same backup.": [
+    "Aynı yedeğe ait .sapisync ve .sapikey dosyalarını seçtiğinden emin ol.",
+    "Kontrollera att .sapisync och .sapikey hör till samma säkerhetskopia."],
+  "Choose .sapisync. A single matching .sapikey in the same local folder is used automatically. Otherwise, select the key when prompted.": [
+    ".sapisync dosyasını seç. Aynı yerel klasörde tek bir .sapikey varsa ve eşleşiyorsa otomatik kullanılır. Gerekirse anahtarı sen seçersin.",
+    "Välj .sapisync. Om det finns en enda matchande .sapikey i samma lokala mapp används den automatiskt. Annars får du välja nyckeln."],
   "Confirmation updates the selected local file. Previously synced categories may remain in it.": [
     "Onay verdiğinizde seçilen yerel dosya güncellenir. Önceden eşitlenen kategoriler dosyada kalabilir.",
     "När du bekräftar uppdateras den valda lokala filen. Tidigare synkroniserade kategorier kan finnas kvar i filen."],

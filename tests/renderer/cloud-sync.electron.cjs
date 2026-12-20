@@ -11,6 +11,7 @@ if (!process.versions.electron) {
     stdin: { resolveDir: root, loader: 'tsx', contents: `
       import {createRoot} from 'react-dom/client';
       import {CloudSync} from './src/renderer/cloud-sync';
+      import {syncLabels} from './src/renderer/local-version-copy';
       import {SettingsCatalog, settingsSections} from './src/renderer/settings-catalog';
       import {LocaleContext} from './src/renderer/ui';
       import {translator} from './src/renderer/logic';
@@ -33,12 +34,18 @@ if (!process.versions.electron) {
           case 'sync.verify':return Promise.resolve(window.deny ? {...state,issue:'consent'} : {...state,verification:'test-only'});
           case 'sync.now':case 'sync.connect':case 'sync.select':
             baseline=state;
-            after={...state,provider:state.provider||payload.provider,phase:'active',selected,last:Date.UTC(2026,5,1)};
+            after={...state,provider:state.provider||payload.provider,phase:'active',selected,last:Date.UTC(2026,5,1),
+              available:[...initial.available,'zoom'],local:{minutes:5,saved:Date.now(),versions:[{id:'fixture-version',time:Date.now(),categories:['bookmarks','tabs','zoom']}]}};
             if(name==='sync.now') after={...after,issue:'conflict',conflicts:{passwords:2}};
             state={...after,phase:'preview',preview:selected.map(collection=>({collection,local:12,incoming:8,conflicts:0}))};break;
           case 'sync.confirm': state=after;break;
           case 'sync.cancel': state=baseline;break;
           case 'sync.recover':break;
+          case 'sync.localSettings':state={...state,local:{...state.local,minutes:payload.minutes}};break;
+          case 'sync.saveLocal':case 'sync.showLocal':break;
+          case 'sync.restoreLocal':
+            baseline=state;
+            state={...state,phase:'preview',local:{...state.local,restoring:true},preview:[{collection:payload.collection,local:2,incoming:1,removed:1,conflicts:0}]};break;
           case 'sync.resolve':state={...state,issue:undefined,conflicts:{}};break;
           case 'sync.disconnect':state=initial;break;
           default:throw Error(name);
@@ -48,7 +55,7 @@ if (!process.versions.electron) {
       window.render=(locale,theme,scale)=>{
         document.documentElement.dataset.theme=theme;
         const t=translator(locale,({tr,sv})[locale]||en,en,supplemental);
-        window.t=t;
+        window.t=syncLabels(locale,t);
         root.render(<LocaleContext.Provider value={{locale,t}}>
           <main className="panel-settings" style={{height:'100%',overflow:'auto',padding:'10px',zoom:scale}}>
             <SettingsCatalog categories={[{...settingsSections.profiles,content:
@@ -193,15 +200,32 @@ app.whenReady().then(async ()=>{
   await shot('conflicts');
   await update('q(".cloud-sync .danger").click()');
   assert.deepEqual(await run('calls.at(-1)'),['sync.resolve',{profile:'fixture',collection:'passwords',choice:'local'}]);
+  await update('q(".local-versions summary").click()');
+  for(const locale of ['en-US','tr','sv','de','fr','es','pt-BR','ru','ar','zh-CN']){
+    win.setContentSize(455,1050);
+    await update('render("'+locale+'","midnight",1.25)');
+    await update('q(".local-versions").scrollIntoView()');
+    assert.equal(await run('q(".local-versions legend").textContent===window.t("Local profile file")'),true);
+    await shot('local-'+locale);
+  }
+  await update('render("tr","nordic",1)');
+  await update('q(".local-versions select").value="15";q(".local-versions select").dispatchEvent(new Event("change",{bubbles:true}))');
+  assert.deepEqual(await run('calls.at(-1)'),['sync.localSettings',{profile:'fixture',minutes:15}]);
+  await click('Save locally now');
+  assert.equal(await run('calls.at(-1)[0]'),'sync.saveLocal');
+  await update('q(".local-version-row button:last-child").click()');
+  assert.deepEqual(await run('calls.at(-1)'),['sync.restoreLocal',{profile:'fixture',id:'fixture-version',collection:'zoom'}]);
+  assert.equal(await run('!!btn("Restore on this PC")'),true);
+  await click('Cancel');
   await click('Disconnect');
   await click('Cancel');
-  assert.equal(await run('calls.at(-1)[0]'),'sync.resolve');
+  assert.equal(await run('calls.at(-1)[0]'),'sync.cancel');
   await click('Disconnect');
   await update('q(".cloud-sync .danger").click()');
   assert.equal(await run('calls.at(-1)[0]'),'sync.disconnect');
   await update(`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(q(".settings-catalog-search input"),"onedrive");q(".settings-catalog-search input").dispatchEvent(new Event("input",{bubbles:true}))`);
   assert.equal(await run('q("#cloud-sync button").getBoundingClientRect().width>0'),true);
-  console.log('PASS · component fixture · synthetic IPC · '+await run('calls.length')+' actions · 3 locales · 2 widths');
+  console.log('PASS · component fixture · synthetic IPC · '+await run('calls.length')+' actions · 10 locales · 2 widths');
   win.destroy();
   app.quit();
 }).catch(err=>{console.error(err);app.exit(1);});

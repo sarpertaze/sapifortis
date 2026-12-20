@@ -1,10 +1,10 @@
 # Sapifortis · Windows'ta elle eşitleme
 
-**19 Aralık 2026 · İki bilgisayar için kurulum ve kullanım**
+**20 Aralık 2026 · İki bilgisayar için kurulum ve kullanım**
 
 Windows x64 için elle eşitleme, **Sapifortis Browser** ana kurulum paketinde bulunur. Kurulu tarayıcı da 1.2.3 olarak görünebilir. Bu derlemeyi ayırt etmek için `Sapifortis-Full-Setup-1.2.3-x64.exe` dosyasının SHA-256 değerini kontrol et. Bu yerel paketin dijital imzası yok.
 
-`BBD2A0E26FCA2386F43FE4CB48889692213B3204343FB166AFBC518910D7D023`
+`95874914c678fe0a151a3826117b971d603bd7190d3c2c8a4b9048408da0c75a`
 
 1. Açık çalışmalarını kaydet ve Sapifortis Browser'ı kapat. Önemli verilerinin bağımsız bir yedeğini al.
 2. Ana kurulum paketini çalıştır. Mevcut kurulum dizinini koru. Tüm kullanıcılar için kurulum Windows yönetici onayı gerektirir.
@@ -13,13 +13,19 @@ Windows x64 için elle eşitleme, **Sapifortis Browser** ana kurulum paketinde b
 
 Sapifortis'te **Ayarlar → Profiller → Cihazlar ve eşitleme** bölümünü aç. Google Cloud projesi, Microsoft Entra kaydı, API anahtarı, ücretli eşitleme aboneliği ya da sunucu kiralama gerekmez. Depolama hesabının kendi kotası geçerlidir.
 
+## Yerel profil dosyası
+
+Bağlı bir profil için seçilen kategoriler varsayılan olarak beş dakikada bir ve çıkışta kontrol edilir. Değişiklik varsa şifreli bir yerel sürüm kaydedilir. **Otomatik yerel kayıt** aralığını 1, 5, 15 veya 30 dakika olarak ayarlayabilir ya da kapatabilirsin. **Klasörü aç** ile dosyaya ulaşabilirsin. Son 10 sürümden tek bir kategoriyi önizleyip geri yükleyebilirsin. Sekmeler liste olarak gösterilir. Parolalar için Windows ile onaylanan son kopya kullanılır. Yerel kayıt buluta dosya göndermez.
+
+**Site yakınlaştırması** seçeneğini iki bilgisayarda da güncel sürümle etkinleştir. Eski ayarlar ilgili siteyi veya yerel HTML dosyasını yeniden açtığında aktarılabilir hâle gelir. Yerel dosyalarda yolun aynı olması gerekir. **Değişiklikleri incele** ile önizlemeyi aç, ardından **Eşitlemeyi onayla** seçeneğini kullan.
+
 ## Google Drive Web ve OneDrive Web
 
 1. İlk bilgisayarda **Google Drive Web** veya **OneDrive Web** seç. **Yeni kasa oluştur** (Skapa nytt valv) düğmesine bas. İlk denemede yalnızca örnek bir yer imi kullan.
 2. **Parolalar** (Lösenord) kutusunu işaretlediğinde Windows doğrulaması başlar. İptal edilirse kutu boş kalır. Bilgilerini yalnız Windows sistem penceresine gir. Onay, aynı penceredeki bir sonraki bağlantı veya kategori seçimi için en fazla 60 saniye geçerlidir.
-3. **Dosya seç ve önizle** (Välj fil och förhandsgranska) ile bilgisayarında yeni bir `.sapisync` dosyası için yer belirle. Beklenmedik silme yoksa **Eşitlemeyi onayla** (Bekräfta synkronisering) düğmesine bas. Windows kurtarma anahtarını kaydetmek için ayrıca onay ister. `.sapikey` dosyasını ayrı, korumalı ve çevrimdışı bir konuma kaydet.
+3. **Dosya seç ve önizle** (Välj fil och förhandsgranska) ile bilgisayarında yeni bir `.sapisync` dosyası için yer belirle. Beklenmedik silme yoksa **Eşitlemeyi onayla** (Bekräfta synkronisering) düğmesine bas. Windows kurtarma anahtarını kaydetmek için ayrıca onay ister. `.sapikey` dosyasını bulutla eşitlenmeyen, korumalı bir yerel klasöre kaydet.
 4. **OneDrive’ı aç** (Öppna OneDrive) veya **Google Drive’ı aç** (Öppna Google Drive) ile web sitesine git. [OneDrive yükleme](https://support.microsoft.com/tr-tr/onedrive/upload-photos-and-files-to-onedrive) veya [Google Drive yükleme](https://support.google.com/drive/answer/2424368?hl=tr) adımlarını kullanarak yalnız **`.sapisync`** dosyasını yükle. **`.sapikey` dosyasını hiçbir zaman yükleme.**
-5. İkinci Windows bilgisayarında aynı web hizmetinden en yeni dosyayı indir. Aynı Web seçeneğini seçip **Mevcut kasayı aç** (Öppna befintligt valv) düğmesini kullan. İndirilen dosyayı, ardından ayrı taşıdığın kurtarma anahtarını seç. Önizlemeyi kontrol edip onayla.
+5. İkinci bilgisayarda aynı Web seçeneğini seç. **Mevcut kasayı aç → Dosya seç ve önizle** ile .sapisync dosyasını aç. Aynı yerel klasörde tek bir .sapikey varsa Sapifortis eşleşmeyi denetler. Anahtar bulunamazsa, eşleşmezse veya birden fazla anahtar varsa doğru dosyayı seç. Önizlemeyi kontrol edip onayla.
 6. Onay yerel kopyayı günceller. Güncel dosyayı tekrar web sitesine yükle. İlk bilgisayarda bu son sürümü indir ve **Son indirilen dosyayı önizle** (Förhandsgranska senaste hämtningen) seçeneğini kullan. Başka bilgisayarda değişiklik yapılmadıysa **Yerel dosyayı güncelle** (Uppdatera lokal fil) ile devam edebilirsin.
 
 Tek seferde bir cihazda çalış. Önceki kategoriler dosyada kalabilir. Bir kategoriyi kaldırmak eski kopyalardan verileri silmez. Web dosyası sınırı 64 MiB. Klasör kasası ve Web dosyası farklı biçimlerdir. Bağlı bir profilde yöntemi değiştirmeden önce güncel bir yedek al. Bağlantıyı kesmek eski bir kasayı yeni biçime dönüştürmez.
@@ -34,7 +40,7 @@ Tek seferde bir cihazda çalış. Önceki kategoriler dosyada kalabilir. Bir kat
 | Microsoft OneDrive | OneDrive içinde cihazda saklanan bir alt klasör | OneDrive masaüstü uygulaması |
 | USB veya yerel klasör | Çıkarılabilir bellekte veya yerel diskte ayrı bir alt klasör | Sen |
 
-Üç yöntemde de **kasa klasörü** ile **kurtarma anahtarını** ayrı tut. Kasa klasöründe şifreli `.bin` dosyaları bulunur. `.sapikey` dosyasını bu klasörün ve tüm bulutla eşitlenen dizinlerin dışında, erişimi korunan çevrimdışı bir ortamda sakla. Tek USB bellek kaybolduğunda hem verilerin hem anahtarın açığa çıkmaması için ikisini aynı bellekte taşıma. Anahtarı sohbete, e-postaya veya kaynak koduna ekleme.
+Bulutla eşitlenen klasörlerde yalnızca şifreli kasa dosyalarını tut. Kurtarma anahtarını erişimi korunan çevrimdışı bir konumda sakla. Yerel klasörde iki dosyanın bir arada olmasına izin verilir. İkisini de ele geçiren biri verileri okuyabileceğinden taşınabilir ortamlarda anahtarı ayrı tut.
 
 ## 1. Depolama hazırlığı
 

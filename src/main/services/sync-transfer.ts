@@ -21,9 +21,9 @@ type Review = NonNullable<SyncStatus['preview']>[number];
 type Plan = { review:Review; fingerprint:string; run:()=>Promise<void> };
 const fileCap = 16 * 1024 * 1024;
 const guid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
-const filePattern = new RegExp(`^sf1-[0-9a-f]{32}-(${guid})-(vault|bookmarks|history|passwords|addresses|tabs|appearance|reading)\\.bin$`);
+const filePattern = new RegExp(`^sf1-[0-9a-f]{32}-(${guid})-(vault|bookmarks|history|passwords|addresses|tabs|appearance|zoom|reading)\\.bin$`);
 
-function parseTabs(value: unknown): Tab[] {
+export function parseTabs(value: unknown): Tab[] {
   if (!Array.isArray(value) || value.length > 2048) throw Error('invalid');
   return value.map(tab => {
     if (!tab || typeof tab.url !== 'string' || typeof tab.title !== 'string' || tab.title.length>512 || tab.url.length>16384)

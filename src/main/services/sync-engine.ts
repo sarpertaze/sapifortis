@@ -96,6 +96,8 @@ function normalize(value: unknown, depth = 0): unknown {
 
 function record(value: unknown, collection: Collection): SyncRow['value'] {
   object(value);
+  if (collection === 'zoom') valid(Object.keys(value).length === 1 && typeof value.level === 'number' &&
+    Number.isInteger(value.level) && value.level >= 50 && value.level <= 250);
   if (collection === 'history') {
     valid(typeof value.visitedAt === 'number' && Number.isSafeInteger(value.visitedAt) && value.visitedAt >= 0);
   }
@@ -115,6 +117,7 @@ function load(input: unknown, collection: Collection, writer?: string) {
   for (const item of input.records) {
     object(item);
     uniqueId(item.id, entries);
+    if (collection === 'zoom') valid(/^[a-f0-9]{64}$/.test(item.id));
     valid(item.expired === undefined || (collection === 'history' && item.expired === true && item.value === null));
     entries.set(item.id, { id: item.id, clock: clock(item.clock), value: item.value === null ? null : record(item.value, collection),
       ...(item.expired ? { expired: true } : {}) });

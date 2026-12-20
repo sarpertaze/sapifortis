@@ -1,12 +1,18 @@
 # Sapifortis Sync v1 · Windows wire format
 
-**Manual operation only.** Sapifortis uses a user-selected directory on local storage, a USB drive, OneDrive or Google Drive for desktop. Each PC requires its own explicit transfer request. A restart, new bookmark, network change, window focus or pending checkpoint never authorizes another run. Sapifortis does not use a provider API, scheduled job, folder watcher, background sync or rented service.
+**Manual operation only.** Sapifortis uses a user-selected directory on local storage, a USB drive, OneDrive or Google Drive for desktop. Each PC requires its own explicit transfer request. A restart, new bookmark, network change, window focus or pending checkpoint never authorizes another run. Sapifortis does not use a provider API, scheduled transfer, folder watcher, background sync or rented service.
 
 The desktop storage client may independently copy files in the selected directory according to its own settings. Sapifortis can verify an encrypted file on the local filesystem only. That does not establish upload, availability on a second PC or import there. Check the desktop client's progress before switching PCs. Existing storage limits still apply.
+
+## Local versions
+
+A linked profile can write encrypted snapshots to a separate managed directory under LocalProfiles. Its independent writer reuses unchanged encrypted records. Periodic saves and shutdown only affect local history. They never open the provider store or advance its sync checkpoints. The latest snapshot and up to nine predecessors are retained. Restoring a category requires a new preview check and records a local edit for the next explicit transfer.
 
 ## Manual web file
 
 On Windows the user can instead bind a local `.sapisync` file. The provider labels are `googleWeb` and `microsoftWeb`. Use the same label on both machines. Each inner envelope authenticates its provider in the folder-v1 context. These files are distinct from desktop folder vaults. The browser opens the chosen storage website on request. The user uploads and downloads the file separately.
+
+On explicit enrollment, a single .sapikey beside the selected local file may be used after authenticating its index. Ambiguous or unmatched keys require manual selection. Keep raw recovery files outside cloud-backed folders.
 
 The file begins with ASCII `SFW1` and a four-byte unsigned little-endian length followed by a sealed index using context `sapifortis/web-file/index/v1`. The index is an array of up to 256 entries, each containing a validated vault object name, byte size and SHA-256 hex digest under `name`, `size` and `version`. Sealed object bytes follow in order. Reject duplicates, trailing bytes, unexpected names, wrong keys and digest mismatches. The entire file is limited to 64 MiB. No archive paths are extracted. The preview digest also binds the exact input file contents. Each confirmed local update replaces the selected file via a temporary file in the same directory. Earlier encrypted categories may remain present after deselection.
 
@@ -65,6 +71,7 @@ The following abbreviated synthetic snapshot shows a live record and a tombstone
 
 | Collection | Record identity | Value |
 |---|---|---|
+| `zoom` | SHA-256 of the web origin or `file:` plus the lowercase local pathname | A single integer `level` from 50 through 250. Update both PCs before enabling this category. |
 | `bookmarks` | Stable bookmark or folder UUID | `kind` is `bookmark` or `folder`. Common fields are `title`, `createdAt` and optional parent UUID `parent`. A bookmark also has `url` and `folder`. Preserve nesting. |
 | `history` | SHA-256 of the sanitized URL | `url`, `title`, `visitedAt`. Exclude transient queries and fragments. |
 | `passwords` | SHA-256 of compact UTF-8 JSON array `[origin,username]` | `origin`, `username`, `password`. Preserve exact password text. |

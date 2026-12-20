@@ -58,6 +58,7 @@ interface Visit {
 
 export interface PlatformOptions {
   onAgentBoundary?(shell:WebContents):void;
+  onLastProfileWindow?(profile:string,tabs:{url:string;title:string}[]):void;
   dataRoot: string;
   preloadPath: string;
   dropPreloadPath?: string;
@@ -197,6 +198,8 @@ export function createPlatform(options: PlatformOptions) {
     context: (sender: WebContents) => platform.context(sender),
     agentView: (sender:WebContents) => platform.agentView(sender),
     agentWindowProfile: (id:number) => platform.agentWindowProfile(id),
+    zoomRows: (profile:string) => platform.pageZoom.rows(profile),
+    setZoomRows: platform.setZoomRows.bind(platform),
     syncTabs: (profile:string) => platform.syncTabs(profile),
     agentPage: (sender:WebContents) => platform.agentPage(sender),
     dispose: () => platform.dispose(),
@@ -206,7 +209,7 @@ export function createPlatform(options: PlatformOptions) {
 class BrowserPlatform {
   private readonly protection: Protection;
   private readonly db: PlatformState;
-  private readonly pageZoom: PageZoom;
+  readonly pageZoom: PageZoom;
   private readonly recovery: SessionRecovery;
   private readonly performance: AutomaticTabPerformance;
   private readonly extensions: ExtensionHub;
@@ -585,6 +588,20 @@ class BrowserPlatform {
   agentWindowProfile(id:number) {
     const owner=this.browserWindow(id);
     return owner && !owner.privateMode && !owner.closed ? owner.profileId : undefined;
+  }
+
+  setZoomRows(profile:string, previous:ReturnType<PageZoom['rows']>, next:ReturnType<PageZoom['rows']>) {
+    this.pageZoom.replace(profile,previous,next);
+    for (const owner of this.windows.values()) {
+      if (owner.closed || owner.switching || owner.profileId !== profile || owner.privateMode) continue;
+      for (const tab of owner.tabs) {
+        const key = zoomKey(owner,tab);
+        if (!key) continue;
+        tab.zoom = this.pageZoom.read(key,100);
+        liveContents(tab)?.setZoomFactor(tab.zoom/100);
+      }
+      this.update(owner);
+    }
   }
 
   syncTabs(profile: string) {
@@ -1549,6 +1566,9 @@ class BrowserPlatform {
 
   private closeOwner(owner: BrowserOwner) {
     if (owner.closed) return;
+    if (!this.disposed && !owner.privateMode && !owner.guestMode &&
+        ![...this.windows.values()].some(w=>w!==owner && !w.closed && w.profileId===owner.profileId))
+      this.options.onLastProfileWindow?.(owner.profileId,this.syncTabs(owner.profileId));
     owner.closed = true;
     clearTimeout(owner.miniTimer);
     this.endMini(owner);
@@ -2177,7 +2197,7 @@ class BrowserPlatform {
       pendingVisit = { url, status };
       tab.title = (contents.getTitle() || httpUrl(url)?.hostname || tab.title).slice(0, 220);
       const destination = zoomKey(owner, tab);
-      tab.zoom = this.pageZoom.read(destination, destination === zoomSite ? tab.zoom : 100);
+      tab.zoom = this.pageZoom.read(destination, destination?.id === zoomSite?.id ? tab.zoom : 100);
       zoomSite = destination;
       contents.setZoomMode('isolated');
       contents.setZoomFactor(tab.zoom / 100);
@@ -2643,7 +2663,7 @@ class BrowserPlatform {
           for (const other of this.windows.values()) {
             if (other.closed || other.switching || other.profileId !== owner.profileId) continue;
             for (const peer of other.tabs) {
-              if (peer === tab || zoomKey(other, peer) !== key) continue;
+              if (peer === tab || zoomKey(other, peer)?.id !== key.id) continue;
               peer.zoom = next;
               liveContents(peer)?.setZoomFactor(next / 100);
               if (other !== owner && other.activeId === peer.id) this.update(other);
@@ -2690,6 +2710,9 @@ class BrowserPlatform {
     const requiredSession = session.fromPartition(`persist:sapifortis-${next.profileId}`);
     this.persist(owner);
     this.recovery.record(owner, 'workspace');
+    if (owner.profileId!==next.profileId && !owner.privateMode &&
+        ![...this.windows.values()].some(w=>w!==owner && !w.closed && w.profileId===owner.profileId))
+      this.options.onLastProfileWindow?.(owner.profileId,this.syncTabs(owner.profileId));
     owner.switching = true;
     this.options.onAgentBoundary?.(owner.shell.webContents);
     this.leavePageFullscreen(owner);

@@ -10,6 +10,13 @@
   gap: 8px 12px;
 }
 
+.local-versions, .local-version-row { display: grid; gap: 10px; min-width: 0; }
+.local-versions p { margin: 0; }
+.local-versions .sync-actions button { white-space: normal; overflow-wrap: anywhere; }
+.local-version-row { padding-block: 12px; border-block-end: var(--hairline); }
+.local-version-row:last-child { border: none; }
+.local-versions select { max-width: 100%; }
+
 .sync-heading {
   justify-content: space-between;
   font-size: .92rem;

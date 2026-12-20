@@ -44,16 +44,19 @@ if (!process.versions.electron) {
         const db=new BrowserDataStore(local);
         const vault=new CredentialService(local,db,()=>{});
         const owner={session:{},profileId:profile,privateMode:false,window:{id:name==='A'?1:2,isDestroyed:()=>false}};
-        const service=new ManualSync(db,vault,{notify:()=>{},credentialConsent:async()=>{
+        const service=new ManualSync(db,vault,{dataRoot:local,notify:()=>{},credentialConsent:async()=>{
           prompts++;
           if(grant==='unavailable')throw Error('unavailable');
           return grant;
         },
-          syncHost:{theme:async()=>db.setting(profile,'theme')??'nordic',setTheme:async(p,old,t,check)=>{check();db.saveSetting(p,'theme',t);},
+          syncHost:{zoom:()=>db.setting(profile,'zoom')??[],setZoom:(p,old,rows)=>{
+            assert.deepEqual(db.setting(p,'zoom')??[],old);db.saveSetting(p,'zoom',rows);
+          },theme:async()=>db.setting(profile,'theme')??'nordic',setTheme:async(p,old,t,check)=>{check();db.saveSetting(p,'theme',t);},
             tabs:()=>[{url:'https://'+name+'.invalid/',title:name}]}});
         const call=(action,args={})=>service.handle(owner,action,{profile,...args},()=>owner);
         const edit=(op,input={})=>vault.handle(owner,op,input,()=>owner);
-        return {call,edit,owner,db,vault,close(){service.dispose();db.close();vault.dispose();}};
+        service.start(profile);
+        return {call,edit,owner,db,vault,local,service,close(){service.dispose();db.close();vault.dispose();}};
       }
       async function round(p,mode) {
         const preview=mode?await p.call('connect',{provider,selected,mode}):await p.call('now');
@@ -167,6 +170,98 @@ if (!process.versions.electron) {
         assert.equal(bytes.includes(JSON.parse(fs.readFileSync(key,'utf8')).key),false);
         for (const value of ['fixture.invalid','fake-credential','first-fixture','Synthetic title','Fixture'])
           assert.equal(bytes.includes(value),false);
+      }
+      // Upgrade a six-category vault without replacing the recovery file or syncing in the background.
+      const keyBefore=fs.readFileSync(key);
+      const zoom=level=>[{id:'a'.repeat(64),value:{level}}];
+      const manual=async(p,action='now',args={})=>{
+        const preview=await p.call(action,args);
+        assert.equal(preview.phase,'preview',preview.issue);
+        return p.call('confirm');
+      };
+      const original=files();
+      const extended=[...selected,'zoom'];
+      a.db.saveSetting(profile,'zoom',zoom(120));
+      assert.equal((await a.call('select',{selected:extended})).phase,'preview');
+      assert.deepEqual(files(),original);
+      const synced=await a.call('confirm');
+      assert.equal(synced.issue,undefined);
+      assert.equal(synced.local.failed,false);
+      assert.equal((await manual(b,'select',{selected:extended})).issue,undefined);
+      assert.deepEqual(b.db.setting(profile,'zoom'),zoom(120));
+      const localBefore=files(),approved=prompts;
+      const getLocal=()=>fs.readdirSync(path.join(a.local,'LocalProfiles'),{recursive:true})
+        .filter(n=>n.endsWith('Profile.sapisync')).map(n=>fs.readFileSync(path.join(a.local,'LocalProfiles',n)))[0];
+      const oldFile=getLocal();
+      assert.ok(oldFile && !oldFile.includes('first-fixture') && !oldFile.includes('fixture.invalid'));
+      const oldVersion=synced.local.versions[0].id;
+      a.db.saveSetting(profile,'zoom',zoom(150));
+      await a.service.checkpoint(profile);
+      const localNow=getLocal();
+      assert.notDeepEqual(oldFile,localNow);
+      assert.deepEqual(files(),localBefore);
+      assert.equal(prompts,approved);
+      await a.service.checkpoint(profile);
+      assert.deepEqual(getLocal(),localNow);
+      const restore=()=>a.call('restoreLocal',{collection:'zoom',id:oldVersion});
+      assert.equal((await restore()).local.restoring,true);
+      assert.deepEqual(a.db.setting(profile,'zoom'),zoom(150));
+      a.db.saveSetting(profile,'zoom',zoom(160));
+      assert.equal((await a.call('confirm')).issue,'changed');
+      assert.equal((await restore()).phase,'preview');
+      assert.equal((await a.call('confirm')).issue,undefined);
+      assert.deepEqual(a.db.setting(profile,'zoom'),zoom(120));
+      assert.deepEqual(files(),localBefore);
+      assert.equal(prompts,approved);
+      const restorePassword=()=>a.call('restoreLocal',{collection:'passwords',id:oldVersion});
+      grant=false;
+      assert.equal((await restorePassword()).issue,'consent');
+      grant=true;
+      assert.equal((await restorePassword()).phase,'preview');
+      assert.equal((await a.call('confirm')).issue,undefined);
+      const verified=getLocal();
+      await a.service.checkpoint(profile);
+      assert.deepEqual(getLocal(),verified);
+      for(let level=125;level<137;level++) {
+        a.db.saveSetting(profile,'zoom',zoom(level));
+        await a.service.checkpoint(profile);
+      }
+      assert.equal((await a.call('status')).local.versions.length,10);
+      assert.equal((await restore()).issue,'changed');
+      assert.deepEqual(files(),localBefore);
+      assert.equal((await a.call('localSettings',{minutes:0})).local.minutes,0);
+      const disabled=getLocal();
+      a.db.saveSetting(profile,'zoom',zoom(130));
+      await a.service.checkpoint(profile);
+      assert.deepEqual(getLocal(),disabled);
+      await a.call('localSettings',{minutes:1});
+      await a.service.flush();
+      assert.notDeepEqual(getLocal(),disabled);
+      assert.deepEqual(files(),localBefore);
+      a.close(); a=peer('A');
+      assert.equal((await a.call('status')).local.minutes,1);
+      assert.equal((await manual(a)).issue,undefined);
+      b.db.saveSetting(profile,'zoom',zoom(170));
+      assert.equal((await manual(b)).conflicts.zoom,1);
+      assert.equal((await b.call('resolve',{collection:'zoom',choice:'remote'})).issue,undefined);
+      assert.deepEqual(b.db.setting(profile,'zoom'),zoom(130));
+      assert.deepEqual(fs.readFileSync(key),keyBefore);
+      console.log('PASS',provider,'local saves, restore, stale preview, restart, zoom merge and explicit conflicts');
+      if(web) {
+        const same=path.join(folder,'pair.sapikey');
+        fs.writeFileSync(same,keyBefore,{flag:'wx'});
+        const c=peer('C');
+        recovery=path.join(base,'not-selected.sapikey');
+        const join=()=>c.call('connect',{provider,selected:extended,mode:'join'});
+        assert.equal((await join()).phase,'preview');
+        await c.call('cancel');
+        fs.writeFileSync(path.join(folder,'other.sapikey'),'{}',{flag:'wx'});
+        recovery=key;
+        assert.equal((await join()).phase,'preview');
+        await c.call('cancel');
+        assert.deepEqual(fs.readFileSync(same),keyBefore);
+        c.close();
+        console.log('PASS',provider,'same-folder recovery and explicit choice for multiple keys');
       }
       const marker=web?file:path.join(folder,fs.readdirSync(folder).find(name=>name.endsWith('-vault.bin')));
       fs.renameSync(marker,marker+'.missing');
