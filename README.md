@@ -9,7 +9,7 @@ A footnote sends you to a second paper. A chart in the appendix raises a questio
 Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
 [▶ Watch the Official Sapifortis Browser Trailer in 4K](https://www.youtube.com/watch?v=KhonI85XZkY)
 
-**[Download for Windows 11 x64 · Full installer](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)**  |  **[Download for Android 10+ ARM64 · Preview APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.37-arm64-v8a.apk)**
+**[Download for Windows 11 x64 · Full installer](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)**  |  **[Download for Android 10+ ARM64 · Preview APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.39-arm64-v8a.apk)**
 
 [Release notes](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Mobile browser](#sapifortis-mobile-for-android) · [Build for Windows](docs/BUILD-WINDOWS.md)
 
@@ -19,16 +19,20 @@ The Windows build includes Bilgeulak v1.0, offline translation data and encrypte
 
 ## Sapifortis Mobile for Android
 
-[Download Sapifortis Mobile V37](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.37-arm64-v8a.apk) · Android 10 or later · ARM64 (`arm64-v8a`) · 270.30 MiB
+[Download Sapifortis Mobile V39](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.39-arm64-v8a.apk) · Android 10 or later · ARM64 (`arm64-v8a`) · 271.51 MiB
 
 Sapifortis Mobile uses Mozilla GeckoView and offers ten interface languages. Open the **⋮** menu on a web page to switch just that tab to **Desktop site**, save a bookmark, or search your bookmark folders. **History**, **Bookmarks** and **Local AI** share the first row of tools. When a site opens a sign-in window, you can close it to return to the original tab.
 
 To bring a Windows profile to Android, open **⋮ → Sync profile → Restore → Restore from file**. Select your encrypted `Sapifortis-Profil.7z`, enter its password and review the categories before you confirm. You can transfer bookmarks and folders, history, open tabs and the theme. Passwords and form data are separate opt-ins. Transfers are manual.
 
-**Preview build.** Version `1.0.0-gecko.37` is signed with a development key and has debugging enabled. Use a test profile. To install, open the APK on your Android device and review the installation prompt. Verify the APK against the checksum below.
+**New in V39.** Type in the address bar to see matching bookmarks and history. Keep typing to replace the highlighted suggestion, or tap **Go** to accept it. The address bar, PDF Studio and Downloads follow your chosen theme.
+
+To save a PDF, tap **Download** in the viewer and confirm the file name and site. Open **⋮ → Downloads** using the down arrow at the top of the menu. Search by name, filter by file type or tap a PDF to open it in PDF Studio.
+
+**Preview build.** Version `1.0.0-gecko.39` is signed with a development key and has debugging enabled. Use a test profile. To install, open the APK on your Android device and review the installation prompt. Verify the APK against the checksum below.
 
 ```text
-SHA-256  edb49a782aa8a5ade2be331b72cb8b88ab5c5b499f9ab17a458b7670c6e8159d
+SHA-256  d4d465db584fe2847c40e526532741666d893bfe703eed25167ce4c7ae09e95d
 ```
 
 ## Profile backups
