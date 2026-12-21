@@ -9,31 +9,32 @@ A footnote sends you to a second paper. A chart in the appendix raises a questio
 Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
 [▶ Watch the Official Sapifortis Browser Trailer in 4K](https://www.youtube.com/watch?v=KhonI85XZkY)
 
-**[Download for Windows 11 x64 · Full installer](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)**  |  **[Download for Android 10+ ARM64 · Preview APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.39-arm64-v8a.apk)**
+**[Windows 11 x64 · Full installer](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)**  |  **[Android V40 · ARM64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-arm64-v8a.apk)**  |  **[Android V40 · x86_64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-x86_64.apk)**
 
 [Release notes](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Mobile browser](#sapifortis-mobile-for-android) · [Build for Windows](docs/BUILD-WINDOWS.md)
 
-The Windows build includes Bilgeulak v1.0, offline translation data and encrypted profile backups. The Windows installer is unsigned. If you have a previous download under this tag, check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
+The Windows build includes Bilgeulak v1.0, offline translation data and encrypted profile backups. The Windows installer is unsigned. The 21 December 2026 build keeps version 1.2.3 (388.04 MiB). If you have a previous download under this tag, check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
 
 **Optional agent downloads** · [MCP executable](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/SapifortisMCP.exe) · [Codex plugin ZIP](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/sapifortis-codex-plugin-1.2.3-win-x64.zip) · [Setup guide](docs/agent/SETUP.md)
 
 ## Sapifortis Mobile for Android
 
-[Download Sapifortis Mobile V39](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.39-arm64-v8a.apk) · Android 10 or later · ARM64 (`arm64-v8a`) · 271.51 MiB
+**Sapifortis Mobile V40** · Android 10 or later · Download the APK that matches your device.
+
+- [ARM64 APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-arm64-v8a.apk) · 265.09 MiB · Most recent Android phones and tablets
+- [x86_64 APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-x86_64.apk) · 299.04 MiB · Compatible x86_64 devices and emulators
+
+**New in V40.** Debugging is disabled in both release APKs. When you update a Windows profile archive on Android, unchanged history entries keep their original page titles.
 
 Sapifortis Mobile uses Mozilla GeckoView and offers ten interface languages. Open the **⋮** menu on a web page to switch just that tab to **Desktop site**, save a bookmark, or search your bookmark folders. **History**, **Bookmarks** and **Local AI** share the first row of tools. When a site opens a sign-in window, you can close it to return to the original tab.
 
 To bring a Windows profile to Android, open **⋮ → Sync profile → Restore → Restore from file**. Select your encrypted `Sapifortis-Profil.7z`, enter its password and review the categories before you confirm. You can transfer bookmarks and folders, history, open tabs and the theme. Passwords and form data are separate opt-ins. Transfers are manual.
 
-**New in V39.** Type in the address bar to see matching bookmarks and history. Keep typing to replace the highlighted suggestion, or tap **Go** to accept it. The address bar, PDF Studio and Downloads follow your chosen theme.
+**Address suggestions.** Type in the address bar to see matching bookmarks and history. Keep typing to replace the highlighted suggestion, or tap **Go** to accept it. The address bar, PDF Studio and Downloads follow your chosen theme.
 
 To save a PDF, tap **Download** in the viewer and confirm the file name and site. Open **⋮ → Downloads** using the down arrow at the top of the menu. Search by name, filter by file type or tap a PDF to open it in PDF Studio.
 
-**Preview build.** Version `1.0.0-gecko.39` is signed with a development key and has debugging enabled. Use a test profile. To install, open the APK on your Android device and review the installation prompt. Verify the APK against the checksum below.
-
-```text
-SHA-256  d4d465db584fe2847c40e526532741666d893bfe703eed25167ce4c7ae09e95d
-```
+**Updating from V39.** Both APKs use the same development signing certificate as V39. Check the file against the [SHA-256 inventory](SHA256SUMS.txt), then open it and choose **Update**. Keep your existing installation in place. On Android 16, both variants retained the open tab count, a saved bookmark and browsing history in emulator tests. ARM64 ran through a translation layer. Physical phones were not tested in this release check.
 
 ## Profile backups
 
