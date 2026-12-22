@@ -1,4 +1,4 @@
-# Sapifortis 1.2.3 profil yedeği denetimi
+# Sapifortis 1.2.4 profil yedeği denetimi
 
 Bu sürümde [tek dosyalı yedekleme](SAPIFORTIS-SYNC-SETUP.tr.md) kullanılır. Yalnızca geçici test profilleriyle çalış.
 

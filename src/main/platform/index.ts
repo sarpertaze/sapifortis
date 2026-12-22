@@ -14,6 +14,7 @@ import { meetingMini, meetingSite } from './meeting-mini';
 import { siteIcon } from './site-icon';
 import { checkMeetingDevices, freshAccess, requestAccess, type Access } from './media-access';
 import { cleanLink, kinds, permissions, unusualHost, verdict, type Permission } from './security-policy';
+import { createUserAgentPolicy } from './user-agent-policy';
 import { Protection, totals } from './protection';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -855,16 +856,27 @@ class BrowserPlatform {
     // Scope optional cookie filtering to the exact top-level origin and embedded service.
     // Chromium supplies the cross-site classification, including public suffix handling.
     const strip = new Set<number>();
-    partition.webRequest.onBeforeSendHeaders((details, done) => {
+    const identity = createUserAgentPolicy(partition.getUserAgent());
+    const prepareHeaders = (details: Electron.OnBeforeSendHeadersListenerDetails) => {
       strip.delete(details.id);
       const source = details.webContentsId && this.sites.get(details.webContentsId);
-      if (!source || !source.tab || details.resourceType === 'mainFrame') return done({});
+      if (!source || !source.tab) return {};
       const headers = details.requestHeaders;
-      if ((headers['Sec-Fetch-Site'] ?? headers['sec-fetch-site']) !== 'cross-site') return done({});
+      let changed = false;
+      if (!source.tab.extensionId) {
+        try {
+          changed = identity.apply(details);
+        } catch {
+          // An identity failure must never bypass cookie filtering.
+        }
+      }
+      const result = changed ? { requestHeaders: headers } : {};
+      if (details.resourceType === 'mainFrame') return result;
+      if ((headers['Sec-Fetch-Site'] ?? headers['sec-fetch-site']) !== 'cross-site') return result;
       const tab = source.tab,
         top = tab.access?.origin,
         embedded = httpUrl(details.url)?.origin;
-      if (!top || !embedded || embedded === top) return done({});
+      if (!top || !embedded || embedded === top) return result;
       if ((tab.embedded?.size ?? 0) < 40) (tab.embedded ??= new Set()).add(embedded);
       const rules = this.protection.profile(tab.isolated ?? profileId, isolated || source.owner.privateMode).rules[top];
       const pass = tab.cookiePass;
@@ -872,10 +884,20 @@ class BrowserPlatform {
         rules?.cookies !== 'block' ||
         (pass && pass.top === top && pass.embedded === embedded && pass.until > Date.now())
       )
-        return done({});
+        return result;
       strip.add(details.id);
       for (const name of Object.keys(headers)) if (name.toLowerCase() === 'cookie') delete headers[name];
-      done({ requestHeaders: headers });
+      return { requestHeaders: headers };
+    };
+    partition.webRequest.onBeforeSendHeaders((details, done) => {
+      let response: Electron.BeforeSendResponse;
+      try {
+        response = prepareHeaders(details);
+      } catch {
+        strip.delete(details.id);
+        response = { cancel: true };
+      }
+      done(response);
     });
     partition.webRequest.onHeadersReceived((details, done) => {
       if (!strip.delete(details.id) || !details.responseHeaders) return done({});

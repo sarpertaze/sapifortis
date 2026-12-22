@@ -1,4 +1,4 @@
-# Sapifortis 1.2.3 Windows profile archives
+# Sapifortis 1.2.4 Windows profile archives
 
 Install 64-bit 7-Zip in its standard Windows location. Open the profile menu and choose **Create profile file**. Enter an 8–38 character password twice. Punctuation is allowed. Emoji are excluded. Keep your password safe.
 

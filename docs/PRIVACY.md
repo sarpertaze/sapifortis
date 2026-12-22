@@ -1,6 +1,10 @@
 # Sapifortis Browser privacy policy
 
-This notice describes the Windows Full build of Sapifortis Browser 1.2.3. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
+This notice describes the Windows Full build of Sapifortis Browser 1.2.4. Websites, extensions and external clients have their own privacy practices. A network service can receive your IP address, the time of a request and information needed to answer it.
+
+## Browser identification
+
+On ordinary web requests, the User-Agent header keeps the Sapifortis and Chromium versions and omits the Electron framework token. ChatGPT document navigation keeps the original header. JavaScript can still read the runtime-provided identity. This compatibility policy runs locally without a remote rules service.
 
 ## Local HTML documents
 

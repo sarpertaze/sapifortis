@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/branding/sapifortis-icon-128.png" width="88" alt="Sapifortis"></p>
 
-# Sapifortis Browser 1.2.3
+# Sapifortis Browser 1.2.4
 
 **A browser for the work that starts after you find a page.**
 
@@ -9,20 +9,22 @@ A footnote sends you to a second paper. A chart in the appendix raises a questio
 Sapifortis keeps that sentence connected to its source. Compare a paper with its references, mark up a PDF, and save a set of sources with your notes. When you come back, you can pick up the argument where you left it.
 [▶ Watch the Official Sapifortis Browser Trailer in 4K](https://www.youtube.com/watch?v=KhonI85XZkY)
 
-**[Windows 11 x64 · Full installer](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Full-Setup-1.2.3-x64.exe)**  |  **[Android V40 · ARM64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-arm64-v8a.apk)**  |  **[Android V40 · x86_64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-x86_64.apk)**
+**[Windows 11 x64 · Full installer](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.4/Sapifortis-Full-Setup-1.2.4-x64.exe)**  |  **[Android V40 · ARM64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.4/Sapifortis-Mobile-1.0.0-gecko.40-arm64-v8a.apk)**  |  **[Android V40 · x86_64](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.4/Sapifortis-Mobile-1.0.0-gecko.40-x86_64.apk)**
 
-[Release notes](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.3) · [Mobile browser](#sapifortis-mobile-for-android) · [Build for Windows](docs/BUILD-WINDOWS.md)
+[Release notes](https://github.com/sarpertaze/sapifortis/releases/tag/v1.2.4) · [Mobile browser](#sapifortis-mobile-for-android) · [Build for Windows](docs/BUILD-WINDOWS.md)
 
-The Windows build includes Bilgeulak v1.0, offline translation data and encrypted profile backups. The Windows installer is unsigned. The 21 December 2026 build keeps version 1.2.3 (388.04 MiB). If you have a previous download under this tag, check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
+The Windows build includes Bilgeulak v1.0, offline translation data and encrypted profile backups. The Windows installer is unsigned. The 1.2.4 installer is 388.04 MiB. Check the [SHA-256 inventory](SHA256SUMS.txt) before installing.
 
-**Optional agent downloads** · [MCP executable](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/SapifortisMCP.exe) · [Codex plugin ZIP](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/sapifortis-codex-plugin-1.2.3-win-x64.zip) · [Setup guide](docs/agent/SETUP.md)
+Windows 1.2.4 fixes a problem that could turn interactive ChatGPT responses into plain text in a regular tab. You can use the controls in an interactive diagram without switching browsers.
+
+**Optional agent downloads** · [MCP executable](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.4/SapifortisMCP.exe) · [Codex plugin ZIP](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.4/sapifortis-codex-plugin-1.2.4-win-x64.zip) · [Setup guide](docs/agent/SETUP.md)
 
 ## Sapifortis Mobile for Android
 
 **Sapifortis Mobile V40** · Android 10 or later · Download the APK that matches your device.
 
-- [ARM64 APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-arm64-v8a.apk) · 265.09 MiB · Most recent Android phones and tablets
-- [x86_64 APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.3/Sapifortis-Mobile-1.0.0-gecko.40-x86_64.apk) · 299.04 MiB · Compatible x86_64 devices and emulators
+- [ARM64 APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.4/Sapifortis-Mobile-1.0.0-gecko.40-arm64-v8a.apk) · 265.09 MiB · Most recent Android phones and tablets
+- [x86_64 APK](https://github.com/sarpertaze/sapifortis/releases/download/v1.2.4/Sapifortis-Mobile-1.0.0-gecko.40-x86_64.apk) · 299.04 MiB · Compatible x86_64 devices and emulators
 
 **New in V40.** Debugging is disabled in both release APKs. When you update a Windows profile archive on Android, unchanged history entries keep their original page titles.
 

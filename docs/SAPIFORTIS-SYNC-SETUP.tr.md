@@ -1,4 +1,4 @@
-# Sapifortis 1.2.3 Windows · Profil dosyası
+# Sapifortis 1.2.4 Windows · Profil dosyası
 
 Sağ üstte profil simgesini aç. **Profil dosyası** bölümünde beş düğme var. Sapifortis yalnızca sen başlattığında yedek alır veya geri yükler.
 
