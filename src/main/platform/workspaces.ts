@@ -101,29 +101,50 @@ export function storedTab(tab: StoredTab): StoredTab {
   return { id, url: websiteDisplayUrl(url), title: (websiteDisplayUrl(title) || title).slice(0, 220), pinned, muted, group, ...(tab.tabColor && { tabColor: tab.tabColor }), zoom };
 }
 
-function loadTabs(raw: unknown, limit: number): StoredTab[] {
-  if (!Array.isArray(raw) || raw.length > limit) throw new Error('Invalid saved tabs.');
-  const seen = new Set<string>();
-  return raw.map((entry) => {
+export function rememberClosed(recent: StoredTab[], saved: StoredTab): StoredTab[] {
+  return [saved, ...recent.filter(tab => tab.id !== saved.id)].slice(0, maxClosed);
+}
+
+function loadTabs(raw: unknown, limit: number, seen: Set<string>): StoredTab[] {
+  if (!Array.isArray(raw)) return [];
+  const result: StoredTab[] = [];
+  for (const entry of raw.slice(0, limit)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const { id, url, title, pinned, muted, group, tabColor, zoom } = fields(entry);
-    if (typeof id !== 'string' || !/^[a-f\d-]{36}$/u.test(id) || seen.has(id) || typeof url !== 'string' ||
+    if (typeof id !== 'string' || !/^[a-f\d-]{36}$/u.test(id) || typeof url !== 'string' ||
       (url !== '' && !httpUrl(url)) || typeof title !== 'string' || title.length > 220 ||
-      typeof pinned !== 'boolean' || typeof muted !== 'boolean') throw new Error('Invalid saved tab.');
-    seen.add(id);
-    return { id, url, title, pinned, muted, group: group === undefined ? undefined : labelValue(group),
-      ...(isTabColor(tabColor) && { tabColor }),
-      zoom: integer(zoom, 'page zoom', 50, 250) };
-  });
+      typeof pinned !== 'boolean' || typeof muted !== 'boolean') continue;
+    let label: string | undefined, scale: number;
+    try {
+      label = group === undefined ? undefined : labelValue(group);
+      scale = integer(zoom, 'page zoom', 50, 250);
+    } catch {
+      continue;
+    }
+    // Prefer the open tab's identity. Reopening a closed tab must never shadow it.
+    const uniqueId = seen.has(id) ? randomUUID() : id;
+    seen.add(uniqueId);
+    result.push({ id: uniqueId, url, title, pinned, muted, group: label,
+      ...(isTabColor(tabColor) && { tabColor }), zoom: scale });
+  }
+  return result;
 }
 
 export function loadArrangement(db: PlatformState, workspaceId: string): Arrangement {
-  const row = db.get(`tabs:${workspaceId}`);
-  if (row === undefined) return { tabs: [], recent: [], vertical: false };
+  let row: unknown;
+  try {
+    row = db.get(`tabs:${workspaceId}`);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return { tabs: [], recent: [], vertical: false };
   const { tabs, recent, activeId, vertical } = fields(row);
+  const seen = new Set<string>();
+  const open = loadTabs(tabs, maxTabs, seen);
+  const active = typeof activeId === 'string' && seen.has(activeId) ? activeId : undefined;
   return {
-    tabs: loadTabs(tabs, maxTabs), recent: loadTabs(recent, maxClosed),
-    activeId: typeof activeId === 'string' ? activeId : undefined,
-    vertical: optionalBool(vertical, 'tab alignment'),
+    tabs: open, recent: loadTabs(recent, maxClosed, seen),
+    activeId: active, vertical: vertical === true,
   };
 }
 

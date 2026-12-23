@@ -1,6 +1,6 @@
 bba9ed7d33ffc82a379e428c853814b6ba8666dce524dd6b08a25374b0c62bd2  sapifortis-browser-1.2.4-win-x64.zip
 62a085c98ede297786128f1f5b9a039102f02b28faccf87b417af3ef07833cc7  sapifortis-codex-plugin-1.2.4-win-x64.zip
-9c8f1648fa6288e97660aebfa6e2ac24d4d655e459bbce916e34d1c9d0fe29be  Sapifortis-Full-Setup-1.2.4-x64.exe
+05f7ceb4f1cf435d2e6cf24251be763d7fd87867bbd090f8afc948d3a0a75165  Sapifortis-Full-Setup-1.2.4-x64.exe
 9cfda0095911b3ac12021cec849ad3b2a094ae99823450c19fbeb1d423e6115d  sapifortis-local-1.2.4-win-x64.zip
 a4b609841561afa87517cf480bb555bdf60c27e9deee514265e71c1de27234ce  Sapifortis-Mobile-1.0.0-gecko.40-arm64-v8a.apk
 54f9f68bdf0b8cb39fb0f8d2d19d25a1335bf2a50ff32577bff333747c9e516e  Sapifortis-Mobile-1.0.0-gecko.40-x86_64.apk

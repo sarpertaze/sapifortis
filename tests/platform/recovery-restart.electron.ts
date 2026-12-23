@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { app, protocol, session, webContents } from 'electron';
 import { createPlatform } from '../../src/main/platform';
+import { PlatformState } from '../../src/main/platform/state-db';
+import { blankTab, type Arrangement } from '../../src/main/platform/workspaces';
 import type { RecoveryEntry } from '../../src/main/platform/recovery';
 import type { BrowserState } from '../../src/renderer/api';
 
@@ -14,6 +16,22 @@ async function run() {
   session.defaultSession.protocol.handle('nav-fixture', () => new Response('<!doctype html><title>Shell</title>',
     { headers: { 'Content-Type': 'text/html' } }));
   let requests = 0;
+  if (process.argv.includes('clean') || process.argv.includes('external')) {
+    const db = new PlatformState(__dirname);
+    try {
+      const saved = db.get('tabs:personal') as Arrangement;
+      if (process.argv.includes('clean')) {
+        const closed = { ...blankTab(), url: 'https://fixture.invalid/closed' };
+        db.set('tabs:personal', { ...saved, recent: [closed, closed, ...Array.from({ length: 18 }, blankTab)] });
+      } else {
+        assert.equal(saved.recent.length, 20);
+        assert.equal(new Set(saved.recent.map(tab => tab.id)).size, 20);
+        console.log('Passed persistent repair of duplicate closed tab IDs on restart.');
+      }
+    } finally {
+      db.close();
+    }
+  }
   const platform = createPlatform({
     dataRoot: __dirname, hiddenTestWindow: true, preloadPath: join(__dirname, 'preload.cjs'),
     extensionPreloadPath: resolve('src/preload/extension-context-menu.cjs'), shellUrl: 'nav-fixture://app/index.html',
@@ -39,6 +57,8 @@ async function run() {
     assert.deepEqual(home.tabs.map(tab => tab.url), ['']);
     assert.equal(home.url, '');
     assert.equal(home.vertical, true);
+    assert.equal(home.recentlyClosed?.length, 20);
+    assert.equal(new Set(home.recentlyClosed?.map(tab => tab.id)).size, 20);
     assert.equal(platform.context(shell).activeContents, undefined);
     assert.equal(requests, 0);
     const previous = (await list()).find(entry => entry.kind === 'session' && entry.tabs.length === 2);

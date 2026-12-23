@@ -37,7 +37,7 @@ import { safePage, SessionRecovery, type RecoveryEntry } from './recovery';
 import type { SyncRow } from '../../shared/cloud-sync';
 import { PlatformState } from './state-db';
 import { keepEmbeddedContentClickable, windowCaptionOptions } from './window-caption';
-import { addWorkspace, blankTab, dbWorkspaces, fields, integer, labelValue, loadArrangement, maxClosed, sharedProfile,
+import { addWorkspace, blankTab, dbWorkspaces, fields, integer, labelValue, loadArrangement, rememberClosed, sharedProfile,
   maxTabs, optionalBool, requestFields, storedTab, windowBounds } from './workspaces';
 import type { Arrangement, StoredTab, Workspace } from './workspaces';
 
@@ -2608,7 +2608,7 @@ class BrowserPlatform {
       const saved = storedTab(tab);
       const address = !owner.privateMode && sessionNavigationUrl(tab.url);
       if (address && address !== saved.url) this.reopenUrls.set(saved, address);
-      owner.recent = [saved, ...owner.recent].slice(0, maxClosed);
+      owner.recent = rememberClosed(owner.recent, saved);
     }
     if (owner.splitId === tab.id) owner.splitId = undefined;
     this.destroyTab(owner, tab);
